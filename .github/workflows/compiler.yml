@@ -23,12 +23,8 @@ jobs:
           arduino-cli core install esp32:esp32@3.3.2 || arduino-cli core install esp32:esp32
           arduino-cli lib install M5Unified M5GFX "ArduinoJson@7" ESP8266Audio "NimBLE-Arduino@2"
           arduino-cli core list; arduino-cli lib list
-      - name: Diagnostic IRAM (liste des regles de placement)
-        if: github.ref == 'refs/heads/ecran-led-core2'
-        run: |
-          L=$(find ~/.arduino15/packages/esp32/tools/esp32-arduino-libs -path '*esp32/ld/sections.ld' | head -1)
-          echo "$L" > /tmp/ldinfo.txt; wc -l "$L" >> /tmp/ldinfo.txt
-          grep -n "libc.a\|timers\|event_groups\|ringbuf\|sleep_modes\|rtc_sleep\|tasks.c\|queue.c\|psram" "$L" | cut -c1-200 >> /tmp/ldinfo.txt || true
+      - name: Alléger l'IRAM (place pour le Bluetooth)
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/alleger_iram.py" | tee /tmp/ldinfo.txt
       - name: Compiler
         run: |
           mkdir -p /tmp/core2_francais
