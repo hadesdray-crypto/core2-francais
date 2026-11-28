@@ -12,3 +12,4 @@ struct Fiche {
   uint8_t poids, milieu, gravite, saut, rebond, mode0g, chapeau;
   uint8_t cHum[13][3];              // couleur selon l'humeur (0,0,0 = ne change pas)
 };
+#define NMAX_PERSOS 8      // nombre maximal de personnages prévus dans les tableaux (fiches, vies, relations) : en ajouter ne demande plus de les agrandir

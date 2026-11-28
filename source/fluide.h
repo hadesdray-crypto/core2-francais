@@ -10,7 +10,10 @@
 void dessinerChapeau(int px, int yTop, int w);                              // définis dans le programme principal
 void jetsEnergie(int cx, int yBase, float haut, int n, float ecartX);
 
-#define NP_FLU 56
+#define NP_FLU 112      // grains au plus (réglage « Finesse de Nano » : fin 100, normal 56, léger 32 ; et baisse automatique si la cadence d'images descend sous 20 par seconde)
+static uint8_t fluFin = 1;      // 0 fin, 1 normal, 2 léger (clé mémoire fluf)
+static float fluAuto = 1.0f;    // 0,45 à 1 : réduction automatique du nombre de grains
+static int fluNPrev = 0;
 static float fpx[NP_FLU], fpy[NP_FLU], fpz[NP_FLU], fvx[NP_FLU], fvy[NP_FLU];     // position (en unités de corps), profondeur, vitesse de chaque grain
 static bool fluPret = false;
 static uint32_t fluT0 = 0;
@@ -181,7 +184,14 @@ void dessinerOeufFluide(int px, int py, float e) {        // son œuf : une caps
 void dessinerFluide(int px, int py, float e) {
   const Phase ph = modeApercu ? ADULTE : phase();
   const float u = 34.0f * e * tailleAge(); const uint32_t m = millis(); const float t = m / 1000.0f;
-  const int n = (ph == BEBE) ? 28 : (ph == ENFANT) ? 40 : (ph == ADO) ? 48 : NP_FLU;
+  { static uint32_t tPrev = 0; static int lent = 0, vite = 0; const uint32_t dtm = m - tPrev; tPrev = m;      // cadence d'images : trop lente, on allège
+    if (dtm > 0 && dtm < 250 && !modeApercu) { if (dtm > 50) { lent++; vite = 0; } else if (dtm < 36) { vite++; lent = 0; } else { lent = 0; vite = 0; }
+      if (lent >= 20) { lent = 0; fluAuto = fmaxf(0.45f, fluAuto * 0.8f); } else if (vite >= 200 && fluAuto < 1.0f) { vite = 0; fluAuto = fminf(1.0f, fluAuto * 1.15f); } } }
+  const int base = (fluFin == 0) ? 100 : (fluFin == 2 ? 32 : 56);
+  const float kph = (ph == BEBE) ? 0.5f : (ph == ENFANT) ? 0.7f : (ph == ADO) ? 0.85f : 1.0f;
+  const int n = constrain((int)(base * kph * fluAuto + 0.5f), 16, NP_FLU);
+  if (fluPret && n > fluNPrev && fluNPrev > 0) for (int i = fluNPrev; i < n; i++) { fpx[i] = fpx[i % fluNPrev]; fpy[i] = fpy[i % fluNPrev]; fpz[i] = fpz[i % fluNPrev]; fvx[i] = fvy[i] = 0; }
+  fluNPrev = n;
   fluSon = constrain(W.niveauSon / 4000.0f, 0.0f, 1.5f);
   { const float g = constrain(-gxL * 0.5f, -0.5f, 0.5f); fluSlosh += (g - fluSlosh) * 0.15f; }
   fluVit = W.charge ? 4.5f : 0.9f;
@@ -225,7 +235,7 @@ void dessinerFluide(int px, int py, float e) {
   for (int i = 0; i < n; i++) { mx += fabsf(fpx[i]); if (fpy[i] < top) { top = fpy[i]; topI = i; } }
   mx /= n;
   cv.fillEllipse(px, py + (int)(0.92f * u) + 2, (int)((0.5f + mx) * u * 0.9f), max(3, (int)(6 * e)), C(40, 10, 60));
-  const int rc = max(2, (int)(0.085f * u + 0.5f));
+  const int rc = max(fluFin == 0 ? 1 : 2, (int)(u * (fluFin == 0 ? 0.055f : (fluFin == 2 ? 0.11f : 0.085f)) + 0.5f));
   for (int i = 0; i < n; i++) cv.fillCircle(px + (int)(fpx[i] * u), py + (int)(fpy[i] * u), rc * 2, sombre);
   for (int i = 0; i < n; i++) cv.fillCircle(px + (int)(fpx[i] * u), py + (int)(fpy[i] * u), rc + max(1, rc / 2), moyen);
   for (int pass = 0; pass < 2; pass++) for (int i = 0; i < n; i++) {

@@ -27,7 +27,7 @@
 #include "habitat.h"      // 3.1.48 : la pièce de chaque personnage (palettes, habitat automatique) ; en haut du fichier : le préprocesseur d'Arduino place les prototypes avant les types du programme
 #define NB_PERSOS 4      // personnages disponibles : Bulle, Enclume, Savant, Nano (4 emplacements en mémoire)
 
-#define VERSION_PROGRAMME "3.1.49"
+#define VERSION_PROGRAMME "3.1.50"
 #define SOURCE_MAJ "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/version.json"
 #define DEBUT_BIN "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/"
 #define SOURCE_MAJ_TEST "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/version.json"      // canal « test » (par défaut) : publié automatiquement après chaque compilation réussie de la branche corbeau
@@ -117,18 +117,19 @@ void attitude(Attitude a, uint32_t ms) { P.attitude = a; P.finAttitude = millis(
 
 // ---------- Fiches des personnages : tout est réglable et gardé en mémoire ----------
 static const char* NOMS_EV[EV_NB] = {"Branché sur le courant", "Caresse", "Secousse", "Gros bruit", "Pluie", "Froid", "Chaud", "Faim", "Nuit", "Wi-Fi coupé", "Tête en bas"};
-Fiche FI[4];
+Fiche FI[NMAX_PERSOS];
 #define FA (FI[constrain(R.perso, 0, NB_PERSOS - 1)])
+#include "histoire.h"      // 3.1.50 : histoires de vie, journal commun, relations (tableaux prévus pour 8 personnages)
 static void setHum(Fiche& f, int a, int r, int g, int b) { f.cHum[a][0] = r; f.cHum[a][1] = g; f.cHum[a][2] = b; }
 void fichePardefaut(Fiche& f, int idx) {
   memset(&f, 0, sizeof(f)); f.version = 2; f.forme = (idx >= 1 && idx <= 3) ? idx : 0; f.humeurCouleur = true;
   strncpy(f.nom, idx == 1 ? "Enclume" : (idx == 0 ? "Bulle" : (idx == 2 ? "Savant" : "Nano")), 15);
   if (idx == 1) {
-    f.r = 40; f.g = 130; f.b = 255; f.couleurAuto = false;
+    f.r = 220; f.g = 60; f.b = 35; f.couleurAuto = false;
     const uint8_t ca[5] = {10, 10, 10, 90, 10}; memcpy(f.carac, ca, 5);
     f.aime[EV_COURANT] = -1; f.aime[EV_SECOUSSE] = -1; f.aime[EV_BRUIT] = -1; f.aime[EV_PLUIE] = -1; f.aime[EV_FAIM] = -1;
     f.poids = 95; f.milieu = 0; f.gravite = 140; f.saut = 0; f.rebond = 12; f.mode0g = 1;
-    setHum(f, ENERVE, 255, 120, 20); setHum(f, TRISTE, 120, 60, 70); setHum(f, FROID, 130, 150, 200); setHum(f, CHAUD, 255, 70, 40);
+    setHum(f, ENERVE, 255, 40, 15); setHum(f, TRISTE, 120, 60, 70); setHum(f, FROID, 130, 150, 200); setHum(f, CHAUD, 255, 150, 40);
   } else if (idx == 2) {      // le Savant fou : très curieux, farceur, adore l'électricité et la nuit, déteste qu'on secoue ses fioles
     f.r = 80; f.g = 255; f.b = 140; f.couleurAuto = false;
     const uint8_t ca[5] = {95, 30, 65, 20, 15}; memcpy(f.carac, ca, 5);
@@ -149,10 +150,10 @@ void fichePardefaut(Fiche& f, int idx) {
   }
 }
 void chargerFiches() {
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < NB_PERSOS; i++) {
     char k[8]; snprintf(k, sizeof(k), "fiche%d", i);
     fichePardefaut(FI[i], i);
-    if (prefs.getBytesLength(k) == sizeof(Fiche)) { Fiche t; prefs.getBytes(k, &t, sizeof(t)); if ((t.version == 1 || t.version == 2) && !(i >= 2 && t.forme != i)) { if (t.version == 1 && i == 1 && t.r == 190 && t.g == 45 && t.b == 38) { t.r = 40; t.g = 130; t.b = 255; } t.version = 2; FI[i] = t; } }
+    if (prefs.getBytesLength(k) == sizeof(Fiche)) { Fiche t; prefs.getBytes(k, &t, sizeof(t)); if ((t.version == 1 || t.version == 2) && !(i >= 2 && t.forme != i)) { if (t.version == 1 && i == 1 && t.r == 190 && t.g == 45 && t.b == 38) { t.r = 40; t.g = 130; t.b = 255; } if (i == 1 && t.r == 40 && t.g == 130 && t.b == 255) { t.r = 220; t.g = 60; t.b = 35; } t.version = 2; FI[i] = t; } }
     FI[i].nom[15] = 0;
   }
 }
@@ -165,6 +166,9 @@ enum Geste { G_AUCUN = 0, G_REGARDE, G_BAILLE, G_ETIRE, G_SAUT, G_CACHE, G_POING
   G_SERPENT, G_MAIN, G_OISEAU, G_CUBE, G_VAGUE, G_POINTES, G_NUAGE, G_COPIE };      // les 8 derniers sont les gestes de Nano (il se transforme)
 enum { FL_BOULE = 0, FL_SERPENT, FL_MAIN, FL_OISEAU, FL_CUBE, FL_VAGUE, FL_POINTES, FL_NUAGE, FL_COPIE, FL_FLAQUE, FL_NB };      // les formes de Nano (fluide.h)
 extern uint32_t prochaineMarche;      // défini plus bas (marche au sol)
+int renaisPerso = -1; uint32_t renaisT0 = 0;      // renaissance : le personnage mort revient par le portail du Savant (qui) et depuis quand
+#define AGE_MORT 73440UL      // minutes d'éveil : l'ancien s'éteint au bout de 21 jours d'éveil de plus, puis renaît
+void renaissance(int c);
 float copieX = 0, copieY = 0; int copieVar = 0;      // Nano copie un objet : sa place (mise à jour par objetsPhysique) et lequel (0 balle, 1 caisse, 2 gamelle)
 bool fluFormeOuverte(int f, bool tout = false) {      // les formes que Nano sait faire : elles se débloquent avec l'âge (bébé : boule, flaque, nuage ; enfant : + serpent, vague, pointes ; ado : + cube, oiseau ; adulte : + main, copie)
   if (tout) return true; const int ph = (int)phase();
@@ -288,16 +292,21 @@ void validerSiStable() {
 }
 
 // ---------- Sauvegarde du personnage ----------
-void sauverPerso() {
+void sauverPerso() {      // la vie de tous les personnages (celui qu'on voit est P, les autres sont dans PS)
   prefs.putUInt("age", P.ageMin); prefs.putFloat("faim", P.faim); prefs.putFloat("joie", P.joie); prefs.putFloat("ener", P.energie);
-  { const int i = constrain(R.perso, 0, NB_PERSOS - 1); char k[8];      // 3.1.49 : chaque personnage garde sa propre vie (âge, faim, joie, énergie)
-    snprintf(k, sizeof(k), "pa%d", i); prefs.putUInt(k, P.ageMin); snprintf(k, sizeof(k), "pf%d", i); prefs.putFloat(k, P.faim);
-    snprintf(k, sizeof(k), "pj%d", i); prefs.putFloat(k, P.joie); snprintf(k, sizeof(k), "pe%d", i); prefs.putFloat(k, P.energie); }
+  for (int i = 0; i < NB_PERSOS; i++) { const Perso& q = (i == R.perso) ? P : PS[i]; char k[8];
+    snprintf(k, sizeof(k), "pa%d", i); prefs.putUInt(k, q.ageMin); snprintf(k, sizeof(k), "pf%d", i); prefs.putFloat(k, q.faim);
+    snprintf(k, sizeof(k), "pj%d", i); prefs.putFloat(k, q.joie); snprintf(k, sizeof(k), "pe%d", i); prefs.putFloat(k, q.energie); }
+  if (jrSale) sauverJournal(); if (relSale) relSauver();
 }
 int phasePrecVie = -1;      // phase vue au dernier tour de vieDuPerso (remis à -1 quand on change de personnage : pas de « je grandis » à tort)
 
 void chargerPerso() {
   P.ageMin = prefs.getUInt("age", 0); P.faim = prefs.getFloat("faim", 20); P.joie = prefs.getFloat("joie", 70); P.energie = prefs.getFloat("ener", 80); points = prefs.getUInt("pts", 0);
+  for (int i = 0; i < NB_PERSOS; i++) { if (i == R.perso) continue; char k[8]; snprintf(k, sizeof(k), "pa%d", i); Perso& q = PS[i];
+    if (prefs.isKey(k)) { q.ageMin = prefs.getUInt(k, 0); snprintf(k, sizeof(k), "pf%d", i); q.faim = prefs.getFloat(k, 20); snprintf(k, sizeof(k), "pj%d", i); q.joie = prefs.getFloat(k, 70); snprintf(k, sizeof(k), "pe%d", i); q.energie = prefs.getFloat(k, 80); }
+    else { q.ageMin = 15; q.faim = 20; q.joie = 70; q.energie = 80; } }      // un personnage jamais vu vient d'éclore (bébé)
+  chargerJournal(); relCharger();
 }
 
 // ---------- Sons ----------
@@ -318,7 +327,8 @@ void bip(int freq, int ms) {
   sonSequence(f, d, 1, 10);
 }
 // Petits sons du personnage : une suite de notes très courte pour chaque événement.
-enum { S_MANGER = 0, S_CARESSE, S_CHOC, S_SECOUE, S_PILE, S_WIFI_OK, S_WIFI_KO, S_REVEIL, S_BRANCHE, S_VOL, S_GRAVITE, S_NB };
+enum { S_MANGER = 0, S_CARESSE, S_CHOC, S_SECOUE, S_PILE, S_WIFI_OK, S_WIFI_KO, S_REVEIL, S_BRANCHE, S_VOL, S_GRAVITE,
+  S_RIRE, S_PEUR, S_COLERE, S_DORT, S_TRANSFORME, S_PORTAIL, S_RENAIS, S_CAFE, S_PARLER, S_NB };      // 3.1.50 : sons de la vie des personnages
 void jouer(int s) {
   if (!R.actif[M_SON] || R.volume == 0 || s < 0 || s >= S_NB || lectureEnCours || page == 32) return;
   if (SQ.actif) return;
@@ -327,9 +337,13 @@ void jouer(int s) {
   static const int16_t N[S_NB][6] = {
     {660, 60, 880, 60, 990, 80}, {520, 50, 620, 50, 740, 70}, {140, 60, 0, 0, 0, 0}, {400, 50, 300, 50, 220, 70},
     {500, 90, 350, 120, 0, 0}, {700, 50, 1000, 70, 0, 0}, {600, 60, 400, 90, 0, 0}, {800, 40, 1100, 60, 0, 0},
-    {660, 60, 990, 80, 0, 0}, {900, 30, 1200, 40, 0, 0}, {300, 50, 500, 50, 0, 0} };
+    {660, 60, 990, 80, 0, 0}, {900, 30, 1200, 40, 0, 0}, {300, 50, 500, 50, 0, 0},
+    {880, 40, 1100, 40, 880, 50}, {1200, 40, 900, 40, 1300, 40}, {180, 60, 140, 60, 110, 90}, {420, 90, 330, 90, 260, 120}, {350, 40, 520, 40, 760, 60},
+    {500, 60, 380, 60, 640, 80}, {330, 80, 495, 80, 990, 120}, {700, 30, 560, 30, 700, 30}, {840, 40, 1000, 60, 0, 0} };
   int16_t f[3], d[3]; int n = 0;
-  for (int i = 0; i < 3; i++) { if (!N[s][i * 2]) break; f[n] = N[s][i * 2]; d[n] = N[s][i * 2 + 1]; n++; }
+  static const uint8_t QF[4] = {100, 62, 125, 140};      // chacun sa voix : Bulle moyen, Enclume grave, le Savant aigu, Nano très clair
+  const int qf = (s == S_PILE || s == S_WIFI_OK || s == S_WIFI_KO || s == S_BRANCHE) ? 100 : QF[constrain(R.perso, 0, 3)];
+  for (int i = 0; i < 3; i++) { if (!N[s][i * 2]) break; f[n] = (int16_t)(N[s][i * 2] * qf / 100); d[n] = N[s][i * 2 + 1]; n++; }
   dernierBip = millis();
   sonSequence(f, d, n, 8);
 }
@@ -570,6 +584,20 @@ void vieDuPerso() {
     if (W.charge) { P.joie = min(100.0f, P.joie + 3); P.energie = min(100.0f, P.energie + 5); }   // le courant lui fait du bien
     P.energie = (R.actif[M_HEURE] && W.nuit) ? min(100.0f, P.energie + 3) : max(0.0f, P.energie - 0.3f);
     if (P.ageMin % 5 == 0) sauverPerso();
+    if (P.ageMin >= AGE_MORT && phase() == ANCIEN && renaisPerso < 0) { renaissance(R.perso); return; }      // il s'éteint de vieillesse : il renaît par le portail
+  }
+  histoireTick();
+  if (renaisPerso >= 0 && m - renaisT0 > 6500) { const int c = renaisPerso; renaisPerso = -1; if (c != 2 && R.perso == 2 && page == 0) changerPieceGlisse(0, c); }      // il rejoint sa pièce
+  {   // son histoire de vie : de temps en temps une phrase selon son âge ; le soir (21 h) un récit croisé dans le journal
+    static uint32_t prochaineHist = 0; if (!prochaineHist) prochaineHist = m + 90000;
+    if (m > prochaineHist) { prochaineHist = m + 180000 + random(180000); if (phase() != OEUF && !veille && page == 0 && m > finParole && !pr::calme() && P.attitude != SOMMEIL) dire(histLigne(R.perso, (int)phase()), 4500); }
+    struct tm th;
+    if (W.heureValide && getLocalTime(&th, 0) && th.tm_hour == 21 && prefs.getInt("soir", -1) != th.tm_yday) {
+      prefs.putInt("soir", th.tm_yday);
+      const int a = th.tm_yday % NB_PERSOS, b = (a + 1 + (th.tm_yday / NB_PERSOS) % (NB_PERSOS - 1)) % NB_PERSOS;
+      noterJournal(a, String("à ") + FI[b].nom + " : " + CROISE[a]);
+      if (R.perso == a || R.perso == b) dire("Ce soir, on se raconte nos journées.", 5000);
+    }
   }
   if (P.attitude != NORMALE && m > P.finAttitude) P.attitude = NORMALE;
   if (P.attitude == NORMALE) {
@@ -591,9 +619,10 @@ void vieDuPerso() {
       else if (P.attitude == PLUIE) reagir(EV_PLUIE);
       else if (P.attitude == FROID) reagir(EV_FROID);
       else if (P.attitude == CHAUD) reagir(EV_CHAUD);
+      if (!veille) { if (P.attitude == ENERVE) jouer(S_COLERE); else if (P.attitude == PEUR) jouer(S_PEUR); else if (P.attitude == SOMMEIL) jouer(S_DORT); else if (P.attitude == CONTENT) jouer(S_RIRE); }      // un son pour chaque humeur
       prec = P.attitude;
     }
-    if (phasePrec >= 0 && (int)phase() != phasePrec && phase() != OEUF) dire(phrase(2), 5000);
+    if (phasePrec >= 0 && (int)phase() != phasePrec && phase() != OEUF) { dire(phrase(2), 5000); noterJournal(R.perso, String(histLigne(R.perso, (int)phase())) + " (" + NOMS_PHASES[phase()] + ")"); }
     phasePrec = (int)phase();
     { static bool nuitPrec = false; if (W.nuit && !nuitPrec) reagir(EV_NUIT); nuitPrec = W.nuit; }
   }
@@ -609,7 +638,8 @@ void vieDuPerso() {
         int ry1 = constrain(20000 - FA.carac[0] * 80 + FA.carac[3] * 60, 8000, 40000);
         int tir = random(max(1, tot1)), g1 = 0; for (int i = 0; i < 5; i++) { if (tir < w1[i]) { g1 = i; break; } tir -= w1[i]; }
         geste = (Geste)(G_POINGS + g1); debutGeste = m; finGeste = m + D1[g1]; prochainGeste = m + ry1 + random(ry1);
-        if (geste == G_POINGS && !veille) jouer(S_CHOC);
+        { static const char* const DIT1[5] = {"Je tape du pied !", "Je BOUILLE !!", "Pff. Je boude.", "Zzz... grrr...", "Ça me démange !"}; dire(DIT1[g1], 2200); }
+        if (geste == G_POINGS && !veille) jouer(S_CHOC); else if (geste == G_EPAULES && !veille) jouer(S_COLERE);
       } else if (FA.forme == 2) {   // le Savant : loupe, potion, portail temporel, eurêka, prise de notes
         static const uint16_t D2[5] = {2600, 3200, 1800, 1800, 3000};
         int w2[5] = {FA.carac[0] + 5, FA.carac[2] + 5, FA.carac[0] / 3 + FA.carac[2] / 3 + 3, FA.carac[1] / 2 + 10, 25 - FA.carac[2] / 5};
@@ -631,7 +661,7 @@ void vieDuPerso() {
           geste = (Geste)(G_SERPENT + g3); debutGeste = m; finGeste = m + D3[g3];
           if (g3 == 7) copieVar = R.objets ? (int)random(3) : 2;      // la balle, la caisse ou la gamelle
           if (g3 == 0) prochaineMarche = 0;                           // le serpent file vers un nouvel endroit
-          dire(DIT3[g3], 2600); if (!veille) jouer(S_GRAVITE);
+          dire(DIT3[g3], 2600); if (!veille) jouer(S_TRANSFORME);
         }
       } else {
       static const uint16_t DUREE[6] = {0, 2500, 2000, 1800, 900, 2200};
@@ -699,7 +729,7 @@ void ouvrirPortail() {
   uint32_t m = millis(); if (m < portailFin) return;
   struct tm th; int h = (W.heureValide && getLocalTime(&th, 0)) ? th.tm_hour : (int)(m / 3600000UL);
   portailDebut = m; portailFin = m + 6000; portailEre = h % 5; objT.actif = false;
-  jouer(S_GRAVITE);
+  jouer(S_PORTAIL);
 }
 void majPortail(float dt) {
   uint32_t m = millis();
@@ -741,7 +771,7 @@ void physiqueSol(float dt, bool pesanteur, float linx) {
     if (fabsf(tx - P.x) + fabsf(ty - P.y) < 0.12f && geste == G_AUCUN && objT.h == 0) { geste = G_LOUPE; debutGeste = m; finGeste = m + 2600; }
   }
   else if (m > prochaineMarche) { marcheX = random(-70, 71) / 100.0f; marcheY = random(-60, 71) / 100.0f; prochaineMarche = m + 7000 + random(9000) - FA.carac[0] * 40; }
-  if (FA.forme == 2) majPortail(dt);
+  if (FA.forme == 2 || habEff() == 1) majPortail(dt);
   if ((P.attitude == SOMMEIL && !cible) || geste == G_ASSIS || geste == G_POINGS || geste == G_CROISE || geste == G_LOUPE || geste == G_FIOLE || geste == G_NOTE || geste == G_PORTAIL || geste == G_MAIN || geste == G_CUBE || geste == G_POINTES) bouge = false;
   float dx = tx - P.x, dy = ty - P.y, d = sqrtf(dx * dx + dy * dy);
   float vmax = 0.28f / sqrtf(ms) * (P.attitude == ENERVE ? 1.8f : 1.0f) * (miroir ? 1.6f : 1.0f) * (FA.forme == 3 ? 1.5f : 1.0f);      // Nano coule plus vite qu'un bloc d'acier
@@ -1165,7 +1195,7 @@ void jetsEnergie(int cx, int yBase, float haut, int n, float ecartX) {
 void dessinerOeufEnclume(int px, int py, float e) {        // son œuf à lui : un lingot d'acier riveté
   uint32_t t = millis(); int sec = (t / 350) % 2;
   int w = (int)(30 * e), h = (int)(36 * e), dx = (P.ageMin >= 8) ? (sec ? 2 : -2) : 0;
-  uint16_t acier = C(70, 90, 130), bleu = C(40, 140, 255), clair = C(150, 225, 255);
+  uint16_t acier = C(90, 44, 40), bleu = C(255, 90, 40), clair = C(255, 210, 120);
   cv.fillEllipse(px + dx, py + h + 2, w + 6, 5, C(40, 10, 60));
   cv.fillRoundRect(px + dx - w, py - h, w * 2, h * 2, (int)(10 * e), acier); cv.drawRoundRect(px + dx - w, py - h, w * 2, h * 2, (int)(10 * e), bleu);
   for (int i = -1; i <= 1; i += 2) for (int j = -1; j <= 1; j += 2) cv.fillRect(px + dx + i * (w - 6) - 2, py + j * (h - 6) - 2, 4, 4, clair);   // rivets
@@ -1174,139 +1204,102 @@ void dessinerOeufEnclume(int px, int py, float e) {        // son œuf à lui : 
   cv.fillRect(px + dx - l, py - h / 2 - l / 2, l * 2, l, clair);                          // lumière qui bat dedans
   if (P.ageMin >= 6) { cv.drawLine(px + dx - 8, py - 10, px + dx - 2, py + 4, clair); cv.drawLine(px + dx - 2, py + 4, px + dx + 9, py - 6, clair); }   // il se fend
 }
-void dessinerEnclume(int px, int py, float e) {
+void dessinerEnclume(int px, int py, float e) {      // 3.1.50 : Enclume, petit, trapu, rouge, colérique : un bloc de métal en fusion aux fissures rougeoyantes
   Phase ph = modeApercu ? ADULTE : phase();
-  float u = 34.0f * e * tailleAge(); uint32_t t = millis();
-  uint16_t neon = FA.couleurAuto ? C(40, 130, 255) : C(FA.r, FA.g, FA.b);
+  float u = 30.0f * e * tailleAge(); uint32_t t = millis();
+  uint16_t neon = FA.couleurAuto ? C(220, 60, 35) : C(FA.r, FA.g, FA.b);
   if (FA.humeurCouleur) neon = couleurHumeur(P.attitude, neon);
-  if (ph == ANCIEN) neon = ((neon >> 1) & 0x7BEF) + C(60, 60, 60);                        // l'ancien grisonne
-  uint16_t mid = (neon >> 1) & 0x7BEF, dark = (neon >> 2) & 0x39E7, noir = C(12, 10, 22), blanc = C(255, 255, 255), pale = C(120, 120, 170);
-  uint16_t bleu = C(40, 140, 255), bleuVif = C(150, 225, 255);
-  bool enerve = (P.attitude == ENERVE), charge = W.charge;
-  bool vitre = !modeApercu && contreVitre && millis() < miroirFin;
-  bool assis = (geste == G_ASSIS) || (P.attitude == SOMMEIL);
-  bool danse = !modeApercu && millis() < finDanse;
-  bool marche = enMarche && !modeApercu && !assis;
-  int nbEvents = (ph == BEBE) ? 0 : (ph == ENFANT) ? 1 : (ph == ADO) ? 2 : 3;
+  const bool enerve = (P.attitude == ENERVE), charge = W.charge;
+  const float pg = progGeste();
+  float colere = enerve ? 1.0f : ((geste == G_EPAULES) ? sinf(pg * 3.14159f) : 0.0f);      // 0 calme, 1 hors de lui : plus rouge, plus de flammes
+  if (colere > 0.0f) neon = mel565(neon, C(255, 25, 10), (int)(110 + 110 * colere + 30 * sinf(t / 90.0f)));
+  if (ph == ANCIEN) neon = mel565(neon, C(150, 140, 140), 120);      // l'ancien a refroidi
+  const uint16_t brun = C(36, 22, 24), croute = mel565(neon, brun, 205), chair = mel565(neon, brun, 140);
+  const int pl = constrain(130 + (int)(55 * sinf(t / 300.0f)) + (int)(70 * colere), 0, 230);
+  const uint16_t lave = mel565(neon, C(255, 235, 140), pl), noir = C(20, 10, 14), blanc = C(255, 255, 255);
+  const bool assis = (geste == G_ASSIS) || (P.attitude == SOMMEIL), danse = !modeApercu && millis() < finDanse, marche = enMarche && !modeApercu && !assis;
   if (enerve) { px += random(-2, 3); py += random(-1, 2); }
-  if (P.attitude == FROID) px += ((t / 60) % 2) ? 1 : -1;                                  // il grelotte
-  float pg = progGeste();
+  if (P.attitude == FROID) px += ((t / 60) % 2) ? 1 : -1;
+  if (geste == G_EPAULES) px += ((t / 45) % 2) ? 2 : -2;                      // il tremble de rage
   float hs = constrain(1.0f - 0.6f * sqY + 0.25f * sqX, 0.55f, 1.3f) * (1.0f + 0.02f * sinf(t / 800.0f));
   float ws = constrain(1.0f + 0.45f * sqY - 0.5f * sqX, 0.75f, 1.35f);
-  if (ph == BEBE) { hs *= 0.85f; ws *= 1.1f; }                                              // bébé : tout rond, tout trapu
-  if (ph == ANCIEN) hs *= 0.92f;                                                            // l'ancien se tasse
-  int yPied = py + (int)(0.9f * u);
-  int feetH = max(3, (int)(0.2f * u));
-  int hb = (int)(1.55f * u * hs);
-  int yBot = yPied - (assis ? 2 : feetH);
-  int yTop = yBot - hb;
-  int W = (int)(0.95f * u * ws);
-  int epa = (geste == G_EPAULES) ? (int)(0.12f * u * sinf(pg * 12.566f)) : 0;
-  cv.fillEllipse(px, yPied + 2, (int)(W * 1.4f), max(3, (int)(6 * e)), C(40, 10, 60));   // ombre au sol
-  if (charge) {                                   // en charge : une lumière bleue sort de son dos et de sa tête
-    int cy0 = yTop + hb / 3;
-    for (int i = 0; i < 9; i++) {
-      float fc = (phaseCharge == 2) ? 1.0f : 0.45f;           // à fond : grands rayons ; en fin de charge : ils raccourcissent
-      float a = 3.14159f + i * 0.3927f, l = u * fc * (0.6f + 0.4f * sinf(t / (phaseCharge == 2 ? 70.0f : 220.0f) + i * 1.7f)), ca = cosf(a), sa = sinf(a);
-      epais(px + (int)(ca * W * 0.8f), cy0 + (int)(sa * hb * 0.55f), px + (int)(ca * (W * 0.8f + l)), cy0 + (int)(sa * (hb * 0.55f + l)), max(2, (int)(0.12f * u)), (i % 2) ? bleu : bleuVif);
-    }
-    for (int j = 0; j < 8; j++) {
-      float q = fmodf(t / (phaseCharge == 2 ? 400.0f : 1300.0f) + j / 8.0f, 1.0f); int x = px + (int)((j - 3.5f) * W / 4.0f) + (int)(sinf(q * 8 + j) * 3), y = yTop - (int)(q * u * 1.4f), s = 2 + (int)((1 - q) * 4);
-      cv.fillRect(x - s / 2, y - s / 2, s, s, q < 0.5f ? C(200, 240, 255) : bleu);
+  if (ph == BEBE) { hs *= 0.85f; ws *= 1.1f; }
+  if (ph == ANCIEN) hs *= 0.92f;
+  const int yPied = py + (int)(0.9f * u), feetH = max(3, (int)(0.18f * u)), hb = (int)(1.25f * u * hs), yBot = yPied - (assis ? 2 : feetH), yTop = yBot - hb;
+  const int Wd = (int)(1.0f * u * ws), rc = max(4, (int)((ph == BEBE ? 0.5f : 0.3f) * u));
+  const bool stomp = !assis && !modeApercu && ((geste == G_POINGS && P.x >= -0.55f) || (enerve && !marche));      // il tape du pied
+  const int cote = ((t / (enerve ? 110 : 150)) % 2) ? 1 : -1;
+  cv.fillEllipse(px, yPied + 2, (int)(Wd * 1.3f), max(3, (int)(6 * e)), C(40, 10, 60));
+  if (colere > 0.12f || charge) {      // son DOS s'enflamme : des flammes sortent de derrière ses épaules (jamais sur la tête), plus hautes quand il est plus en colère
+    const float k = charge ? 0.5f : colere;
+    for (int j = 0; j < 6; j++) {
+      const int s2 = (j & 1) ? 1 : -1, bx = px + s2 * (int)(Wd * (0.55f + 0.14f * (j / 2))), by = yTop + (int)(hb * 0.35f);
+      const float h = u * (0.25f + 1.0f * k) * (0.6f + 0.4f * sinf(t / 110.0f + j * 1.7f)); const int w = max(3, (int)(0.2f * u));
+      const int sw = (int)(4 * sinf(t / 90.0f + j));
+      cv.fillTriangle(bx - w, by, bx + w, by, bx + sw + s2 * 2, by - (int)h, C(255, 110, 20));
+      cv.fillTriangle(bx - w / 2, by, bx + w / 2, by, bx + sw, by - (int)(h * 0.65f), C(255, 215, 70));
     }
   }
-  float ps = sinf(pasPhase);                       // les pieds : un pas lourd après l'autre
-  for (int s = -1; s <= 1; s += 2) {
-    int fw = (int)(0.7f * u * ws), fx = px + s * (int)(0.5f * u * ws) + (assis ? s * (int)(0.25f * u) : 0);
-    int up = (marche && ((s < 0) == (ps > 0))) ? (int)(4 * e * fabsf(ps)) : 0;
-    if (danse && (int)((t / 300) % 2) == (s < 0 ? 0 : 1)) up = (int)(5 * e);
-    cv.fillRoundRect(fx - fw / 2, yPied - feetH - up, fw, feetH, 3, mid); cv.drawRoundRect(fx - fw / 2, yPied - feetH - up, fw, feetH, 3, neon);
+  { const float ps = sinf(pasPhase);      // les pieds : courts et lourds
+    for (int s2 = -1; s2 <= 1; s2 += 2) {
+      const int fw = (int)(0.75f * u * ws), fx = px + s2 * (int)(0.5f * u * ws) + (assis ? s2 * (int)(0.25f * u) : 0);
+      int up = (marche && ((s2 < 0) == (ps > 0))) ? (int)(4 * e * fabsf(ps)) : 0;
+      if (danse && (int)((t / 300) % 2) == (s2 < 0 ? 0 : 1)) up = (int)(5 * e);
+      if (stomp && s2 == cote) up = (int)(0.28f * u);
+      cv.fillRoundRect(fx - fw / 2, yPied - feetH - up, fw, feetH, 3, chair); cv.drawRoundRect(fx - fw / 2, yPied - feetH - up, fw, feetH, 3, neon);
+      if (stomp && s2 != cote) cv.drawEllipse(fx, yPied, fw / 2 + (int)((t / 30) % 8), 2 + (int)((t / 60) % 3), C(255, 140, 60));      // le sol tremble
+    } }
+  cv.fillRoundRect(px - Wd, yTop, Wd * 2, hb, rc, croute);      // le bloc : croûte sombre, cœur en fusion
+  cv.fillRoundRect(px - Wd + 3, yTop + 3, Wd * 2 - 6, hb - 6, max(2, rc - 2), chair);
+  cv.drawRoundRect(px - Wd, yTop, Wd * 2, hb, rc, neon); cv.drawRoundRect(px - Wd + 1, yTop + 1, Wd * 2 - 2, hb - 2, rc, neon);
+  { static const float FS[4][8] = {{-0.8f, 0.2f, -0.6f, 0.4f, -0.75f, 0.6f, -0.5f, 0.8f}, {0.8f, 0.15f, 0.62f, 0.35f, 0.8f, 0.55f, 0.55f, 0.75f}, {0.05f, 0.62f, 0.2f, 0.8f, -0.05f, 0.95f, 0.0f, 0.95f}, {-0.35f, 0.58f, -0.2f, 0.7f, -0.38f, 0.8f, -0.38f, 0.8f}};      // les fissures
+    const int nf = enerve ? 4 : (ph == BEBE ? 1 : (ph == ENFANT ? 2 : (ph == ADO ? 3 : (ph == ANCIEN ? 2 : 4)))), ep = max(1, (int)((0.07f + 0.05f * colere) * u));
+    for (int c = 0; c < nf; c++) for (int s2 = 0; s2 < 3; s2++) epais(px + (int)(FS[c][s2 * 2] * Wd), yTop + (int)(FS[c][s2 * 2 + 1] * hb), px + (int)(FS[c][s2 * 2 + 2] * Wd), yTop + (int)(FS[c][s2 * 2 + 3] * hb), ep, lave);
   }
-  int rc = max(4, (int)((ph == BEBE ? 0.45f : 0.22f) * u));                               // le bloc d'un seul tenant
-  cv.fillRoundRect(px - W, yTop, W * 2, hb, rc, mid);
-  cv.drawRoundRect(px - W, yTop, W * 2, hb, rc, neon); cv.drawRoundRect(px - W + 1, yTop + 1, W * 2 - 2, hb - 2, rc, neon);
-  if (ph != BEBE) { int ce = yTop + hb * 3 / 4; cv.drawFastHLine(px - W + 3, ce, W * 2 - 6, dark); cv.drawFastHLine(px - W + 3, ce + 1, W * 2 - 6, dark); cv.fillRect(px - 3, ce - 3, 6, 7, neon); }
-  if (ph == ADO) for (int i = -1; i <= 1; i += 2) cv.fillTriangle(px + i * W, yTop + 4, px + i * (W + (int)(0.25f * u)), yTop - (int)(0.1f * u), px + i * (W - (int)(0.2f * u)), yTop, neon);   // ado : épaulettes en pointe
-  int vy = yTop - max(3, (int)(0.16f * u)), vh = max(3, (int)(0.16f * u)), vw = max(6, (int)(0.3f * u));   // les évents (1 enfant, 2 ado, 3 adulte)
-  for (int i = 0; i < nbEvents; i++) {
-    int vx = px + (int)((i - (nbEvents - 1) / 2.0f) * W * 0.55f);
-    cv.fillRect(vx - vw / 2, vy, vw, vh + 1, dark); cv.drawRect(vx - vw / 2, vy, vw, vh + 1, neon);
-    if (charge) cv.fillRect(vx - vw / 2 + 2, vy + 1, vw - 4, vh - 1, ((t / 150 + i) % 2) ? bleuVif : bleu);
+  if (ph == ADO) for (int i = -1; i <= 1; i += 2) cv.fillTriangle(px + i * Wd, yTop + 4, px + i * (Wd + (int)(0.22f * u)), yTop - (int)(0.08f * u), px + i * (Wd - (int)(0.2f * u)), yTop, lave);      // ado : épaulettes de métal pointues
+  for (int vi = -1; vi <= 1; vi += 2) {      // deux petits conduits sur les épaules : la vapeur
+    const int vx = px + vi * (int)(Wd * 0.62f); cv.fillRect(vx - 3, yTop - 4, 6, 5, noir); cv.drawRect(vx - 3, yTop - 4, 6, 5, neon);
+    const int np = enerve ? 5 : ((geste == G_CROISE || P.attitude == PLUIE) ? 4 : (ph == BEBE ? 0 : 2));
+    for (int k = 0; k < np; k++) { const float q = fmodf(t / (enerve ? 500.0f : 900.0f) + k / (float)np + (vi > 0 ? 0.4f : 0.0f), 1.0f);
+      cv.fillCircle(vx + (int)(sinf(q * 6.0f + k) * 3), yTop - 6 - (int)(q * u * (enerve ? 1.3f : 0.9f)), 1 + (int)(q * (enerve ? 5 : 3)), mel565(C(225, 225, 235), C(70, 60, 80), (int)(q * 230))); }
   }
-  int fx = px - (int)(W * 0.74f), fw = (int)(W * 1.48f), fy = yTop + (int)(0.14f * u), fh = (int)(0.62f * u * hs);   // l'écran du visage
-  cv.fillRoundRect(fx, fy, fw, fh, 3, noir); cv.drawRoundRect(fx, fy, fw, fh, 3, neon);
-  int ey = fy + fh * 2 / 5 + (int)(regardY * 2 * e), ex = (int)(W * 0.38f), eo = max(3, (int)((ph == BEBE ? 0.2f : 0.14f) * u));
-  int rg = (int)(regardX * eo * 0.8f) + ((geste == G_GRATTE) ? (int)(eo * 0.6f) : 0);
-  bool clign = (t % 4200) < 140;
-  switch (P.attitude) {
-    case SOMMEIL:
-      cv.drawFastHLine(px - ex - eo, ey, eo * 2, pale); cv.drawFastHLine(px + ex - eo, ey, eo * 2, pale);
-      cv.setTextColor(C(220, 220, 255)); cv.setFont(&fonts::lgfxJapanGothic_16); cv.drawString("z z", px + W / 2, yTop - 26); break;
-    case ENERVE:
-      cv.fillRect(px - ex - eo, ey - 1, eo * 2, eo + 1, neon); cv.fillRect(px + ex - eo, ey - 1, eo * 2, eo + 1, neon);
-      epais(px - ex - eo - 2, ey - eo - 3, px - ex + eo + 2, ey - 3, 3, neon); epais(px + ex + eo + 2, ey - eo - 3, px + ex - eo - 2, ey - 3, 3, neon); break;
-    case SURPRIS: case PEUR:
-      cv.drawRect(px - ex - eo - 1, ey - eo - 1, eo * 2 + 3, eo * 2 + 3, neon); cv.drawRect(px + ex - eo - 1, ey - eo - 1, eo * 2 + 3, eo * 2 + 3, neon);
-      cv.fillRect(px - ex - 1, ey - 1, 3, 3, blanc); cv.fillRect(px + ex - 1, ey - 1, 3, 3, blanc); break;
-    case ETOURDI:
-      for (int s = -1; s <= 1; s += 2) { int cx = px + s * ex; cv.drawLine(cx - 4, ey - 4, cx + 4, ey + 4, neon); cv.drawLine(cx - 4, ey + 4, cx + 4, ey - 4, neon); } break;
-    default:
-      if (charge) {                                // les yeux s'allument
-        for (int s = -1; s <= 1; s += 2) { int cx = px + s * ex + rg; cv.drawCircle(cx, ey, eo + 6, bleu); cv.drawCircle(cx, ey, eo + 3, bleuVif); cv.fillRect(cx - eo, ey - eo, eo * 2, eo * 2 + 1, bleuVif); cv.fillRect(cx - eo / 2, ey - eo / 2, eo, eo, blanc); }
-      } else if (P.attitude == CONTENT) { for (int s = -1; s <= 1; s += 2) { int cx = px + s * ex; cv.drawLine(cx - eo, ey + 3, cx, ey - 3, neon); cv.drawLine(cx, ey - 3, cx + eo, ey + 3, neon); } }
-      else if (clign) { cv.drawFastHLine(px - ex - eo, ey, eo * 2, neon); cv.drawFastHLine(px + ex - eo, ey, eo * 2, neon); }
-      else {
-        cv.fillRect(px - ex - eo + rg, ey - eo, eo * 2, eo * 2 + 2, neon); cv.fillRect(px + ex - eo + rg, ey - eo, eo * 2, eo * 2 + 2, neon);
-        cv.fillRect(px - ex - 1 + rg, ey - 1, 3, 3, blanc); cv.fillRect(px + ex - 1 + rg, ey - 1, 3, 3, blanc);
-        if (P.attitude == TRISTE) { epais(px - ex - eo - 2, ey - eo - 2, px - ex + eo + 2, ey - eo - 6, 2, neon); epais(px + ex + eo + 2, ey - eo - 2, px + ex - eo - 2, ey - eo - 6, 2, neon); }
-      }
+  { const int ey = yTop + (int)(hb * 0.3f) + (int)(regardY * 2 * e), ex = (int)(Wd * 0.42f), eo = max(2, (int)((ph == BEBE ? 0.2f : 0.15f) * u)), rg = (int)(regardX * eo * 0.5f);      // visage : sourcils épais, petits yeux
+    const bool dort = (P.attitude == SOMMEIL) || ((t % 3600) < 110);
+    for (int s2 = -1; s2 <= 1; s2 += 2) {
+      const int cx = px + s2 * ex;
+      if (dort) cv.drawFastHLine(cx - eo, ey, eo * 2 + 1, noir);
+      else if (P.attitude == SURPRIS || P.attitude == PEUR) { cv.fillCircle(cx, ey, eo + 1, blanc); cv.fillCircle(cx, ey, max(1, eo / 3), noir); }
+      else if (P.attitude == ETOURDI) { cv.drawLine(cx - eo, ey - eo, cx + eo, ey + eo, noir); cv.drawLine(cx - eo, ey + eo, cx + eo, ey - eo, noir); }
+      else { cv.fillCircle(cx, ey, eo, enerve ? C(255, 240, 120) : blanc); cv.fillCircle(cx + rg, ey, max(1, eo / 2), enerve ? C(220, 20, 10) : noir); }
+      const int bw = max(2, (int)(0.15f * u)), inner = (P.attitude == TRISTE) ? -3 : (enerve ? 6 : 3), outer = (P.attitude == TRISTE) ? 3 : (enerve ? -2 : -1);
+      epais(cx + s2 * (eo + 3), ey - eo - 3 + outer, cx - s2 * (eo + 2), ey - eo - 3 + inner, bw, noir);      // le sourcil épais, penché vers le nez
+    }
+    const int my = yTop + (int)(hb * 0.62f), mw = (int)(Wd * 0.5f);
+    if (enerve) { cv.fillRect(px - mw, my, mw * 2, max(3, (int)(0.2f * u)), noir); for (int i = 0; i < 4; i++) cv.fillRect(px - mw + 2 + i * (mw / 2), my, max(2, mw / 3), 2, blanc); }
+    else if (P.attitude == CONTENT) cv.fillArc(px, my - 2, max(2, mw / 3), max(3, mw / 2), 20, 160, noir);
+    else if (P.attitude == TRISTE || P.attitude == FROID) cv.drawArc(px, my + 3, max(2, mw / 3), max(3, mw / 2), 200, 340, noir);
+    else if (P.attitude == SURPRIS || P.attitude == PEUR || P.attitude == AFFAME) cv.fillCircle(px, my, max(2, mw / 4), noir);
+    else cv.drawFastHLine(px - mw / 2, my, mw, noir);
+    if (P.attitude == SOMMEIL) { cv.setTextColor(C(220, 220, 255)); cv.setFont(&fonts::lgfxJapanGothic_16); cv.drawString("z z", px + Wd - 6, yTop - 16); }
   }
-  if (ph == ANCIEN) { epais(px - ex - eo - 2, ey - eo - 5, px - ex + eo + 2, ey - eo - 4, 3, C(230, 230, 240)); epais(px + ex - eo - 2, ey - eo - 4, px + ex + eo + 2, ey - eo - 5, 3, C(230, 230, 240)); }   // gros sourcils blancs
-  int my = fy + fh - max(5, fh / 5);
-  if (ph == ANCIEN) { cv.fillRect(px - 10, my - 3, 20, 4, C(230, 230, 240)); }                                                       // moustache
-  else if (millis() < finRepas || P.attitude == AFFAME) cv.fillRect(px - 6, my - 1, 12, 6 + (int)((t / 150) % 2) * 3, neon);
-  else switch (P.attitude) {
-    case ENERVE: for (int i = 0; i < 4; i++) cv.drawLine(px - 10 + i * 5, my + ((i % 2) ? 0 : 4), px - 5 + i * 5, my + ((i % 2) ? 4 : 0), blanc); break;
-    case SOMMEIL: cv.drawFastHLine(px - 5, my + 2, 10, pale); break;
-    case TRISTE: cv.drawFastHLine(px - 6, my + 4, 12, neon); cv.drawFastHLine(px - 4, my + 3, 8, neon); break;
-    case SURPRIS: case PEUR: cv.fillRect(px - 4, my - 2, 8, 9, neon); break;
-    default: if (charge || P.attitude == CONTENT) cv.fillArc(px, my - 4, 6, 11, 20, 160, neon); else cv.drawFastHLine(px - 6, my + 2, 12, neon);
+  { const int sy = yTop + (int)(hb * 0.45f), bl = (int)(0.34f * u), br = max(3, (int)(0.32f * u));      // bras courts et costauds
+    const bool haut = enerve || charge || (danse);
+    for (int s2 = -1; s2 <= 1; s2 += 2) {
+      const int sx = px + s2 * Wd; int hx = sx + s2 * (int)(0.3f * u), hy = sy + (int)(0.42f * u);
+      if (haut) { const bool alt = danse && ((int)((t / 300) % 2) == (s2 < 0 ? 0 : 1)); hx = sx + s2 * (int)(0.3f * u); hy = sy - (int)((alt ? 0.1f : 0.5f) * u) + (enerve ? (int)(3 * sinf(t / 55.0f + s2)) : 0); }
+      else if (geste == G_CROISE) { hx = px - s2 * (int)(0.15f * u); hy = yTop + (int)(hb * 0.72f); }
+      else if (geste == G_GRATTE && s2 > 0) { hx = px + (int)(0.45f * u); hy = yTop + 2; }
+      else if (geste == G_POINGS && P.x < -0.55f && s2 < 0) { hx = sx - (int)((0.3f + 0.5f * fabsf(sinf(pg * 12.566f))) * u); hy = sy; }      // à l'objet du mur : il cogne
+      epais(sx - s2 * 2, sy, hx, hy, br, chair); cv.fillCircle(hx, hy, max(3, (int)(0.2f * u)), neon);
+    }
+    (void)bl;
   }
-  if (P.attitude == CHAUD) cv.fillRect(px - ex - eo - 3, ey - 4, ex * 2 + eo * 2 + 6, 9, C(255, 40, 170));   // lunettes de soleil
-  // les bras : très épais, avec des poings carrés énormes
-  int aw = max(5, (int)((ph == BEBE ? 0.35f : 0.5f) * u)), fs = max(8, (int)((ph == BEBE ? 0.55f : 0.82f) * u));
-  int chest = yTop + hb / 2;
-  for (int s = -1; s <= 1; s += 2) {
-    int sx = px + s * (W - 2), sy = yTop + (int)(0.34f * u) + epa;
-    int fxp = px + s * (W + (int)(0.4f * u)), fyp = yBot - (int)(0.2f * u);
-    if (marche) fyp -= (int)(0.15f * u * sinf(pasPhase) * s); else fyp += (int)(2 * sinf(t / 700.0f + s));
-    if (assis) { fyp = yPied - fs / 2; fxp = px + s * (W + (int)(0.45f * u)); }
-    if (vitre) { fxp = px + s * (int)(W * 0.72f); fyp = yTop + hb / 3; }
-    else if (enerve) { bool haut = (int)((t / 180) % 2) == (s < 0 ? 0 : 1); fxp = px + s * (W + (int)(0.25f * u)); fyp = haut ? yTop - (int)(0.15f * u) : chest; }
-    else if (danse) { bool haut = (int)((t / 300) % 2) == (s < 0 ? 0 : 1); fxp = px + s * (W + (int)(0.3f * u)); fyp = haut ? yTop - (int)(0.2f * u) : chest; }
-    else if (charge) { fxp = px + s * (W + (int)(0.2f * u)); fyp = yTop - (int)(0.05f * u) - (int)(4 * e * fabsf(sinf(t / 250.0f))); }
-    else if (geste == G_POINGS) { float k = (pg < 0.5f) ? pg * 2.0f : (pg > 0.75f ? (1.0f - pg) * 4.0f : 1.0f); fxp = px + s * (int)((W + 0.4f * u) * (1.0f - k) + fs * 0.55f * k); fyp = chest - (int)(0.1f * u * k); }
-    else if (geste == G_CROISE) { fxp = px - s * (int)(W * 0.45f); fyp = chest + (int)(0.1f * u) + s * 3; }
-    else if (geste == G_GRATTE && s > 0) { fxp = px + (int)(W * 0.45f) + (int)(4 * e * sinf(t / 70.0f)); fyp = yTop - (int)(0.12f * u); }
-    else if (geste == G_CACHE) { fxp = px + s * ex; fyp = ey; }
-    else if (P.attitude == PLUIE && s > 0) { fxp = px + W + (int)(0.15f * u); fyp = yTop - (int)(0.1f * u); }
-    epais(sx, sy, fxp, fyp, aw, neon); epais(sx, sy, fxp, fyp, max(2, aw - 4), mid);
-    int f2 = vitre ? fs * 7 / 5 : fs;                                                      // contre la vitre : les mains s'aplatissent
-    if (vitre) cv.drawRect(fxp - f2 / 2 - 3, fyp - f2 / 2 - 3, f2 + 6, f2 + 6, C(150, 190, 230));
-    cv.fillRect(fxp - f2 / 2, fyp - f2 / 2, f2, f2, neon); cv.fillRect(fxp - f2 / 2 + 2, fyp - f2 / 2 + 2, f2 - 4, f2 - 4, mid);
-    for (int k = 1; k < 4; k++) cv.drawFastVLine(fxp - f2 / 2 + k * f2 / 4, fyp - f2 / 2 + 2, vitre ? f2 - 4 : f2 / 3, dark);
-    if (vitre) cv.drawRect(fxp - f2 / 2, fyp - f2 / 2, f2, f2, blanc);
-  }
-  if (geste == G_POINGS && pg > 0.45f && pg < 0.62f) { for (int k = 0; k < 6; k++) { float a = k * 1.047f; cv.drawLine(px, chest, px + (int)(cosf(a) * u * 0.6f), chest + (int)(sinf(a) * u * 0.6f), C(255, 240, 160)); } }   // les poings se cognent
-  if (P.attitude == PLUIE) { int ux = px + W + (int)(0.15f * u), uy = yTop - (int)(0.1f * u); cv.drawLine(ux, uy, ux, uy - 18, C(120, 120, 120)); cv.fillArc(ux, uy - 18, 0, (int)(1.1f * u), 180, 360, C(230, 190, 60));
-    if (!modeApercu) for (int i = 0; i < 8; i++) cv.drawLine(20 + (i * 41 + millis() / 8) % 280, 40 + (i * 29 + millis() / 5) % 120, 18 + (i * 41 + millis() / 8) % 280, 48 + (i * 29 + millis() / 5) % 120, C(130, 170, 255)); }
-  dessinerChapeau(px, vy, (int)(W * 0.8f));
-  if (enerve) {
-    jetsEnergie(px, vy, 1.3f * u, max(1, nbEvents), W * 0.55f);
-    int on = (int)((t / 12) % 30); cv.drawEllipse(px, yPied + 3, W + on, 6 + on / 4, C(255, 120, 20));          // onde de choc au sol
-  }
-  if (P.attitude == ETOURDI) { for (int i = 0; i < 3; i++) { float a = millis() / 150.0f + i * 2.1f; cv.fillCircle(px + (int)(cosf(a) * 24), yTop - 14 + (int)(sinf(a) * 5), 3, C(255, 230, 90)); } }
-  if (!modeApercu && millis() - poussiere < 350) { int k = (millis() - poussiere) / 40; for (int s = -1; s <= 1; s += 2) cv.drawCircle(px + s * (W + k * 2), yPied - 2, 2 + k, C(110, 100, 140)); }   // poussière à chaque pas
+  if (P.attitude == PLUIE && !modeApercu) for (int i = 0; i < 8; i++) cv.drawLine(20 + (i * 41 + t / 8) % 280, 40 + (i * 29 + t / 5) % 120, 18 + (i * 41 + t / 8) % 280, 48 + (i * 29 + t / 5) % 120, C(130, 170, 255));
+  if (enerve) jetsEnergie(px, yTop + (int)(0.1f * u), 0.9f * u, 2, Wd * 0.7f);      // étincelles
+  if (charge && !modeApercu) for (int k = 0; k < 6; k++) cv.fillCircle(px + random(-(Wd + 8), Wd + 9), yTop + random(0, hb + 1), 1, C(255, 230, 90));
+  if (P.attitude == ETOURDI) { for (int i = 0; i < 3; i++) { float a = t / 150.0f + i * 2.1f; cv.fillCircle(px + (int)(cosf(a) * 24), yTop - 12 + (int)(sinf(a) * 5), 3, C(255, 230, 90)); } }
+  if (!modeApercu && millis() - poussiere < 350) { int k = (millis() - poussiere) / 40; for (int s2 = -1; s2 <= 1; s2 += 2) cv.drawCircle(px + s2 * (Wd + k * 2), yPied - 2, 2 + k, C(110, 100, 140)); }
+  dessinerChapeau(px, yTop - 4, (int)(Wd * 0.7f));
 }
 
 void dessinerObjetEre(int x, int y, int ere, float e) {
@@ -1327,6 +1320,10 @@ void dessinerPortail() {        // dessiné au fond de la pièce, avant le perso
     int rx = (int)(20 * ouv * e) + 1, ry = (int)(28 * ouv * e) + 1;
     for (int k = 0; k < 4; k++) { float a = m / 120.0f + k * 1.57f; uint16_t c = (k % 2) ? C(150, 80, 255) : C(0, 230, 255); cv.drawEllipse(sx, sy, max(1, rx - k * 3), max(1, ry - k * 4), c); cv.fillCircle(sx + (int)(cosf(a) * rx), sy + (int)(sinf(a) * ry), 2, C(255, 255, 255)); }
     cv.fillEllipse(sx, sy, max(1, rx - 12), max(1, ry - 16), C(20, 0, 50));
+  } else {      // au repos : un anneau discret, un grain qui tourne (peu de dessin)
+    int sx, sy; float e; ecranSol(PORTAIL_X, PORTAIL_Y, 26, sx, sy, e);
+    const int rx = (int)(14 * e) + 1, ry = (int)(20 * e) + 1; const float a = m / 900.0f;
+    cv.drawEllipse(sx, sy, rx, ry, C(70, 56, 130)); cv.drawEllipse(sx, sy, rx - 3, max(1, ry - 4), C(34, 28, 74)); cv.fillCircle(sx + (int)(cosf(a) * rx), sy + (int)(sinf(a) * ry), 1, C(0, 170, 210));
   }
   if (objT.actif) { int sx, sy; float e; ecranSol(objT.x, objT.y, objT.h, sx, sy, e); cv.fillEllipse(sx, sy + (int)(objT.h * e) + 2, (int)(10 * e), 3, C(40, 10, 60)); dessinerObjetEre(sx, sy, objT.ere, e); }
 }
@@ -1445,6 +1442,9 @@ void dessinerSavant(int px, int py, float e) {
 }
 
 #include "fluide.h"      // 3.1.48 : Nano, le personnage fluide (nanoparticules)
+void dessinerOeufDe(int forme, int px, int py, float e) {      // l'œuf d'un personnage, quel qu'il soit
+  if (forme == 1) dessinerOeufEnclume(px, py, e); else if (forme == 2) dessinerOeufSavant(px, py, e); else if (forme == 3) dessinerOeufFluide(px, py, e); else dessinerOeuf(px, py, e);
+}
 void dessinerBulle(int px, int py, float e);
 // ---------- Les personnages vus d'en haut (Core2 posé à plat) ----------
 void dessinerDessus(int px, int py, float e) {
@@ -1725,30 +1725,33 @@ void pousserAccueil() {          // en hauteur, l'image tourne avec l'écran
   cv.pushRotateZoom(&M5.Display, 160, 120, (float)rotEcran, 0.75f, 0.75f);
 }
 static void sonInterrupteur() { uint8_t ck = pr::consommerClic(); if (ck && !veille && R.actif[M_SON]) bip(ck == 1 ? 1500 : 900, 16); }      // le clic de l'interrupteur
-void changerPerso(int n) {      // passe à un autre personnage : la vie de l'ancien est gardée, celle du nouveau est reprise (un nouveau personnage commence par l'œuf)
+void changerPerso(int n) {      // passe à un autre personnage : la vie de l'ancien est rangée dans PS, celle du nouveau est reprise
   n = ((n % NB_PERSOS) + NB_PERSOS) % NB_PERSOS; if (n == R.perso) return;
-  sauverPerso(); R.perso = n; char k[8];
-  snprintf(k, sizeof(k), "pa%d", n);
-  if (prefs.isKey(k)) {
-    P.ageMin = prefs.getUInt(k, 0); snprintf(k, sizeof(k), "pf%d", n); P.faim = prefs.getFloat(k, 20);
-    snprintf(k, sizeof(k), "pj%d", n); P.joie = prefs.getFloat(k, 70); snprintf(k, sizeof(k), "pe%d", n); P.energie = prefs.getFloat(k, 80);
-  } else { P.ageMin = 0; P.faim = 20; P.joie = 70; P.energie = 80; }
+  PS[R.perso] = P; R.perso = n; P = PS[n];
   P.attitude = NORMALE; P.finAttitude = 0; P.porte = false; P.vx = P.vy = 0; geste = G_AUCUN; parole = ""; finParole = 0;
   miroirFin = 0; murFin = 0; phasePrecVie = -1; prochainGeste = millis() + 8000;
   sauverPerso();
+}
+void renaissance(int c) {      // un personnage s'éteint : sa vie repart de zéro et il ressort comme un œuf du portail du Savant ; ses souvenirs restent dans le journal
+  noterJournal(c, String(FI[c].nom) + " s'éteint, content. Il renaît !");
+  noterJournal(c, String("Dernier souvenir : ") + histLigne(c, 5));
+  P.ageMin = 0; P.faim = 20; P.joie = 70; P.energie = 80; P.attitude = NORMALE; P.finAttitude = 0; sauverPerso();
+  if (c != 2) changerPerso(2);      // on voit la renaissance dans le laboratoire
+  page = 0; renaisPerso = c; renaisT0 = millis(); portailDebut = renaisT0; portailFin = renaisT0 + 7500; objT.actif = false;
+  dire("Un œuf sort du portail !", 4500); jouer(S_RENAIS);
 }
 
 // ---------- Glisser de pièce en pièce (3.1.49) : un glissement franc du doigt à gauche ou à droite sur le fond change de personnage et de pièce ----------
 static M5Canvas snapAnc(&M5.Display);
 static bool snapTente = false, snapOk = false;
 static uint32_t trT0 = 0; static int trDir = 0;      // transition en cours : sens (+1 la pièce suivante entre par la droite, -1 par la gauche) et heure de départ
-void changerPieceGlisse(int dir) {
+void changerPieceGlisse(int dir, int vers = -1) {
   const int bp = cv.getColorDepth() >> 3; bool copie = false;
   if (rotEcran == 0 && cv.getBuffer()) {
     if (!snapTente) { snapTente = true; snapAnc.setColorDepth(cv.getColorDepth()); snapAnc.setPsram(true); snapOk = snapAnc.createSprite(320, 200); }
     if (snapOk && snapAnc.getBuffer()) { memcpy(snapAnc.getBuffer(), cv.getBuffer(), (size_t)320 * 200 * bp); copie = true; }      // l'image de la pièce qu'on quitte
   }
-  changerPerso(R.perso + dir); sauverReglages();
+  changerPerso(vers >= 0 ? vers : R.perso + dir); sauverReglages();
   trDir = copie ? dir : 0; trT0 = millis(); bip(dir > 0 ? 700 : 600, 30);
 }
 static void composerGlisse() {      // la pièce suivante entre en coulissant : on assemble l'ancienne image (copie) et la nouvelle (dans cv), ligne par ligne
@@ -1762,6 +1765,14 @@ static void composerGlisse() {      // la pièce suivante entre en coulissant : 
     else { memmove(r, r + (size_t)(320 - vis) * bp, (size_t)vis * bp); memcpy(r + (size_t)vis * bp, o, (size_t)(320 - vis) * bp); }
   }
 }
+uint32_t parlerFin = 0;      // bouton micro « Parler » : pour l'instant le personnage dit « je t'écoute » ; la reconnaissance vocale viendra plus tard par le PC fixe
+static void boutonParler() {
+  const bool actif = millis() < parlerFin;
+  cv.fillCircle(296, 178, 15, actif ? C(120, 40, 80) : C(40, 30, 80)); cv.drawCircle(296, 178, 15, C(255, 230, 120)); cv.drawCircle(296, 178, 14, C(255, 230, 120));
+  cv.fillRoundRect(292, 169, 9, 14, 4, C(255, 255, 255)); cv.drawArc(296, 177, 6, 7, 20, 160, C(255, 255, 255)); cv.drawFastVLine(296, 184, 4, C(255, 255, 255)); cv.drawFastHLine(292, 188, 9, C(255, 255, 255));
+  if (actif) { cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(top_center); cv.setTextColor(C(255, 230, 120)); cv.drawString("Bientôt !", 296, 156); cv.setTextDatum(top_left); }
+}
+static void parlerAppui() { parlerFin = millis() + 3000; dire("Je t'écoute...", 3000); jouer(S_PARLER); }
 static void pointsPieces() {      // petits points en bas : la pièce où l'on est
   for (int i = 0; i < NB_PERSOS; i++) { const int x = 160 + (i * 2 - (NB_PERSOS - 1)) * 7; if (i == R.perso) { cv.fillCircle(x, 195, 3, C(255, 255, 255)); cv.drawCircle(x, 195, 4, C(0, 230, 255)); } else cv.fillCircle(x, 195, 2, C(110, 120, 150)); }
 }
@@ -1846,7 +1857,8 @@ void dessinerAccueil() {
   bool pesanteur = R.actif[M_GRAVITE] && W.gravite;
   if (!sol && !pesanteur && !W.charge && !miroir) { int rr = (int)(30 * e) + (int)(3 * sinf(m / 400.0f)); cv.drawEllipse(px, py + (int)(46 * e), rr, 5, C(0, 230, 255)); cv.drawEllipse(px, py + (int)(46 * e), rr - 8, 3, C(255, 40, 170)); }   // anneau de lévitation
   if (!sol && m < finVol) { int fy = py + (int)(38 * e), l = 8 + (int)((m / 40) % 8); cv.fillTriangle(px - 14, fy, px - 6, fy, px - 10, fy + l, C(255, 200, 60)); cv.fillTriangle(px + 6, fy, px + 14, fy, px + 10, fy + l, C(255, 200, 60)); }   // petits réacteurs quand il vole
-  if (FA.forme == 2 && phase() != OEUF) dessinerPortail();
+  if (habEff() == 1) dessinerPortail();      // le portail est permanent dans le laboratoire
+  if (renaisPerso >= 0 && R.perso == 2 && m - renaisT0 > 1500 && habEff() == 1) { int sx, sy; float e2; const float pr = constrain((m - renaisT0 - 1500) / 4000.0f, 0.0f, 1.0f); ecranSol(PORTAIL_X + 0.4f * pr, PORTAIL_Y - 0.45f * pr, 14, sx, sy, e2); dessinerOeufDe(renaisPerso, sx, sy - (int)(14 * e2), e2 * 0.6f); }      // l'œuf sort du portail
   dessinerObjets(false); dessinerPersonnage(px, py, e); dessinerObjets(true);
   if (miroir && contreVitre) {     // contre la vitre : sa buée, et pour Bulle ses mains à plat
     int bx = px, by = sol ? py - (int)(14 * e) : py + (int)(12 * e), rr = (int)(12 * e) + (int)(3 * sinf(m / 600.0f));
@@ -1879,7 +1891,7 @@ void dessinerAccueil() {
     if (!oeufP && pr::alInterrupteur()) pr::dessinerInterrupteur(cv, pr::lumOn, true);
   }
   dessinerInfos(); dessinerBarre();
-  composerGlisse(); pointsPieces();
+  composerGlisse(); pointsPieces(); boutonParler();
   pousserAccueil();
 }
 
@@ -2453,7 +2465,8 @@ void dessinerCorps() {
   ligneRegl(103, "Sans gravité", NOMS_0G[constrain(FA.mode0g, 0, 2)], nullptr);
   ligneRegl(128, "Saut", FA.saut == 0 ? String("Aucun") : String(FA.saut) + " %", nullptr);
   ligneRegl(153, "Rebond", String(FA.rebond), nullptr);
-  cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(C(190, 200, 240)); cv.drawString("Incline le Core2 pour voir l'effet", 6, 182);
+  if (FA.forme == 3) ligneRegl(178, "Finesse de Nano", fluFin == 0 ? "Fin" : (fluFin == 2 ? "Léger" : "Normal"), nullptr);
+  else { cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(C(190, 200, 240)); cv.drawString("Incline le Core2 pour voir l'effet", 6, 182); }
   dessinerApercu(); boutonBas(4, 100, "Retour", C(52, 56, 96)); pousser();
 }
 void gererTactileApparence(const m5::touch_detail_t& t) {
@@ -2491,6 +2504,7 @@ void gererTactileApparence(const m5::touch_detail_t& t) {
     else if (l == 3) f.mode0g = (f.mode0g + 1) % 3;
     else if (l == 4) f.saut = suivantVal(VAL_SAUT, 4, f.saut);
     else if (l == 5) f.rebond = suivantVal(VAL_REB, 4, f.rebond);
+    else if (l == 6 && FA.forme == 3) { fluFin = (fluFin + 1) % 3; fluAuto = 1.0f; prefs.putUChar("fluf", fluFin); }      // finesse de Nano : fin, normal, léger
     if (l >= 0 && l < 6) modif = true;
   }
   if (modif) { sauverFiche(R.perso); bip(880, 40); }
@@ -2714,7 +2728,38 @@ void dessinerMenuPerso() {
   cadrePage("Mon personnage");
   static const char* L[8] = {"Changer de personnage", "Apparence et couleurs", "Habitat", "Caractère", "Ce qu'il aime", "Corps et gravité", "Jeux et chapeaux", "Exercices du cerveau"};
   for (int i = 0; i < 8; i++) ligneRegl(26 + i * 22, L[i], i == 0 ? String(FA.nom) : (i == 2 ? String(R.habitat < 0 ? "Auto" : NOMS_HABITAT[constrain(R.habitat, 0, NB_HABITATS - 1)]) : String(">")), nullptr);
-  dessinerApercu(); boutonBas(4, 100, "Accueil", C(52, 56, 96)); pousser();
+  dessinerApercu(); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(C(255, 230, 120)); cv.setTextDatum(top_center); cv.drawString("Journal >", 258, 182); cv.setTextDatum(top_left);
+  boutonBas(4, 100, "Accueil", C(52, 56, 96)); pousser();
+}
+
+// ---------- Journal commun et relations (page 37, depuis Perso : toucher le cadre du personnage) ----------
+static int jrDecal = 0;
+static const uint16_t COUL_PERSO[4] = {0x07FF, 0xFD20, 0x47E0, 0x9E7F};      // cyan, orange, vert, bleu clair
+static void iconeRel(int k, int x, int y) {      // petites icônes tracées : cœur (amour), éclair (rivalité), peur, sourire (affection)
+  if (k == RL_AMOUR) { cv.fillCircle(x - 3, y - 2, 3, C(255, 70, 140)); cv.fillCircle(x + 3, y - 2, 3, C(255, 70, 140)); cv.fillTriangle(x - 6, y - 1, x + 6, y - 1, x, y + 6, C(255, 70, 140)); }
+  else if (k == RL_PEUR) { cv.fillCircle(x, y, 6, C(120, 170, 255)); cv.fillRect(x - 1, y - 4, 3, 5, C(255, 255, 255)); cv.fillRect(x - 1, y + 2, 3, 2, C(255, 255, 255)); }
+  else if (k == RL_RIV) { cv.fillTriangle(x + 2, y - 7, x - 4, y + 1, x + 1, y + 1, C(255, 220, 60)); cv.fillTriangle(x - 1, y, x + 4, y, x - 2, y + 7, C(255, 220, 60)); }
+  else { cv.fillCircle(x, y, 6, C(90, 210, 120)); cv.fillCircle(x - 2, y - 2, 1, C(10, 40, 20)); cv.fillCircle(x + 2, y - 2, 1, C(10, 40, 20)); cv.drawArc(x, y, 2, 4, 20, 160, C(10, 40, 20)); }
+}
+void dessinerJournal() {
+  cadrePage("Journal et relations");
+  cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(middle_left);
+  int n = 0;
+  for (int a = 0; a < NB_PERSOS && n < 6; a++) for (int b = 0; b < NB_PERSOS && n < 6; b++) {
+    if (a == b) continue; const int k = relDominante(a, b); if (k < 0 || (k == RL_AFF && REL[a][b][k] < 60)) continue;
+    const int cx = 12 + (n % 2) * 158, cy = 36 + (n / 2) * 20; iconeRel(k, cx, cy);
+    cv.setTextColor(C(220, 225, 255)); cv.drawString(String(FI[a].nom) + " > " + FI[b].nom + " " + REL[a][b][k], cx + 12, cy); n++;
+  }
+  if (!n) { cv.setTextColor(C(150, 160, 210)); cv.drawString("Pas encore de relation marquée.", 8, 36); }
+  cv.drawFastHLine(0, 98, 320, C(60, 70, 120));
+  if (!jrN) { cv.setTextColor(C(150, 160, 210)); cv.drawString("Le journal est vide pour l'instant.", 8, 112); }
+  for (int r = 0; r < 5; r++) {
+    const int i = jrN - 1 - jrDecal - r; if (i < 0) break; const int y = 108 + r * 19, w = jr[i][0] - '0';
+    cv.fillRect(4, y - 7, 4, 14, COUL_PERSO[constrain(w, 0, 3)]);
+    cv.setTextColor(C(235, 238, 255)); cv.drawString((String(FI[constrain(w, 0, NMAX_PERSOS - 1)].nom) + " : " + (jr[i] + 1)).substring(0, 52), 12, y);
+  }
+  cv.setTextColor(C(120, 130, 180)); cv.drawString("Toucher en haut / en bas pour faire défiler", 112, 218);
+  cv.setTextDatum(top_left); boutonBas(4, 100, "Retour", C(52, 56, 96)); pousser();
 }
 
 // ---------- Exercices du cerveau, avec le Docteur Synapse ----------
@@ -2919,6 +2964,7 @@ void gererTactilePersoCerveau(const m5::touch_detail_t& t) {
   int x = t.x, y = t.y;
   if (page == 24) {
     if (y >= 206 && x < 104) { page = 0; bip(700, 40); return; }
+    if (x >= 200 && y >= 28 && y < 200) { jrDecal = 0; page = 37; bip(700, 40); return; }      // le cadre du personnage ouvre le journal
     if (x >= 200 || y < 26 || y >= 202) return;
     int l = (y - 26) / 22; bip(700, 40);
     if (l == 0) { changerPerso(R.perso + 1); sauverReglages(); return; }
@@ -3186,6 +3232,7 @@ void dessinerPage() {
     case 22: dessinerJeuMemoire(); break;
     case 23: dessinerJeuPFC(); break;
     case 24: dessinerMenuPerso(); break;
+    case 37: dessinerJournal(); break;
     case 31: dessinerMatinale(); break;
     case 32: corbeauDessiner(); break;
     case 33: dexDessiner(); break;
@@ -3204,6 +3251,7 @@ void gererTactilePages(const m5::touch_detail_t& t) {
   if (page == 32) { corbeauToucher(t); return; }
   if (page == 33) { dexToucher(t); return; }
   if (page == 36) { led::toucher(t); return; }
+  if (page == 37) { if (clic) { if (y >= 206) { if (x < 104) { page = 24; bip(700, 40); } } else if (y < 110) jrDecal = max(0, jrDecal - 3); else jrDecal = min(max(0, jrN - 5), jrDecal + 3); } return; }
   if (page == 6) {
     if (!clic) return;
     listerTuiles();
@@ -3378,6 +3426,7 @@ void gererTactile() {
   bool sol = (FA.forme >= 1 && phase() != OEUF);
   if (t.wasPressed() && !dehors) {
     if (y >= 204) { int b = constrain((x - 4) / 106, 0, 2); if (b == 1 && x >= 161) { pageRetourPerso = 24; page = 24; bip(700, 40); } else actionBarre(b); return; }
+    if (hypot(x - 296, y - 178) < 20) { parlerAppui(); return; }      // le bouton micro « Parler »
     swOk = true; swX = x; swY = y; swT = m;      // armé ; désarmé si le doigt prend un objet, le personnage, le mur ou le portail
     int oSous = -1;
     if (R.objets) for (int i = 0; i < 2; i++) { int sx, sy; float e2; ecranSol(objs[i].x, objs[i].y, 0, sx, sy, e2); int r = max(6, (int)(objs[i].rayon * e2 * 1.15f)); int cy = (vue == 1) ? sy : sy - r; if (hypot(x - sx, y - cy) < r + 8) oSous = i; }
@@ -3700,7 +3749,7 @@ void demarrerServeur() {
 
 void demarrerReseau() {
   direct = prefs.getBool("direct", false); presenceOn = prefs.getBool("pres", true); reposNiv = prefs.getUChar("repos", 1); if (reposNiv > 2) reposNiv = 1; wifiToujours = prefs.getBool("wifitj", false); eco = !wifiToujours;      // Wi-Fi à la demande (économie) par défaut
-  vueDessusOn = prefs.getBool("vdessus", false); canalTest = prefs.getBool("canalmaj", true);      // canal de mise à jour : test par défaut
+  fluFin = constrain(prefs.getUChar("fluf", 1), 0, 2); vueDessusOn = prefs.getBool("vdessus", false); canalTest = prefs.getBool("canalmaj", true);      // canal de mise à jour : test par défaut
   ecoForte = prefs.getUChar("econiv", 1) != 0; matVisible = prefs.getBool("matvis", false);
   WiFi.setHostname("core2-francais");
   WiFi.setAutoReconnect(true); WiFi.persistent(false);
