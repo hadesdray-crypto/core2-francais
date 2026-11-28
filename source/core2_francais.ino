@@ -165,6 +165,7 @@ static const char* NOMS_CARACT[5] = {"Curieux", "Câlin", "Farceur", "Bougon", "
 enum Geste { G_AUCUN = 0, G_REGARDE, G_BAILLE, G_ETIRE, G_SAUT, G_CACHE, G_POINGS, G_EPAULES, G_CROISE, G_ASSIS, G_GRATTE, G_LOUPE, G_FIOLE, G_PORTAIL, G_EUREKA, G_NOTE,
   G_SERPENT, G_MAIN, G_OISEAU, G_CUBE, G_VAGUE, G_POINTES, G_NUAGE, G_COPIE };      // les 8 derniers sont les gestes de Nano (il se transforme)
 enum { FL_BOULE = 0, FL_SERPENT, FL_MAIN, FL_OISEAU, FL_CUBE, FL_VAGUE, FL_POINTES, FL_NUAGE, FL_COPIE, FL_FLAQUE, FL_NB };      // les formes de Nano (fluide.h)
+void changerPieceGlisse(int dir, int vers = -1);      // 3.1.50 : déclarée ici (appelée plus haut que sa définition)
 extern uint32_t prochaineMarche;      // défini plus bas (marche au sol)
 int renaisPerso = -1; uint32_t renaisT0 = 0;      // renaissance : le personnage mort revient par le portail du Savant (qui) et depuis quand
 #define AGE_MORT 73440UL      // minutes d'éveil : l'ancien s'éteint au bout de 21 jours d'éveil de plus, puis renaît
@@ -294,7 +295,7 @@ void validerSiStable() {
 // ---------- Sauvegarde du personnage ----------
 void sauverPerso() {      // la vie de tous les personnages (celui qu'on voit est P, les autres sont dans PS)
   prefs.putUInt("age", P.ageMin); prefs.putFloat("faim", P.faim); prefs.putFloat("joie", P.joie); prefs.putFloat("ener", P.energie);
-  for (int i = 0; i < NB_PERSOS; i++) { const Perso& q = (i == R.perso) ? P : PS[i]; char k[8];
+  for (int i = 0; i < NB_PERSOS; i++) { const Perso& q = (i == R.perso) ? P : PSL[i]; char k[8];
     snprintf(k, sizeof(k), "pa%d", i); prefs.putUInt(k, q.ageMin); snprintf(k, sizeof(k), "pf%d", i); prefs.putFloat(k, q.faim);
     snprintf(k, sizeof(k), "pj%d", i); prefs.putFloat(k, q.joie); snprintf(k, sizeof(k), "pe%d", i); prefs.putFloat(k, q.energie); }
   if (jrSale) sauverJournal(); if (relSale) relSauver();
@@ -303,7 +304,7 @@ int phasePrecVie = -1;      // phase vue au dernier tour de vieDuPerso (remis à
 
 void chargerPerso() {
   P.ageMin = prefs.getUInt("age", 0); P.faim = prefs.getFloat("faim", 20); P.joie = prefs.getFloat("joie", 70); P.energie = prefs.getFloat("ener", 80); points = prefs.getUInt("pts", 0);
-  for (int i = 0; i < NB_PERSOS; i++) { if (i == R.perso) continue; char k[8]; snprintf(k, sizeof(k), "pa%d", i); Perso& q = PS[i];
+  for (int i = 0; i < NB_PERSOS; i++) { if (i == R.perso) continue; char k[8]; snprintf(k, sizeof(k), "pa%d", i); Perso& q = PSL[i];
     if (prefs.isKey(k)) { q.ageMin = prefs.getUInt(k, 0); snprintf(k, sizeof(k), "pf%d", i); q.faim = prefs.getFloat(k, 20); snprintf(k, sizeof(k), "pj%d", i); q.joie = prefs.getFloat(k, 70); snprintf(k, sizeof(k), "pe%d", i); q.energie = prefs.getFloat(k, 80); }
     else { q.ageMin = 15; q.faim = 20; q.joie = 70; q.energie = 80; } }      // un personnage jamais vu vient d'éclore (bébé)
   chargerJournal(); relCharger();
@@ -1727,7 +1728,7 @@ void pousserAccueil() {          // en hauteur, l'image tourne avec l'écran
 static void sonInterrupteur() { uint8_t ck = pr::consommerClic(); if (ck && !veille && R.actif[M_SON]) bip(ck == 1 ? 1500 : 900, 16); }      // le clic de l'interrupteur
 void changerPerso(int n) {      // passe à un autre personnage : la vie de l'ancien est rangée dans PS, celle du nouveau est reprise
   n = ((n % NB_PERSOS) + NB_PERSOS) % NB_PERSOS; if (n == R.perso) return;
-  PS[R.perso] = P; R.perso = n; P = PS[n];
+  PSL[R.perso] = P; R.perso = n; P = PSL[n];
   P.attitude = NORMALE; P.finAttitude = 0; P.porte = false; P.vx = P.vy = 0; geste = G_AUCUN; parole = ""; finParole = 0;
   miroirFin = 0; murFin = 0; phasePrecVie = -1; prochainGeste = millis() + 8000;
   sauverPerso();
@@ -1745,7 +1746,7 @@ void renaissance(int c) {      // un personnage s'éteint : sa vie repart de zé
 static M5Canvas snapAnc(&M5.Display);
 static bool snapTente = false, snapOk = false;
 static uint32_t trT0 = 0; static int trDir = 0;      // transition en cours : sens (+1 la pièce suivante entre par la droite, -1 par la gauche) et heure de départ
-void changerPieceGlisse(int dir, int vers = -1) {
+void changerPieceGlisse(int dir, int vers) {
   const int bp = cv.getColorDepth() >> 3; bool copie = false;
   if (rotEcran == 0 && cv.getBuffer()) {
     if (!snapTente) { snapTente = true; snapAnc.setColorDepth(cv.getColorDepth()); snapAnc.setPsram(true); snapOk = snapAnc.createSprite(320, 200); }

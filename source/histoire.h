@@ -5,7 +5,7 @@
 #include <M5Unified.h>
 
 // ---------- vie en mémoire de chaque personnage (celui qu'on voit est P ; les autres sont ici, figés ou à la cafétéria) ----------
-static Perso PS[NMAX_PERSOS];
+static Perso PSL[NMAX_PERSOS];
 
 // ---------- journal commun ----------
 #define JR_N 60
