@@ -1,0 +1,26 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /opt/hostedtoolcache/Python/3.12.16/x64/bin/python
+cachedir: .pytest_cache
+rootdir: /home/runner/work/core2-francais/core2-francais
+collecting ... collected 18 items
+
+pc/tests/test_interface.py::test_fenetre_et_envois PASSED                [  5%]
+pc/tests/test_noyau.py::test_reglages_aller_retour PASSED                [ 11%]
+pc/tests/test_noyau.py::test_reglages_fichier_abime PASSED               [ 16%]
+pc/tests/test_noyau.py::test_dossier_reglages_appdata PASSED             [ 22%]
+pc/tests/test_noyau.py::test_detection_port_ignore_traces PASSED         [ 27%]
+pc/tests/test_noyau.py::test_envoi_png_decodable PASSED                  [ 33%]
+pc/tests/test_noyau.py::test_rgb_si_ligne_trop_longue PASSED             [ 38%]
+pc/tests/test_noyau.py::test_commandes PASSED                            [ 44%]
+pc/tests/test_noyau.py::test_texte_sombre_eclairci PASSED                [ 50%]
+pc/tests/test_noyau.py::test_erreur_du_core2 PASSED                      [ 55%]
+pc/tests/test_noyau.py::test_repli_wifi PASSED                           [ 61%]
+pc/tests/test_noyau.py::test_wifi_ip_des_reglages PASSED                 [ 66%]
+pc/tests/test_noyau.py::test_introuvable PASSED                          [ 72%]
+pc/tests/test_noyau.py::test_debranchement_pas_de_plantage PASSED        [ 77%]
+pc/tests/test_noyau.py::test_cable_perdu_puis_wifi PASSED                [ 83%]
+pc/tests/test_noyau.py::test_rendu_texte_et_image PASSED                 [ 88%]
+pc/tests/test_noyau.py::test_image_recadrage PASSED                      [ 94%]
+pc/tests/test_noyau.py::test_png_et_toile PASSED                         [100%]
+
+============================= 18 passed in 13.65s ==============================

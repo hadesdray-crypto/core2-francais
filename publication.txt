@@ -1,0 +1,7 @@
+remote: 
+remote: Create a pull request for 'ecran-led-maj' on GitHub by visiting:        
+remote:      https://github.com/hadesdray-crypto/core2-francais/pull/new/ecran-led-maj        
+remote: 
+To https://github.com/hadesdray-crypto/core2-francais.git
+ * [new branch]      HEAD -> ecran-led-maj
+publié (essai 1)

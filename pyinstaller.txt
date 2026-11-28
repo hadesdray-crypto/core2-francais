@@ -1,0 +1,109 @@
+Collecting pyinstaller
+  Downloading pyinstaller-6.22.3-py3-none-win_amd64.whl.metadata (8.5 kB)
+Collecting pillow (from -r pc/requirements.txt (line 1))
+  Downloading pillow-13.0.0-cp312-cp312-win_amd64.whl.metadata (9.3 kB)
+Collecting pyserial (from -r pc/requirements.txt (line 2))
+  Downloading pyserial-3.5-py2.py3-none-any.whl.metadata (1.6 kB)
+Collecting altgraph (from pyinstaller)
+  Downloading altgraph-0.17.5-py2.py3-none-any.whl.metadata (7.5 kB)
+Requirement already satisfied: packaging>=22.0 in C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages (from pyinstaller) (26.4)
+Collecting pefile>=2022.5.30 (from pyinstaller)
+  Downloading pefile-2024.8.26-py3-none-any.whl.metadata (1.4 kB)
+Collecting pyinstaller-hooks-contrib>=2026.7 (from pyinstaller)
+  Downloading pyinstaller_hooks_contrib-2026.10-py3-none-any.whl.metadata (16 kB)
+Collecting pywin32-ctypes>=0.2.1 (from pyinstaller)
+  Downloading pywin32_ctypes-0.2.3-py3-none-any.whl.metadata (3.9 kB)
+Collecting setuptools>=42.0.0 (from pyinstaller)
+  Downloading setuptools-84.2.1-py3-none-any.whl.metadata (6.6 kB)
+Downloading pyinstaller-6.22.3-py3-none-win_amd64.whl (1.5 MB)
+   ---------------------------------------- 1.5/1.5 MB 38.5 MB/s  0:00:00
+Downloading pillow-13.0.0-cp312-cp312-win_amd64.whl (7.3 MB)
+   ---------------------------------------- 7.3/7.3 MB 149.1 MB/s  0:00:00
+Downloading pyserial-3.5-py2.py3-none-any.whl (90 kB)
+Downloading pefile-2024.8.26-py3-none-any.whl (74 kB)
+Downloading pyinstaller_hooks_contrib-2026.10-py3-none-any.whl (463 kB)
+Downloading pywin32_ctypes-0.2.3-py3-none-any.whl (30 kB)
+Downloading setuptools-84.2.1-py3-none-any.whl (876 kB)
+   ---------------------------------------- 876.3/876.3 kB 19.2 MB/s  0:00:00
+Downloading altgraph-0.17.5-py2.py3-none-any.whl (21 kB)
+Installing collected packages: pyserial, altgraph, setuptools, pywin32-ctypes, pyinstaller-hooks-contrib, pillow, pefile, pyinstaller
+
+Successfully installed altgraph-0.17.5 pefile-2024.8.26 pillow-13.0.0 pyinstaller-6.22.3 pyinstaller-hooks-contrib-2026.10 pyserial-3.5 pywin32-ctypes-0.2.3 setuptools-84.2.1
+1064 INFO: PyInstaller: 6.22.3, contrib hooks: 2026.10
+1064 INFO: Python: 3.12.10
+1088 INFO: Platform: Windows-2025Server-10.0.26100-SP0
+1088 INFO: Python environment: C:\hostedtoolcache\windows\Python\3.12.10\x64
+1088 INFO: wrote build\EcranLED-PC.spec
+1096 INFO: Removing temporary files and cleaning cache in C:\Users\runneradmin\AppData\Local\pyinstaller
+1096 INFO: Module search paths (PYTHONPATH):
+['D:\\a\\core2-francais\\core2-francais',
+ 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\python312.zip',
+ 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\DLLs',
+ 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib',
+ 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64',
+ 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages',
+ 'D:\\a\\core2-francais\\core2-francais\\pc']
+1335 INFO: checking Analysis
+1335 INFO: Building Analysis because Analysis-00.toc is non existent
+1335 INFO: Looking for Python shared library...
+1335 INFO: Using Python shared library: C:\hostedtoolcache\windows\Python\3.12.10\x64\python312.dll
+1335 INFO: Running Analysis Analysis-00.toc
+1336 INFO: Target bytecode optimization level: 0
+1336 INFO: Initializing module dependency graph...
+1342 INFO: Initializing module graph hook caches...
+1358 INFO: Analyzing modules for base_library.zip ...
+2548 INFO: Processing standard module hook 'hook-encodings.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+2943 INFO: Processing standard module hook 'hook-math.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+4097 INFO: Processing standard module hook 'hook-pickle.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+5183 INFO: Processing standard module hook 'hook-heapq.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+5679 INFO: Caching module dependency graph...
+5719 INFO: Analyzing D:\a\core2-francais\core2-francais\pc\ecran_led.py
+5757 INFO: Processing pre-find-module-path hook 'hook-tkinter.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks\\pre_find_module_path'
+5757 INFO: TclTkInfo: initializing cached Tcl/Tk info...
+6509 INFO: Processing standard module hook 'hook-_tkinter.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+6937 INFO: Processing standard module hook 'hook-PIL.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+7040 INFO: Processing standard module hook 'hook-PIL.Image.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+7355 INFO: Processing standard module hook 'hook-xml.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+7375 INFO: Processing standard module hook 'hook-xml.etree.cElementTree.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+7554 INFO: Processing standard module hook 'hook-PIL.ImageFilter.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+7826 INFO: Processing standard module hook 'hook-_ctypes.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+7924 INFO: Processing module hooks (post-graph stage)...
+8194 INFO: Processing standard module hook 'hook-PIL.SpiderImagePlugin.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+8283 INFO: Processing standard module hook 'hook-_tkinter.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+8294 INFO: Performing binary vs. data reclassification (927 entries)
+8865 INFO: Looking for ctypes DLLs
+8883 WARNING: Ignoring /System/Library/Frameworks/CoreFoundation.framework/CoreFoundation imported from C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages\serial\tools\list_ports_osx.py - only basenames are supported with ctypes imports!
+8883 WARNING: Ignoring /System/Library/Frameworks/IOKit.framework/IOKit imported from C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages\serial\tools\list_ports_osx.py - only basenames are supported with ctypes imports!
+8889 INFO: Analyzing run-time hooks ...
+8889 INFO: Including run-time hook 'pyi_rth_inspect.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+8893 INFO: Including run-time hook 'pyi_rth__tkinter.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+8918 INFO: Creating base_library.zip...
+8941 INFO: Looking for dynamic libraries
+9089 INFO: Extra DLL search directories (AddDllDirectory): []
+9089 INFO: Extra DLL search directories (PATH): []
+9851 INFO: Warnings written to D:\a\core2-francais\core2-francais\build\EcranLED-PC\warn-EcranLED-PC.txt
+9879 INFO: Graph cross-reference written to D:\a\core2-francais\core2-francais\build\EcranLED-PC\xref-EcranLED-PC.html
+9914 INFO: checking PYZ
+9914 INFO: Building PYZ because PYZ-00.toc is non existent
+9914 INFO: Building PYZ (ZlibArchive) D:\a\core2-francais\core2-francais\build\EcranLED-PC\PYZ-00.pyz
+10184 INFO: Building PYZ (ZlibArchive) D:\a\core2-francais\core2-francais\build\EcranLED-PC\PYZ-00.pyz completed successfully.
+10219 INFO: checking PKG
+10219 INFO: Building PKG because PKG-00.toc is non existent
+10219 INFO: Building PKG (CArchive) EcranLED-PC.pkg
+15401 INFO: Building PKG (CArchive) EcranLED-PC.pkg completed successfully.
+15422 INFO: Bootloader C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages\PyInstaller\bootloader\Windows-64bit-intel\runw.exe
+15422 INFO: checking EXE
+15422 INFO: Building EXE because EXE-00.toc is non existent
+15422 INFO: Building EXE from EXE-00.toc
+15422 INFO: Copying bootloader EXE to D:\a\core2-francais\core2-francais\dist\EcranLED-PC.exe
+15424 INFO: Copying icon to EXE
+15426 INFO: Copying 0 resources to EXE
+15426 INFO: Embedding manifest in EXE
+15428 INFO: Appending PKG archive to EXE
+15437 INFO: Fixing EXE headers
+15548 INFO: Building EXE from EXE-00.toc completed successfully.
+15567 INFO: Build complete! The results are available in: D:\a\core2-francais\core2-francais\dist
+total 18212
+drwxr-xr-x 1 runneradmin 197121        0 Nov 28 14:04 .
+drwxr-xr-x 1 runneradmin 197121        0 Nov 28 14:04 ..
+-rwxr-xr-x 1 runneradmin 197121 18641012 Nov 28 14:04 EcranLED-PC.exe
