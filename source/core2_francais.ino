@@ -26,7 +26,7 @@
 #include "presence.h"      // presence / absence des personnages et des univers (3.1.6)
 #define NB_PERSOS 3      // personnages disponibles (4 emplacements prévus en mémoire)
 
-#define VERSION_PROGRAMME "3.1.46"
+#define VERSION_PROGRAMME "3.1.47"
 #define SOURCE_MAJ "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/version.json"
 #define DEBUT_BIN "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/"
 #define SOURCE_MAJ_TEST "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/version.json"      // canal « test » (par défaut) : publié automatiquement après chaque compilation réussie de la branche corbeau
@@ -170,10 +170,12 @@ const char* phrase(int type) { return PHRASES[dominant()][type]; }
 bool forcerReaction = false;     // pour montrer une réaction dans l'aperçu des réglages
 static const uint16_t REFROIDI[EV_NB] = {4000, 1500, 2500, 3000, 20000, 20000, 20000, 20000, 30000, 30000, 5000};
 // Il réagit selon ce qu'il aime ou déteste : content ou, s'il déteste, énervé (ou triste s'il n'est pas bougon).
+namespace led { inline void evenement(int e); }      // défini dans ecran_led.h (inclus plus bas)
 void reagir(int ev) {
   static uint32_t dernier[EV_NB]; uint32_t m = millis();
   if (ev < 0 || ev >= EV_NB) return;
   if (!forcerReaction && m - dernier[ev] < REFROIDI[ev]) return; dernier[ev] = m;
+  if (ev == EV_SECOUSSE) led::evenement(3); else if (ev == EV_BRUIT) led::evenement(4);      // 3 = secousse, 4 = bruit (EVL_* de ecran_led.h)      // écran LED : le petit corbeau réagit aussi
   int v = FA.aime[ev]; if (!v) return;
   if (!forcerReaction && phase() == OEUF) return;
   if (v > 0) { P.joie = min(100.0f, P.joie + 4); attitude(CONTENT, 3500); }
@@ -2035,13 +2037,14 @@ void dessinerMajAuto() {
   boutonBas(202, 114, majVoulue ? "Recherche..." : "Mettre à jour", majVoulue ? C(90, 90, 100) : C(50, 150, 80));
   pousser();
 }
+#include "ecran_led.h"      // 3.1.47 : écran LED Bluetooth (page 36), prolongement du Core2
 struct Tuile { const char* nom; int page; uint16_t coul; };
 static const Tuile TUILES[] = {
   {"Matinale", 31, 0x8B00}, {"Accueil", 0, 0x2C6B}, {"Radar Wi-Fi", 7, 0x0A5F}, {"Analyseur", 8, 0x8A0F},
   {"Détection", 9, 0x021F}, {"Météo", 10, 0x0C7A}, {"Horloge", 11, 0x6A1F},
   {"Niveau", 12, 0x05EB}, {"Sonomètre", 13, 0xFB40}, {"Lampe", 14, 0x8420},
   {"Réglages", 1, 0x4A4F}, {"Matériel", 5, 0x3269}, {"Apparence", 15, 0xC1E8}, {"Jeux", 20, 0x2D6B}, {"Wi-Fi", 2, 0x03B5},
-  {"Corbeaux", 32, 0x7000}, {"Dex", 33, 0x9000},
+  {"Corbeaux", 32, 0x7000}, {"Dex", 33, 0x9000}, {"Écran LED", 36, 0x04B2},
 };
 static const int NB_TUILES = sizeof(TUILES) / sizeof(TUILES[0]);
 static int tuilesVis[24], nbVis = 0;
@@ -2995,6 +2998,7 @@ void dessinerPage() {
     case 5: dessinerMateriel(); break;
     case 34: dessinerRecevoir(); break;
     case 35: dessinerMajAuto(); break;
+    case 36: led::dessinerPage(); break;
     case 6: dessinerMenu(); break;
     case 7: dessinerRadarWifi(); break;
     case 8: dessinerAnalyseur(); break;
@@ -3031,6 +3035,7 @@ void gererTactilePages(const m5::touch_detail_t& t) {
   if (page == 31) { if (clic) toucheMatinale(x, y); return; }
   if (page == 32) { corbeauToucher(t); return; }
   if (page == 33) { dexToucher(t); return; }
+  if (page == 36) { led::toucher(t); return; }
   if (page == 6) {
     if (!clic) return;
     listerTuiles();
@@ -3099,11 +3104,11 @@ void reveillerEcran() {
 }
 
 // ---------- Actions de la barre du bas (écran et boutons ronds sous l'écran) ----------
-void nourrir() { P.faim = max(0.0f, P.faim - 35); P.joie = min(100.0f, P.joie + 6); attitude(CONTENT, 3000); finRepas = millis() + 4500; jouer(S_MANGER); }
+void nourrir() { led::evenement(led::EVL_NOURRI); P.faim = max(0.0f, P.faim - 35); P.joie = min(100.0f, P.joie + 6); attitude(CONTENT, 3000); finRepas = millis() + 4500; jouer(S_MANGER); }
 void caresser() {
   static uint32_t derniere = 0; if (millis() - derniere < 500) return; derniere = millis();
   float jc = constrain(2.0f + (FA.carac[1] - 50) / 50.0f, 1.0f, 3.0f);
-  P.joie = min(100.0f, P.joie + jc); attitude(CONTENT, 2500); finCaresse = millis() + 1500; jouer(S_CARESSE);
+  led::evenement(led::EVL_CARESSE); P.joie = min(100.0f, P.joie + jc); attitude(CONTENT, 2500); finCaresse = millis() + 1500; jouer(S_CARESSE);
   if (millis() > finParole && !(W.message.length() && (W.finMessage == 0 || millis() < W.finMessage))) dire(phrase(1), 2500);
   if (FA.carac[4] >= 60 && phase() != OEUF) { geste = G_CACHE; debutGeste = millis(); finGeste = millis() + 2200; }
   reagir(EV_CARESSE);
@@ -3512,6 +3517,7 @@ void demarrerServeur() {
     d["ancienneVersionDisponible"] = (autre && esp_partition_read(autre, 0, &mg, 1) == ESP_OK && mg == 0xE9);
     String r; serializeJson(d, r); serveur.send(200, "application/json; charset=utf-8", r);
   });
+  led::routes();      // 3.1.47 : /api/led/...
   serveur.begin();
   MDNS.addService("http", "tcp", 80);
 }
@@ -3547,6 +3553,7 @@ void setup() {
   if (!cv.createSprite(320, 240)) { cv.setColorDepth(8); cv.createSprite(320, 240); }
   M5.Mic.begin();
   demarrerReseau(); demarrerServeur();
+  led::init();      // écran LED : réglages gardés, Bluetooth seulement s'il a déjà été demandé
   xTaskCreatePinnedToCore(tacheMeteo, "meteo", 8192, NULL, 1, NULL, 0);
   if (matVisible) demarrerMatinale(); else effacerDonneesMat();      // Matinale mise de côté : aucune tâche (16 Ko de pile gardés libres), aucune donnée
 }
@@ -3697,6 +3704,7 @@ void loop() {
     } else if (!wifiCoupe) { wifiCoupe = true; WiFi.disconnect(true); WiFi.mode(WIFI_OFF); W.wifiOk = false; }
   }
   serveur.handleClient();
+  led::tick(); led::serie();      // écran LED : jamais bloquant (le Bluetooth vit dans sa propre tâche)
   validerSiStable();
   { static uint32_t bCourant = 0, bT0 = 0; const uint32_t dl = millis() - m; if (dl > bCourant) bCourant = dl; if (millis() - bT0 > 5000u) { bT0 = millis(); boucleMsMax = bCourant; bCourant = 0; } transNote(dl); }      // duree du tour de boucle (sans l'attente finale)
   delay(veille ? 40 : ((brancheUsb || (page == 32 && palierEco == 0)) ? (page == 32 && !brancheUsb ? 2 : 1) : (palierEco >= 2 ? 25 : (palierEco == 1 ? 12 : 4))));      // corbeaux en plein régime : attente courte (2 ms sur pile) pour ne pas retarder l'image suivante

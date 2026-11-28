@@ -1706,6 +1706,7 @@ static void lacher(int type, float x, float y0 = -6.0f) {       // une nourritur
   int idx = -1; for (int i = 0; i < NOB; i++) if (!ob[i].actif) { idx = i; break; }
   if (idx < 0) { float vieux = -1; for (int i = 0; i < NOB; i++) if (ob[i].t > vieux && ob[i].repos) { vieux = ob[i].t; idx = i; } if (idx < 0) return; }
   if (!stockPrend(type)) return;      // 3.1.38 : viande et noix sont rares (stock qui se renouvelle)
+  led::evenement(led::EVL_NOURRI);      // écran LED : le petit corbeau mange aussi
   Obj& o = ob[idx]; o.actif = true; o.type = (uint8_t)type; o.x = lim(x, 12, 308); o.y = (y0 < 0.0f) ? -6.0f : mnf(y0, solHaut(o.x) - 3.2f); o.vy = (y0 < 0.0f) ? 20.0f : 0.0f; o.t = 0; o.repos = false; o.reserve = -1;
   for (int k = 0; k < NCB; k++) if (cr[k].item == idx) { cr[k].item = -1; if (cr[k].but == B_NOUR) cr[k].but = B_RIEN; }
   son(SN_CROC, 110);
@@ -2225,6 +2226,7 @@ static void secousse() {
   sonCri(); son(SN_PLUMES, 150);
 }
 static void reagirToucher(Corbeau& c, float tx, float ty) {
+  led::evenement(led::EVL_CARESSE);      // écran LED
   if (c.act == A_DORT) { c.act = A_IMMO; c.dAct = rnd(2.0f, 4.0f); c.tAct = 0; }
   gAction = 1.5f; c.flash = 1.0f; c.bec = 1; c.clin = 0;
   if (c.etat == E_PERCHE || c.etat == E_SOL) {

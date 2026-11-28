@@ -2,7 +2,7 @@ name: Compiler le programme du Core2
 on:
   workflow_dispatch:
   push:
-    branches: [perso, corbeau]
+    branches: [perso, corbeau, ecran-led-core2]
     paths: ['source/**', '.github/workflows/compiler.yml']
 permissions:
   contents: write
@@ -21,7 +21,7 @@ jobs:
           arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
           arduino-cli core update-index
           arduino-cli core install esp32:esp32@3.3.2 || arduino-cli core install esp32:esp32
-          arduino-cli lib install M5Unified M5GFX "ArduinoJson@7" ESP8266Audio
+          arduino-cli lib install M5Unified M5GFX "ArduinoJson@7" ESP8266Audio "NimBLE-Arduino@2"
           arduino-cli core list; arduino-cli lib list
       - name: Compiler
         run: |
@@ -29,7 +29,7 @@ jobs:
           cp source/* /tmp/core2_francais/
           arduino-cli compile --fqbn esp32:esp32:m5stack_core2 --build-property "compiler.optimization_flags=-Os" --warnings default --export-binaries /tmp/core2_francais 2>&1 | tee compil.txt
           cp /tmp/core2_francais/build/esp32.esp32.m5stack_core2/core2_francais.ino.bin core2_francais.bin
-          ls -l core2_francais.bin
+          ls -l core2_francais.bin | tee -a compil.txt
       - uses: actions/upload-artifact@v4
         with:
           name: core2_francais
@@ -75,3 +75,13 @@ jobs:
             echo "Push refuse (une autre mise a jour est passee avant) : nouvel essai $essai/5"; sleep $((essai * 4))
           done
           echo "Publication impossible apres 5 essais."; exit 1
+      - name: Journal de compilation (branche de journal, pour lecture sans ouvrir Actions)
+        if: always() && github.ref == 'refs/heads/ecran-led-core2'
+        run: |
+          mkdir -p /tmp/journal && cd /tmp/journal
+          cp "$GITHUB_WORKSPACE/compil.txt" compil.txt 2>/dev/null || echo "pas de compil.txt" > compil.txt
+          ls -l /tmp/core2_francais/build/esp32.esp32.m5stack_core2/core2_francais.ino.bin >> compil.txt 2>&1 || echo "pas de .bin" >> compil.txt
+          echo "commit $GITHUB_SHA" >> compil.txt
+          git init -q . && git config user.name "compilation-auto" && git config user.email "compilation-auto@users.noreply.github.com"
+          git add compil.txt && git commit -q -m "journal $GITHUB_SHA"
+          git push -f https://x-access-token:${{ github.token }}@github.com/${{ github.repository }} HEAD:ecran-led-journal-core2
