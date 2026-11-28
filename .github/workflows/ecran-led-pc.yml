@@ -1,0 +1,127 @@
+name: Ecran LED PC
+
+on:
+  push:
+    branches: [ecran-led-pc]
+    paths:
+      - 'pc/**'
+      - '.github/workflows/ecran-led-pc.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Installer xvfb
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
+      - name: Tests
+        run: |
+          mkdir -p journal
+          python -m pip install -r pc/requirements.txt -r pc/requirements-test.txt 2>&1 | tail -3
+          xvfb-run -a python -m pytest pc/tests -v 2>&1 | tee journal/tests.txt
+      - name: Garder le journal des tests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: journal-tests
+          path: journal/
+          if-no-files-found: ignore
+
+  fabrication:
+    needs: tests
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fabriquer l'exécutable
+        run: |
+          mkdir -p journal
+          {
+            python -m pip install -r pc/requirements.txt pyinstaller
+            python -m PyInstaller --onefile --windowed --noconfirm --clean \
+              --name EcranLED-PC --paths pc \
+              --hidden-import serial.tools.list_ports_windows \
+              --distpath dist --workpath build --specpath build \
+              pc/ecran_led.py
+            ls -la dist
+          } 2>&1 | tee journal/pyinstaller.txt
+          test -f dist/EcranLED-PC.exe
+      - name: Publier sur ecran-led-maj
+        env:
+          JETON: ${{ github.token }}
+          DEPOT: ${{ github.repository }}
+        run: |
+          set -u
+          mkdir -p journal
+          exec > >(tee -a journal/publication.txt) 2>&1
+          url="https://x-access-token:${JETON}@github.com/${DEPOT}.git"
+          rm -rf maj
+          if git ls-remote --exit-code --heads "$url" ecran-led-maj >/dev/null 2>&1; then
+            git clone --depth 1 --branch ecran-led-maj "$url" maj
+          else
+            mkdir maj && cd maj && git init -q -b ecran-led-maj && git remote add origin "$url" && cd ..
+          fi
+          cd maj
+          git config user.name "robot-ecran-led"
+          git config user.email "robot-ecran-led@users.noreply.github.com"
+          mkdir -p pc
+          cp ../dist/EcranLED-PC.exe pc/EcranLED-PC.exe
+          git add pc/EcranLED-PC.exe
+          git commit -q -m "Ecran LED PC : nouvel exécutable" || echo "aucun changement"
+          for essai in 1 2 3 4 5; do
+            if git push origin HEAD:ecran-led-maj; then
+              echo "publié (essai $essai)"; exit 0
+            fi
+            echo "refus, nouvel essai $essai"
+            sleep $((essai * 3))
+            git pull --rebase origin ecran-led-maj || { git rebase --abort 2>/dev/null; true; }
+          done
+          echo "échec de la publication"; exit 1
+      - name: Garder le journal de fabrication
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: journal-fabrication
+          path: journal/
+          if-no-files-found: ignore
+
+  journal:
+    needs: [tests, fabrication]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer les journaux
+        if: always()
+        uses: actions/download-artifact@v4
+        with:
+          path: arrivee
+        continue-on-error: true
+      - name: Pousser le journal sur ecran-led-journal-pc
+        if: always()
+        env:
+          JETON: ${{ github.token }}
+          DEPOT: ${{ github.repository }}
+          RESULTATS: "tests=${{ needs.tests.result }} fabrication=${{ needs.fabrication.result }}"
+        run: |
+          mkdir -p j && cd j
+          cp -r ../arrivee/*/* . 2>/dev/null || true
+          echo "$RESULTATS" > resultats.txt
+          date -u >> resultats.txt
+          git init -q -b ecran-led-journal-pc
+          git config user.name "robot-ecran-led"
+          git config user.email "robot-ecran-led@users.noreply.github.com"
+          git add -A
+          git commit -q -m "journal ecran led pc"
+          git push -f "https://x-access-token:${JETON}@github.com/${DEPOT}.git" HEAD:ecran-led-journal-pc
