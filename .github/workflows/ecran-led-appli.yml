@@ -48,7 +48,7 @@ jobs:
       - name: Préparer le projet Android
         run: |
           J="${{ github.workspace }}/journal/2-android.log"
-          { npm install --save --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capgo/capacitor-updater@7.53.0 @capacitor/app@7 @capacitor-community/bluetooth-le@7.3.2
+          { npm install --save --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capgo/capacitor-updater@7.53.0 @capacitor/app@7 @capacitor-community/bluetooth-le@7.3.2 @capacitor/share@7 @capacitor/filesystem@7
             npx cap add android
             pip install pillow
             python tools/patch-android.py
@@ -57,6 +57,8 @@ jobs:
             echo "Modules inclus :"; cat android/app/src/main/assets/capacitor.plugins.json
             grep -q CapacitorUpdater android/app/src/main/assets/capacitor.plugins.json
             grep -q BluetoothLe android/app/src/main/assets/capacitor.plugins.json
+            grep -q Share android/app/src/main/assets/capacitor.plugins.json
+            grep -q Filesystem android/app/src/main/assets/capacitor.plugins.json
             grep -q BLUETOOTH_SCAN android/app/src/main/AndroidManifest.xml
             grep -q usesCleartextTraffic android/app/src/main/AndroidManifest.xml; } 2>&1 | tee "$J"
       - name: Compiler
