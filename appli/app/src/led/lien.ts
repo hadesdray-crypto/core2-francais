@@ -43,7 +43,7 @@ async function essaiBle(choisi?: ble.EcranTrouve): Promise<boolean> {
   if (!cible) {
     maj({ message: "Recherche de l'écran…", trouves: [] });
     const l = await ble.chercher(7000, (e) => maj({ trouves: [...etatCourant.trouves.filter((x) => x.id !== e.id), e] }));
-    if (l.length === 0) { maj({ message: "Aucun écran trouvé. Allume l'écran, approche-toi, puis réessaie." }); return false; }
+    if (l.length === 0) { maj({ message: await diagnostic(), trouves: ble.derniereRecherche.autres.slice(0, 30) }); return false; }
     if (l.length > 1) { maj({ message: "Plusieurs écrans trouvés : choisis le tien dans la liste." }); return false; }
     cible = l[0];
   }
@@ -112,10 +112,21 @@ export async function chercherEcrans(): Promise<ble.EcranTrouve[]> {
     await ble.initialiser();
     if (!(await ble.bluetoothAllume())) await ble.demanderAllumer();
     const l = await ble.chercher(7000, (e) => maj({ trouves: [...etatCourant.trouves.filter((x) => x.id !== e.id), e] }));
-    maj({ message: l.length ? `${l.length} écran${l.length > 1 ? "s" : ""} trouvé${l.length > 1 ? "s" : ""}.` : "Aucun écran trouvé. Allume l'écran et approche-toi." });
+    if (l.length) maj({ message: `${l.length} écran${l.length > 1 ? "s" : ""} trouvé${l.length > 1 ? "s" : ""}.` });
+    else maj({ message: await diagnostic(), trouves: ble.derniereRecherche.autres.slice(0, 30) });
     return l;
   } catch (e) { maj({ message: "Recherche impossible : " + erreurTexte(e) }); return []; } finally { maj({ occupe: false }); }
 }
+/** Explique pourquoi rien n'a été trouvé, d'après ce que le téléphone a vu. */
+async function diagnostic(): Promise<string> {
+  const vus = ble.derniereRecherche.vus;
+  if (vus === 0) {
+    if (!(await ble.positionActive())) return "Le téléphone ne voit aucun appareil Bluetooth : la Position du téléphone est coupée. Touche « Activer la position », puis cherche à nouveau.";
+    return "Le téléphone ne voit aucun appareil Bluetooth autour. Vérifie que l'application a l'accès « Appareils à proximité » et « Position » (réglages du téléphone > Applications > Écran LED > Autorisations), puis cherche à nouveau.";
+  }
+  return `Le téléphone voit ${vus} appareil${vus > 1 ? "s" : ""} Bluetooth, mais aucun ne porte le nom d'un écran LED. Ferme l'application d'origine de l'écran (elle le garde pour elle), débranche et rebranche l'écran, puis cherche à nouveau. Si ton écran a un autre nom, il est dans la liste ci-dessous : touche « Se connecter ».`;
+}
+export const activerPosition = () => ble.ouvrirReglagesPosition();
 export function oublierEcran() { modifier({ ecran: null }); maj({ message: "Écran oublié." }); }
 export const estConnecte = () => etatCourant.mode !== "aucun";
 

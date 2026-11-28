@@ -5,7 +5,7 @@ from icone import icone
 from PIL import Image
 BASE = "android/app/src/main"
 m = open(f"{BASE}/AndroidManifest.xml", encoding="utf-8").read()
-perms = ["INTERNET", "ACCESS_NETWORK_STATE", "ACCESS_WIFI_STATE", "ACCESS_FINE_LOCATION", "BLUETOOTH_SCAN", "BLUETOOTH_CONNECT"]
+perms = ["INTERNET", "ACCESS_NETWORK_STATE", "ACCESS_WIFI_STATE", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "BLUETOOTH_SCAN", "BLUETOOTH_CONNECT"]
 ajout = ""
 for p in perms:
     if f'android.permission.{p}"' not in m:
