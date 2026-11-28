@@ -24,9 +24,10 @@
 #include "page_web.h"
 #include "types.h"
 #include "presence.h"      // presence / absence des personnages et des univers (3.1.6)
-#define NB_PERSOS 3      // personnages disponibles (4 emplacements prévus en mémoire)
+#include "habitat.h"      // 3.1.48 : la pièce de chaque personnage (palettes, habitat automatique) ; en haut du fichier : le préprocesseur d'Arduino place les prototypes avant les types du programme
+#define NB_PERSOS 4      // personnages disponibles : Bulle, Enclume, Savant, Nano (4 emplacements en mémoire)
 
-#define VERSION_PROGRAMME "3.1.47"
+#define VERSION_PROGRAMME "3.1.48"
 #define SOURCE_MAJ "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/version.json"
 #define DEBUT_BIN "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/"
 #define SOURCE_MAJ_TEST "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/version.json"      // canal « test » (par défaut) : publié automatiquement après chaque compilation réussie de la branche corbeau
@@ -47,7 +48,7 @@ struct Reglages {
   String ssid, motDePasse, ssid2, mdp2, nom = "Bulle";
   float lat = 48.85f, lon = 2.35f;     // Paris par défaut ; réglable depuis la page web ou l'appli
   int luminosite = 160, volume = 120;
-  int perso = 0; String reveil = ""; bool objets = true; int habitat = 0;
+  int perso = 0; String reveil = ""; bool objets = true; int habitat = -1;      // habitat : -1 = Auto (la pièce du personnage), 0 à 3 = choix manuel
 } R;
 Preferences prefs;
 
@@ -80,7 +81,7 @@ void chargerReglages() {
   R.lon = prefs.getFloat("lon", 2.35f);
   R.luminosite = prefs.getInt("lum", 160);
   R.volume = prefs.getInt("vol", 120);
-  R.perso = constrain(prefs.getInt("perso", 0), 0, NB_PERSOS - 1); R.reveil = prefs.getString("reveil", ""); R.objets = prefs.getBool("objets", true); R.habitat = prefs.getInt("hab", 0);
+  R.perso = constrain(prefs.getInt("perso", 0), 0, NB_PERSOS - 1); R.reveil = prefs.getString("reveil", ""); R.objets = prefs.getBool("objets", true); R.habitat = constrain(prefs.getInt("habm", -1), -1, NB_HABITATS - 1);      // 3.1.48 : nouvelle clé (habm) ; -1 = Auto
   chargerConnus();
 }
 void sauverReglages() {
@@ -91,7 +92,7 @@ void sauverReglages() {
   prefs.putString("ssid2", R.ssid2); prefs.putString("mdp2", R.mdp2);
   prefs.putFloat("lat", R.lat); prefs.putFloat("lon", R.lon);
   prefs.putInt("lum", R.luminosite); prefs.putInt("vol", R.volume);
-  prefs.putInt("perso", R.perso); prefs.putString("reveil", R.reveil); prefs.putBool("objets", R.objets); prefs.putInt("hab", R.habitat);
+  prefs.putInt("perso", R.perso); prefs.putString("reveil", R.reveil); prefs.putBool("objets", R.objets); prefs.putInt("habm", R.habitat);
 }
 
 // ---------- Personnage ----------
@@ -120,8 +121,8 @@ Fiche FI[4];
 #define FA (FI[constrain(R.perso, 0, NB_PERSOS - 1)])
 static void setHum(Fiche& f, int a, int r, int g, int b) { f.cHum[a][0] = r; f.cHum[a][1] = g; f.cHum[a][2] = b; }
 void fichePardefaut(Fiche& f, int idx) {
-  memset(&f, 0, sizeof(f)); f.version = 2; f.forme = (idx == 1) ? 1 : (idx == 2 ? 2 : 0); f.humeurCouleur = true;
-  strncpy(f.nom, idx == 1 ? "Enclume" : (idx == 0 ? "Bulle" : (idx == 2 ? "Savant" : "Libre")), 15);
+  memset(&f, 0, sizeof(f)); f.version = 2; f.forme = (idx >= 1 && idx <= 3) ? idx : 0; f.humeurCouleur = true;
+  strncpy(f.nom, idx == 1 ? "Enclume" : (idx == 0 ? "Bulle" : (idx == 2 ? "Savant" : "Nano")), 15);
   if (idx == 1) {
     f.r = 40; f.g = 130; f.b = 255; f.couleurAuto = false;
     const uint8_t ca[5] = {10, 10, 10, 90, 10}; memcpy(f.carac, ca, 5);
@@ -134,6 +135,12 @@ void fichePardefaut(Fiche& f, int idx) {
     f.aime[EV_COURANT] = 1; f.aime[EV_NUIT] = 1; f.aime[EV_SECOUSSE] = -1; f.aime[EV_BRUIT] = 1;
     f.poids = 35; f.milieu = 0; f.gravite = 100; f.saut = 60; f.rebond = 30; f.mode0g = 1;
     setHum(f, ENERVE, 255, 90, 60); setHum(f, TRISTE, 110, 130, 170);
+  } else if (idx == 3) {      // Nano : un fluide de nanoparticules, curieux et farceur, adore le courant et le bruit, déteste la pluie et le froid
+    f.r = 110; f.g = 200; f.b = 255; f.couleurAuto = false;
+    const uint8_t ca[5] = {60, 45, 60, 10, 25}; memcpy(f.carac, ca, 5);
+    f.aime[EV_COURANT] = 1; f.aime[EV_BRUIT] = 1; f.aime[EV_CARESSE] = 1; f.aime[EV_PLUIE] = -1; f.aime[EV_FROID] = -1;
+    f.poids = 40; f.milieu = 0; f.gravite = 80; f.saut = 0; f.rebond = 20; f.mode0g = 1;
+    setHum(f, ENERVE, 255, 100, 40); setHum(f, TRISTE, 80, 100, 190); setHum(f, FROID, 190, 230, 255); setHum(f, CHAUD, 255, 160, 70); setHum(f, AFFAME, 190, 255, 100); setHum(f, CONTENT, 120, 255, 220);
   } else {
     f.couleurAuto = true;
     const uint8_t ca[5] = {40, 60, 30, 20, 20}; memcpy(f.carac, ca, 5);
@@ -145,7 +152,7 @@ void chargerFiches() {
   for (int i = 0; i < 4; i++) {
     char k[8]; snprintf(k, sizeof(k), "fiche%d", i);
     fichePardefaut(FI[i], i);
-    if (prefs.getBytesLength(k) == sizeof(Fiche)) { Fiche t; prefs.getBytes(k, &t, sizeof(t)); if ((t.version == 1 || t.version == 2) && !(i == 2 && t.forme == 0)) { if (t.version == 1 && i == 1 && t.r == 190 && t.g == 45 && t.b == 38) { t.r = 40; t.g = 130; t.b = 255; } t.version = 2; FI[i] = t; } }
+    if (prefs.getBytesLength(k) == sizeof(Fiche)) { Fiche t; prefs.getBytes(k, &t, sizeof(t)); if ((t.version == 1 || t.version == 2) && !(i >= 2 && t.forme != i)) { if (t.version == 1 && i == 1 && t.r == 190 && t.g == 45 && t.b == 38) { t.r = 40; t.g = 130; t.b = 255; } t.version = 2; FI[i] = t; } }
     FI[i].nom[15] = 0;
   }
 }
@@ -154,7 +161,15 @@ int dominant() { int b = 0; for (int i = 1; i < 5; i++) if (FA.carac[i] > FA.car
 
 // ---------- Petits gestes et paroles ----------
 static const char* NOMS_CARACT[5] = {"Curieux", "Câlin", "Farceur", "Bougon", "Timide"};
-enum Geste { G_AUCUN = 0, G_REGARDE, G_BAILLE, G_ETIRE, G_SAUT, G_CACHE, G_POINGS, G_EPAULES, G_CROISE, G_ASSIS, G_GRATTE, G_LOUPE, G_FIOLE, G_PORTAIL, G_EUREKA, G_NOTE };
+enum Geste { G_AUCUN = 0, G_REGARDE, G_BAILLE, G_ETIRE, G_SAUT, G_CACHE, G_POINGS, G_EPAULES, G_CROISE, G_ASSIS, G_GRATTE, G_LOUPE, G_FIOLE, G_PORTAIL, G_EUREKA, G_NOTE,
+  G_SERPENT, G_MAIN, G_OISEAU, G_CUBE, G_VAGUE, G_POINTES, G_NUAGE, G_COPIE };      // les 8 derniers sont les gestes de Nano (il se transforme)
+enum { FL_BOULE = 0, FL_SERPENT, FL_MAIN, FL_OISEAU, FL_CUBE, FL_VAGUE, FL_POINTES, FL_NUAGE, FL_COPIE, FL_FLAQUE, FL_NB };      // les formes de Nano (fluide.h)
+float copieX = 0, copieY = 0; int copieVar = 0;      // Nano copie un objet : sa place (mise à jour par objetsPhysique) et lequel (0 balle, 1 caisse, 2 gamelle)
+bool fluFormeOuverte(int f, bool tout = false) {      // les formes que Nano sait faire : elles se débloquent avec l'âge (bébé : boule, flaque, nuage ; enfant : + serpent, vague, pointes ; ado : + cube, oiseau ; adulte : + main, copie)
+  if (tout) return true; const int ph = (int)phase();
+  switch (f) { case FL_SERPENT: case FL_VAGUE: case FL_POINTES: return ph >= (int)ENFANT; case FL_CUBE: case FL_OISEAU: return ph >= (int)ADO; case FL_MAIN: case FL_COPIE: return ph >= (int)ADULTE; default: return true; }
+}
+
 Geste geste = G_AUCUN; uint32_t debutGeste = 0, finGeste = 0, prochainGeste = 20000, finDanse = 0, dernierBipDanse = 0;
 String parole; uint32_t finParole = 0;
 uint32_t points = 0;      // points gagnés aux jeux (gardés en mémoire)
@@ -597,6 +612,21 @@ void vieDuPerso() {
         int tir = random(max(1, tot2)), g2 = 0; for (int i = 0; i < 5; i++) { if (tir < max(1, w2[i])) { g2 = i; break; } tir -= max(1, w2[i]); }
         geste = (Geste)(G_LOUPE + g2); debutGeste = m; finGeste = m + D2[g2]; prochainGeste = m + ry2 + random(ry2);
         if (geste == G_PORTAIL) ouvrirPortail(); else if (geste == G_EUREKA && !veille) jouer(S_REVEIL);
+      } else if (FA.forme == 3) {   // Nano : il se transforme tout seul (serpent, main, oiseau, cube, vague, pointes, nuage, copie d'un objet de la pièce)
+        static const uint16_t D3[8] = {4600, 3800, 4600, 4200, 4200, 2800, 4000, 5200};
+        static const char* const DIT3[8] = {"Je suis un serpent !", "Salut, je te dis bonjour !", "Regarde, je vole !", "Un cube parfait !", "Je fais des vagues...", "Attention, ça pique !", "Je me disperse...", "Tiens, je copie ça !"};
+        const int c3 = FA.carac[0], c1 = FA.carac[1], c2 = FA.carac[2], cb = FA.carac[3], ct = FA.carac[4];
+        int w3[8] = {c3 / 2 + c2 / 2 + 8, c1 + 6, c2 + (P.joie > 60 ? 25 : 0) + 4, c3 / 3 + ct / 3 + 4, c1 / 2 + 10 + (P.joie > 70 ? 10 : 0), cb + 2, ct + (P.joie < 35 ? 25 : 0) + 3, c3 + 12};
+        int tot3 = 0; for (int i = 0; i < 8; i++) { if (!fluFormeOuverte(i + 1)) w3[i] = 0; tot3 += w3[i]; }
+        const int ry3 = constrain(14000 - c3 * 50 - c2 * 30, 6000, 30000);
+        prochainGeste = m + ry3 + random(ry3);
+        if (tot3 > 0) {
+          int tir = random(tot3), g3 = 0; for (int i = 0; i < 8; i++) { if (tir < w3[i]) { g3 = i; break; } tir -= w3[i]; }
+          geste = (Geste)(G_SERPENT + g3); debutGeste = m; finGeste = m + D3[g3];
+          if (g3 == 7) copieVar = R.objets ? (int)random(3) : 2;      // la balle, la caisse ou la gamelle
+          if (g3 == 0) prochaineMarche = 0;                           // le serpent file vers un nouvel endroit
+          dire(DIT3[g3], 2600); if (!veille) jouer(S_GRAVITE);
+        }
       } else {
       static const uint16_t DUREE[6] = {0, 2500, 2000, 1800, 900, 2200};
       int w[5] = {FA.carac[0] + 5, FA.carac[3] / 2 + FA.carac[1] / 2 + 5, FA.carac[1] + 5, (FA.poids < 70) ? FA.carac[2] + 2 : 0, FA.carac[4]};
@@ -696,18 +726,19 @@ void physiqueSol(float dt, bool pesanteur, float linx) {
   else if (miroir) { tx = constrain((miroirX - 160) / (108.0f * 0.82f) * 0.78f, -0.7f, 0.7f); ty = -0.74f; }
   else if (auMur) {          // il va jouer avec l'objet du mur de gauche
     tx = -0.72f; ty = 0.1f;
-    if (!murFait && fabsf(tx - P.x) + fabsf(ty - P.y) < 0.12f) { murFait = true; geste = (FA.forme == 1) ? G_POINGS : G_NOTE; debutGeste = m; finGeste = m + (FA.forme == 1 ? 1600 : 3000); if (FA.forme == 2) lignesTableau = (lignesTableau >= 6) ? 1 : lignesTableau + 1; }
+    if (!murFait && fabsf(tx - P.x) + fabsf(ty - P.y) < 0.12f) { murFait = true; geste = (FA.forme == 1) ? G_POINGS : (FA.forme == 3 ? G_VAGUE : G_NOTE); debutGeste = m; finGeste = m + (FA.forme == 1 ? 1600 : 3000); if (FA.forme == 2 || FA.forme == 3) lignesTableau = (lignesTableau >= 6) ? 1 : lignesTableau + 1; }
   }
   else if (cible) { tx = cibleSolX[cible]; ty = cibleSolY[cible]; }
+  else if (FA.forme == 3 && geste == G_COPIE) { tx = copieX; ty = copieY; }      // Nano court vers l'objet qu'il va copier
   else if (FA.forme == 2 && objT.actif) {      // le savant court voir l'objet sorti du portail, puis l'examine à la loupe
     tx = objT.x; ty = objT.y - 0.1f;
     if (fabsf(tx - P.x) + fabsf(ty - P.y) < 0.12f && geste == G_AUCUN && objT.h == 0) { geste = G_LOUPE; debutGeste = m; finGeste = m + 2600; }
   }
   else if (m > prochaineMarche) { marcheX = random(-70, 71) / 100.0f; marcheY = random(-60, 71) / 100.0f; prochaineMarche = m + 7000 + random(9000) - FA.carac[0] * 40; }
   if (FA.forme == 2) majPortail(dt);
-  if ((P.attitude == SOMMEIL && !cible) || geste == G_ASSIS || geste == G_POINGS || geste == G_CROISE || geste == G_LOUPE || geste == G_FIOLE || geste == G_NOTE || geste == G_PORTAIL) bouge = false;
+  if ((P.attitude == SOMMEIL && !cible) || geste == G_ASSIS || geste == G_POINGS || geste == G_CROISE || geste == G_LOUPE || geste == G_FIOLE || geste == G_NOTE || geste == G_PORTAIL || geste == G_MAIN || geste == G_CUBE || geste == G_POINTES) bouge = false;
   float dx = tx - P.x, dy = ty - P.y, d = sqrtf(dx * dx + dy * dy);
-  float vmax = 0.28f / sqrtf(ms) * (P.attitude == ENERVE ? 1.8f : 1.0f) * (miroir ? 1.6f : 1.0f);
+  float vmax = 0.28f / sqrtf(ms) * (P.attitude == ENERVE ? 1.8f : 1.0f) * (miroir ? 1.6f : 1.0f) * (FA.forme == 3 ? 1.5f : 1.0f);      // Nano coule plus vite qu'un bloc d'acier
   if (bouge && d > 0.04f) { ax2 += (dx / d * vmax - P.vx) * 3.0f; az2 += (dy / d * vmax * 0.8f - P.vy) * 3.0f; }
   else { ax2 += -P.vx * 4.0f; az2 += -P.vy * 4.0f; }
   P.vx += ax2 * dt; P.vy += az2 * dt;
@@ -830,6 +861,7 @@ void physique(float dt) {
 
 // ---------- Dessin ----------
 uint16_t C(uint8_t r, uint8_t g, uint8_t b) { return cv.color565(r, g, b); }
+static int habEff() { int h = R.habitat; if (h < 0 || h >= NB_HABITATS) h = HAB_PERSO[constrain(R.perso, 0, 3)]; return h; }      // pièce en cours : le choix manuel, ou celle du personnage (Auto)
 
 // ---------- Décor : ville néon, lit et gamelle ----------
 static const int LIT_X = 188, LIT_W = 52, GAM_X = 74, GAM_W = 44;   // position à l'écran, au pied du mur du fond
@@ -852,38 +884,115 @@ void dessinerObjetMur() {        // l'objet du mur de gauche, différent pour ch
     quadMur(0.2f, 0.22f, 0.85f, 0.58f, C(20, 60, 40)); 
     for (int i = 0; i < lignesTableau && i < 6; i++) { float v = 0.27f + i * 0.05f; int x0 = murGx(0.28f), x1 = murGx(0.28f + 0.1f * ((i * 37) % 5 + 2)); cv.drawLine(x0, murGy(0.28f, v), x1, murGy(0.28f + 0.1f * ((i * 37) % 5 + 2), v), C(230, 235, 220)); }
     cv.drawLine(murGx(0.2f), murGy(0.2f, 0.58f), murGx(0.85f), murGy(0.85f, 0.58f), C(170, 120, 70));
+  } else if (FA.forme == 3) {    // Nano : un analyseur de particules (sa courbe suit le bruit ; le toucher fait monter l'analyse)
+    quadMur(0.18f, 0.2f, 0.88f, 0.64f, C(4, 16, 24));
+    cv.drawLine(murGx(0.18f), murGy(0.18f, 0.2f), murGx(0.88f), murGy(0.88f, 0.2f), C(0, 230, 255)); cv.drawLine(murGx(0.18f), murGy(0.18f, 0.64f), murGx(0.88f), murGy(0.88f, 0.64f), C(0, 230, 255));
+    float amp = 0.04f + 0.08f * constrain(W.niveauSon / 4000.0f, 0.0f, 1.0f);
+    int qx = murGx(0.24f), qy = murGy(0.24f, 0.36f);
+    for (int k = 1; k <= 12; k++) { float u1 = 0.24f + k * 0.05f, v1 = 0.36f + amp * sinf(k * 1.3f + (float)(t / 250) * 0.9f); int x1 = murGx(u1), y1 = murGy(u1, v1); cv.drawLine(qx, qy, x1, y1, C(120, 255, 230)); qx = x1; qy = y1; }
+    for (int k = 0; k < lignesTableau && k < 6; k++) quadMur(0.26f + k * 0.1f, 0.5f, 0.26f + k * 0.1f + 0.06f, 0.58f, (k % 2) ? C(0, 150, 180) : C(0, 230, 255));
   } else {                       // Bulle : un hublot qui donne sur les étoiles
     int cx = murGx(0.5f), cy = murGy(0.5f, 0.38f), rx = max(6, (int)((52 + parX) * 0.16f)), ry = 20;
     cv.fillEllipse(cx, cy, rx, ry, C(8, 6, 30)); cv.drawEllipse(cx, cy, rx, ry, C(0, 230, 255)); cv.drawEllipse(cx, cy, rx + 2, ry + 2, C(180, 190, 220));
     for (int i = 0; i < 5; i++) if (((t / 400) + i) % 4) cv.drawPixel(cx - rx / 2 + (i * 7) % (rx + 1), cy - ry / 2 + (i * 11) % ry, C(255, 255, 255));
   }
 }
-static const char* NOMS_HABITAT[3] = {"Ville néon", "Laboratoire", "Atelier forge"};
+// Chaque personnage a sa pièce (3.1.48) : 0 ville néon (Bulle), 1 laboratoire (Savant fou), 2 atelier forge (Enclume), 3 chambre de confinement (Nano).
+// Décor, couleurs, objets (lit, gamelle, balle, caisse) et ambiance jour/nuit changent avec la pièce ; le choix manuel dans « Perso » reste possible.
+static void litDessiner(int hab, int lx, int dy, const HabPal& p) {      // le lit, au pied du mur du fond (même place dans toutes les pièces)
+  const uint32_t m = millis();
+  if (hab == 1) {          // lit de camp : cadre, drap vert, oreiller blanc
+    cv.fillRoundRect(lx, 146 + dy, LIT_W, 18, 5, p.litF); cv.drawRoundRect(lx, 146 + dy, LIT_W, 18, 5, p.litB);
+    cv.fillRoundRect(lx + 4, 140 + dy, 16, 9, 4, C(240, 245, 250)); cv.drawFastHLine(lx + 4, 162 + dy, LIT_W - 8, p.litB);
+    cv.drawFastVLine(lx + 3, 164 + dy, 6, C(150, 160, 170)); cv.drawFastVLine(lx + LIT_W - 4, 164 + dy, 6, C(150, 160, 170));
+  } else if (hab == 2) {   // paillasse de paille sur une palette en bois
+    cv.fillRect(lx, 158 + dy, LIT_W, 6, C(96, 62, 34)); cv.drawFastHLine(lx, 161 + dy, LIT_W, C(60, 36, 20));
+    cv.fillRoundRect(lx + 2, 144 + dy, LIT_W - 4, 16, 6, p.litF); cv.drawRoundRect(lx + 2, 144 + dy, LIT_W - 4, 16, 6, p.litB);
+    for (int k = 0; k < 7; k++) cv.drawLine(lx + 8 + k * 6, 148 + dy, lx + 11 + k * 6, 156 + dy, p.litB);
+    cv.fillRoundRect(lx + 4, 140 + dy, 14, 7, 3, C(170, 60, 40));
+  } else if (hab == 3) {   // bassin de repos : un bac plat rempli de liquide lumineux
+    cv.fillRoundRect(lx, 148 + dy, LIT_W, 16, 6, p.litF); cv.drawRoundRect(lx, 148 + dy, LIT_W, 16, 6, p.litB);
+    cv.fillRoundRect(lx + 4, 151 + dy, LIT_W - 8, 8, 4, C(0, 90, 120));
+    for (int k = 0; k < 4; k++) { int wx = lx + 8 + k * 10 + (int)(3 * sinf(m / 500.0f + k)); cv.drawFastHLine(wx, 153 + dy + (k % 2) * 2, 5, C(120, 255, 255)); }
+    cv.fillRect(lx + 4, 164 + dy, 4, 4, C(60, 100, 116)); cv.fillRect(lx + LIT_W - 8, 164 + dy, 4, 4, C(60, 100, 116));
+  } else {                 // ville néon : comme avant
+    cv.fillRoundRect(lx, 146 + dy, LIT_W, 18, 5, p.litF); cv.drawRoundRect(lx, 146 + dy, LIT_W, 18, 5, p.litB);
+    cv.fillRoundRect(lx + 4, 140 + dy, 16, 9, 4, C(200, 200, 255)); cv.drawFastHLine(lx + 4, 162 + dy, LIT_W - 8, p.litB);
+  }
+}
+static void gamelleDessiner(int hab, int gx, int dy, const HabPal& p) {      // la gamelle (de quoi manger) : un objet par pièce
+  const uint32_t m = millis();
+  if (hab == 1) {          // une grande fiole sur son support, liquide vert qui bulle
+    cv.fillTriangle(gx + GAM_W / 2, 126 + dy, gx + 8, 160 + dy, gx + GAM_W - 8, 160 + dy, C(170, 220, 255));
+    cv.fillTriangle(gx + GAM_W / 2, 140 + dy, gx + 11, 159 + dy, gx + GAM_W - 11, 159 + dy, p.gamF);
+    cv.fillRect(gx + GAM_W / 2 - 3, 122 + dy, 6, 8, C(170, 220, 255)); cv.drawFastHLine(gx + 6, 161 + dy, GAM_W - 12, p.gamB);
+    for (int g = 0; g < 3; g++) cv.drawCircle(gx + GAM_W / 2 - 6 + g * 6, 156 + dy - (int)((m / 140 + g * 4) % 14), 1, p.gamB);
+  } else if (hab == 2) {   // un seau de braises et de lingots
+    cv.fillTriangle(gx + 6, 136 + dy, gx + GAM_W - 6, 136 + dy, gx + GAM_W - 10, 164 + dy, p.gamF); cv.fillTriangle(gx + 6, 136 + dy, gx + 10, 164 + dy, gx + GAM_W - 10, 164 + dy, p.gamF);
+    cv.drawLine(gx + 6, 136 + dy, gx + 10, 164 + dy, C(120, 120, 130)); cv.drawLine(gx + GAM_W - 6, 136 + dy, gx + GAM_W - 10, 164 + dy, C(120, 120, 130)); cv.drawFastHLine(gx + 6, 136 + dy, GAM_W - 12, C(150, 150, 160));
+    for (int g = 0; g < 4; g++) cv.fillCircle(gx + 12 + g * 7, 135 + dy, 3, (((m / 220) + g) % 2) ? C(255, 150, 30) : C(255, 90, 20));
+    cv.drawArc(gx + GAM_W / 2, 136 + dy, 14, 15, 200, 340, C(150, 150, 160));
+  } else if (hab == 3) {   // un injecteur : colonne, buse, gouttes de nanoparticules
+    cv.fillRect(gx + 12, 124 + dy, GAM_W - 24, 24, p.gamF); cv.drawRect(gx + 12, 124 + dy, GAM_W - 24, 24, p.gamB);
+    cv.fillRect(gx + GAM_W / 2 - 3, 148 + dy, 6, 6, C(60, 100, 116));
+    int q = (int)((m / 260) % 4); cv.fillCircle(gx + GAM_W / 2, 156 + dy + q * 2, 2, C(120, 255, 255));
+    cv.fillRoundRect(gx, 160 + dy, GAM_W, 6, 3, p.gamF); cv.drawRoundRect(gx, 160 + dy, GAM_W, 6, 3, p.gamB);
+    cv.fillCircle(gx + GAM_W / 2, 130 + dy, 2, ((m / 500) % 2) ? C(120, 255, 255) : C(0, 80, 100));
+  } else {                 // ville néon : comme avant
+    cv.fillRect(gx + 10, 126 + dy, GAM_W - 20, 22, C(30, 28, 60)); cv.drawRect(gx + 10, 126 + dy, GAM_W - 20, 22, p.gamB);
+    cv.fillCircle(gx + GAM_W / 2, 132 + dy, 2, ((m / 600) % 2) ? C(80, 255, 140) : C(20, 80, 50));
+    cv.fillRoundRect(gx, 150 + dy, GAM_W, 14, 5, p.gamF); cv.drawRoundRect(gx, 150 + dy, GAM_W, 14, 5, p.gamB);
+    for (int g = 0; g < 4; g++) cv.fillCircle(gx + 9 + g * 9, 150 + dy, 2, C(80, 255, 140));
+  }
+}
 static void boiteDessiner(int phase) {      // phase 0 : fond de la piece (mis en cache par fondAccueil) ; phase 1 : surcouche animee (meteo, croisillon, lit, gamelle)
   const int L = 320, H = 200;           // zone de la boîte (le bas est pour les boutons)
   const int ix = 52, iy = 36;
   int bx0 = ix + (int)parX, by0 = iy + (int)parY, bx1 = L - ix + (int)parX, by1 = H - iy + (int)parY, bw = bx1 - bx0, bh = by1 - by0;   // le fond se décale quand on penche : effet de profondeur
-  int hab = constrain(R.habitat, 0, 2);
-  uint16_t cyan = C(0, 230, 255), rose = C(255, 40, 170);
-  uint16_t mur = hab == 1 ? C(30, 40, 46) : (hab == 2 ? C(36, 20, 16) : C(14, 12, 34)), murCote = hab == 1 ? C(38, 50, 56) : (hab == 2 ? C(48, 26, 20) : C(18, 14, 44)), sol = hab == 1 ? C(40, 46, 52) : (hab == 2 ? C(40, 30, 26) : C(22, 16, 46));
-  uint16_t grille = hab == 1 ? C(80, 100, 110) : (hab == 2 ? C(90, 60, 40) : C(70, 30, 120)), arete = hab == 2 ? C(255, 140, 40) : rose;
-  if (phase == 0) cv.fillScreen(C(6, 6, 16));
+  const int hab = habEff();
   bool jour = R.actif[M_HEURE] && W.heureValide && !W.nuit;
-  // la vue du dehors : tout le mur du fond (ville) ou une fenêtre (laboratoire, atelier)
+  const HabPal pal = habPal(hab, jour);
+  uint16_t cyan = C(0, 230, 255), rose = C(255, 40, 170);
+  uint16_t mur = pal.mur, murCote = pal.murCote, sol = pal.sol, grille = pal.grille, arete = pal.arete;
+  if (phase == 0) cv.fillScreen(C(6, 6, 16));
+  // la vue du dehors : tout le mur du fond (ville) ou une fenêtre (laboratoire, atelier, chambre de confinement)
   int fx = bx0, fy = by0, fw = bw, fh = bh;
   if (hab != 0) {
    if (phase == 0) {
-    cv.fillRect(bx0, by0, bw, bh, hab == 1 ? C(200, 215, 210) : C(110, 50, 36));
-    if (hab == 1) { for (int k = 0; k < bw; k += 14) cv.drawFastVLine(bx0 + k, by0, bh, C(170, 185, 180)); for (int k = 0; k < bh; k += 14) cv.drawFastHLine(bx0, by0 + k, bw, C(170, 185, 180));
-      for (int s = 0; s < 2; s++) { int sy = by0 + 70 + s * 30; cv.fillRect(bx0 + 110, sy, 90, 4, C(120, 90, 60)); for (int f = 0; f < 4; f++) cv.fillRoundRect(bx0 + 116 + f * 21, sy - 14, 9, 14, 3, (f + s) % 3 == 0 ? C(80, 255, 140) : ((f + s) % 3 == 1 ? C(255, 80, 180) : C(80, 160, 255))); } }   // étagères de fioles
-    else { for (int r = 0; r < bh; r += 10) for (int k = ((r / 10) % 2) * 10; k < bw; k += 20) cv.drawRect(bx0 + k, by0 + r, 20, 10, C(80, 34, 24));
-      int fx2 = bx0 + 140, fy2 = by0 + 60; cv.fillRoundRect(fx2, fy2, 56, 58, 6, C(60, 30, 26)); cv.fillRoundRect(fx2 + 10, fy2 + 18, 36, 30, 10, ((millis() / 200) % 2) ? C(255, 140, 30) : C(255, 90, 20)); }   // le four de la forge
+    cv.fillRect(bx0, by0, bw, bh, pal.fond);
+    if (hab == 1) { const uint16_t lc = jour ? C(170, 185, 180) : C(96, 108, 104); for (int k = 0; k < bw; k += 14) cv.drawFastVLine(bx0 + k, by0, bh, lc); for (int k = 0; k < bh; k += 14) cv.drawFastHLine(bx0, by0 + k, bw, lc);
+      for (int s = 0; s < 2; s++) { int sy = by0 + 70 + s * 30; cv.fillRect(bx0 + 110, sy, 90, 4, C(120, 90, 60)); for (int f = 0; f < 4; f++) cv.fillRoundRect(bx0 + 116 + f * 21, sy - 14, 9, 14, 3, (f + s) % 3 == 0 ? C(80, 255, 140) : ((f + s) % 3 == 1 ? C(255, 80, 180) : C(80, 160, 255))); }   // étagères de fioles
+      cv.fillRect(bx0 + 6, by1 - 30, 96, 30, jour ? C(150, 160, 165) : C(80, 86, 90)); cv.fillRect(bx0 + 6, by1 - 32, 96, 3, C(90, 100, 110));      // la paillasse
+      cv.fillRect(bx0 + 56, by1 - 46, 5, 14, C(60, 66, 76)); cv.fillRect(bx0 + 50, by1 - 36, 17, 4, C(60, 66, 76)); cv.fillRect(bx0 + 58, by1 - 54, 3, 10, C(30, 34, 42)); cv.fillCircle(bx0 + 56, by1 - 33, 3, C(120, 130, 150));      // un microscope
+      cv.fillTriangle(bx0 + 80, by1 - 50, bx0 + 71, by1 - 33, bx0 + 89, by1 - 33, C(150, 220, 255)); cv.fillTriangle(bx0 + 80, by1 - 41, bx0 + 74, by1 - 34, bx0 + 86, by1 - 34, C(80, 255, 140)); }      // une fiole conique
+    else if (hab == 2) { for (int r = 0; r < bh; r += 10) for (int k = ((r / 10) % 2) * 10; k < bw; k += 20) cv.drawRect(bx0 + k, by0 + r, 20, 10, jour ? C(80, 34, 24) : C(50, 22, 16));
+      int fx2 = bx0 + 140, fy2 = by0 + 60;
+      if (!jour) { cv.fillRoundRect(fx2 - 8, fy2 - 8, 72, 74, 12, C(86, 38, 22)); cv.fillRoundRect(fx2 - 4, fy2 - 4, 64, 66, 10, C(120, 52, 26)); }      // la nuit : le four éclaire la pièce
+      cv.fillRoundRect(fx2, fy2, 56, 58, 6, C(60, 30, 26)); cv.fillRoundRect(fx2 + 10, fy2 + 18, 36, 30, 10, ((millis() / 200) % 2) ? C(255, 140, 30) : C(255, 90, 20));   // le four de la forge
+      cv.fillRect(bx0 + 118, by0 + 6, 84, 3, C(40, 30, 28));      // la barre où pendent les outils
+      cv.fillRect(bx0 + 128, by0 + 9, 3, 30, C(110, 70, 36)); cv.fillRect(bx0 + 121, by0 + 9, 17, 8, C(140, 142, 152));      // un marteau
+      cv.drawLine(bx0 + 160, by0 + 9, bx0 + 155, by0 + 40, C(150, 152, 162)); cv.drawLine(bx0 + 160, by0 + 9, bx0 + 166, by0 + 40, C(150, 152, 162));      // des tenailles
+      cv.drawLine(bx0 + 188, by0 + 9, bx0 + 188, by0 + 34, C(150, 152, 162)); cv.fillCircle(bx0 + 188, by0 + 37, 5, C(110, 112, 122));      // une louche
+      { int ax = bx0 + 100, ay = by1 - 6; cv.fillRect(ax, ay - 6, 30, 6, C(54, 56, 64)); cv.fillRect(ax + 8, ay - 14, 14, 8, C(66, 68, 78)); cv.fillRect(ax + 2, ay - 22, 34, 8, C(92, 94, 106)); cv.fillTriangle(ax + 36, ay - 22, ax + 46, ay - 14, ax + 36, ay - 14, C(92, 94, 106)); cv.drawFastHLine(ax + 2, ay - 22, 34, C(150, 152, 165)); }   // une enclume
+    }
+    else {     // chambre de confinement : panneaux d'acier, joints lumineux, pupitre, tuyau
+      const uint16_t jn = jour ? C(30, 56, 68) : C(20, 36, 44), vif = jour ? C(0, 150, 175) : C(0, 70, 85);
+      for (int r = 0; r < bh; r += 16) for (int k = ((r / 16) % 2) * 12; k < bw; k += 24) cv.drawRect(bx0 + k, by0 + r, 24, 16, jn);
+      cv.drawFastHLine(bx0, by0 + 72, bw, vif); cv.drawFastHLine(bx0, by0 + 73, bw, vif);      // un joint lumineux
+      cv.fillRect(bx0 + 108, by0 + 12, 88, 46, C(6, 16, 22)); cv.drawRect(bx0 + 108, by0 + 12, 88, 46, vif);      // le pupitre : trois jauges de nanoparticules
+      for (int k = 0; k < 3; k++) cv.drawRect(bx0 + 116 + k * 26, by0 + 18, 14, 28, jn);
+      cv.fillRect(bx1 - 22, by0, 9, bh, C(36, 62, 74)); for (int k = 6; k < bh; k += 22) cv.fillRect(bx1 - 24, by0 + k, 13, 4, C(70, 110, 126));      // un tuyau d'alimentation
+      cv.fillRect(bx0, by1 - 6, bw, 6, C(10, 10, 14)); for (int k = 0; k < bw; k += 14) cv.fillTriangle(bx0 + k, by1, bx0 + k + 7, by1, bx0 + k + 10, by1 - 6, jour ? C(255, 200, 0) : C(120, 94, 0));      // bande de danger
+    }
    }
     fx = bx0 + 16; fy = by0 + 12; fw = 80; fh = 54;
   }
   if (phase == 0) {
-  cv.fillRect(fx, fy, fw, fh, jour ? C(30, 70, 130) : C(10, 8, 28));
-  if (jour) { int sx = fx + fw - 26, sy = fy + 18; cv.fillCircle(sx, sy, 8, C(255, 225, 90)); }
+  cv.fillRect(fx, fy, fw, fh, hab == 3 ? (jour ? C(8, 46, 66) : C(3, 8, 18)) : (jour ? C(30, 70, 130) : C(10, 8, 28)));
+  if (hab == 3) {      // le hublot du confinement : une profondeur sombre traversée de lignes de balayage
+    for (int k = 0; k < fh; k += 6) cv.drawFastHLine(fx, fy + k, fw, jour ? C(10, 70, 96) : C(6, 18, 34));
+    for (int k = 0; k < 6; k++) cv.drawPixel(fx + 6 + (k * 37) % (fw - 10), fy + 4 + (k * 23) % (fh - 8), jour ? C(150, 255, 255) : C(60, 120, 160));
+  } else if (jour) { int sx = fx + fw - 26, sy = fy + 18; cv.fillCircle(sx, sy, 8, C(255, 225, 90)); }
   else { int sx = fx + fw - 26, sy = fy + 18; cv.fillCircle(sx, sy, 7, C(225, 225, 255)); cv.fillCircle(sx + 4, sy - 2, 6, C(10, 8, 28)); }
   if (hab == 0) {
     static const uint8_t haut[9] = {50, 78, 40, 92, 62, 84, 46, 70, 56};
@@ -908,7 +1017,8 @@ static void boiteDessiner(int phase) {      // phase 0 : fond de la piece (mis e
     cv.clearClipRect();
     cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(top_right); cv.setTextColor(C(255, 255, 255)); cv.drawString(String((int)roundf(W.temperature)) + " °C", fx + fw - 3, fy + 2); cv.setTextDatum(top_left);
   }
-  if (hab != 0) { if (phase == 0) cv.drawRect(fx, fy, fw, fh, C(220, 220, 230)); cv.drawFastVLine(fx + fw / 2, fy, fh, C(220, 220, 230)); }      // le croisillon est redessine apres la meteo
+  if (hab == 1 || hab == 2) { if (phase == 0) cv.drawRect(fx, fy, fw, fh, C(220, 220, 230)); cv.drawFastVLine(fx + fw / 2, fy, fh, C(220, 220, 230)); }      // le croisillon est redessine apres la meteo
+  else if (hab == 3 && phase == 0) { cv.drawRect(fx, fy, fw, fh, cyan); cv.drawRect(fx - 1, fy - 1, fw + 2, fh + 2, C(60, 100, 116)); for (int c = 0; c < 4; c++) cv.fillCircle(c & 1 ? fx + fw + 2 : fx - 3, c & 2 ? fy + fh + 2 : fy - 3, 2, C(150, 190, 205)); }      // le cadre du hublot, avec ses boulons
   if (phase == 0) {
   // les murs, le plafond et le sol : la boîte en profondeur
   cv.fillTriangle(0, 0, L, 0, bx1, by0, mur); cv.fillTriangle(0, 0, bx0, by0, bx1, by0, mur);
@@ -917,21 +1027,22 @@ static void boiteDessiner(int phase) {      // phase 0 : fond de la piece (mis e
   cv.fillTriangle(L, 0, L, H, bx1, by1, murCote); cv.fillTriangle(L, 0, bx1, by0, bx1, by1, murCote);
   for (int k = 0; k <= 8; k++) cv.drawLine(k * L / 8, H, bx0 + k * bw / 8, by1, grille);
   for (int j = 1; j <= 3; j++) { float t = j * j / 9.0f; int y = H + (int)((by1 - H) * t), xl = (int)(bx0 * t), xr = L + (int)((bx1 - L) * t); cv.drawLine(xl, y, xr, y, grille); }
-  for (int j = 1; j <= 3; j++) { float t = j / 4.0f; cv.drawLine((int)(bx0 * t), (int)(by0 * t), (int)(bx0 * t), H + (int)((by1 - H) * t), murCote == C(18, 14, 44) ? C(28, 22, 60) : grille); cv.drawLine(L + (int)((bx1 - L) * t), (int)(by0 * t), L + (int)((bx1 - L) * t), H + (int)((by1 - H) * t), murCote == C(18, 14, 44) ? C(28, 22, 60) : grille); }   // les lignes des murs donnent la profondeur
-  cv.drawRect(bx0, by0, bw, bh, hab == 0 ? cyan : arete);
+  { const uint16_t lm = (hab == 0) ? C(28, 22, 60) : grille;
+    for (int j = 1; j <= 3; j++) { float t = j / 4.0f; cv.drawLine((int)(bx0 * t), (int)(by0 * t), (int)(bx0 * t), H + (int)((by1 - H) * t), lm); cv.drawLine(L + (int)((bx1 - L) * t), (int)(by0 * t), L + (int)((bx1 - L) * t), H + (int)((by1 - H) * t), lm); } }   // les lignes des murs donnent la profondeur
+  cv.drawRect(bx0, by0, bw, bh, (hab == 0 || hab == 3) ? cyan : arete);
   cv.drawLine(0, 0, bx0, by0, arete); cv.drawLine(L, 0, bx1, by0, arete);
   cv.drawLine(0, H, bx0, by1, arete); cv.drawLine(L, H, bx1, by1, arete);
   dessinerObjetMur();
   }
   if (phase == 1) {
-  // le lit et la gamelle, au pied du mur du fond
+  // le lit et la gamelle, au pied du mur du fond (un lit et une gamelle propres à chaque pièce)
   int lx = LIT_X + (int)(parX * 0.95f), gx = GAM_X + (int)(parX * 0.95f), dy = (int)(parY * 0.95f);
-  cv.fillRoundRect(lx, 146 + dy, LIT_W, 18, 5, C(36, 28, 76)); cv.drawRoundRect(lx, 146 + dy, LIT_W, 18, 5, rose);
-  cv.fillRoundRect(lx + 4, 140 + dy, 16, 9, 4, C(200, 200, 255)); cv.drawFastHLine(lx + 4, 162 + dy, LIT_W - 8, rose);
-  cv.fillRect(gx + 10, 126 + dy, GAM_W - 20, 22, C(30, 28, 60)); cv.drawRect(gx + 10, 126 + dy, GAM_W - 20, 22, cyan);
-  cv.fillCircle(gx + GAM_W / 2, 132 + dy, 2, ((millis() / 600) % 2) ? C(80, 255, 140) : C(20, 80, 50));
-  cv.fillRoundRect(gx, 150 + dy, GAM_W, 14, 5, C(30, 28, 60)); cv.drawRoundRect(gx, 150 + dy, GAM_W, 14, 5, cyan);
-  for (int g = 0; g < 4; g++) cv.fillCircle(gx + 9 + g * 9, 150 + dy, 2, C(80, 255, 140));
+  litDessiner(hab, lx, dy, pal); gamelleDessiner(hab, gx, dy, pal);
+  if (hab == 3) {      // les jauges du pupitre bougent, ses voyants clignotent (vert le jour, ambre la nuit)
+    const uint32_t m = millis();
+    for (int k = 0; k < 3; k++) { int hh = 4 + (int)(22 * (0.5f + 0.5f * sinf(m / 700.0f + k * 1.9f))); cv.fillRect(bx0 + 118 + k * 26, by0 + 44 - hh, 10, hh, jour ? C(0, 230, 255) : C(0, 110, 130)); }
+    for (int k = 0; k < 4; k++) cv.fillCircle(bx0 + 120 + k * 12, by0 + 53, 2, (((m / 600) + k) % 4 == 0) ? C(255, 255, 255) : (jour ? C(60, 220, 120) : C(255, 170, 40)));
+  }
   }
 }
 void dessinerBoite() { boiteDessiner(0); boiteDessiner(1); }
@@ -939,21 +1050,23 @@ void dessinerBoite() { boiteDessiner(0); boiteDessiner(1); }
 
 // Vue d'en haut (Core2 posé à plat) : on voit le sol de la pièce, le lit et la gamelle par-dessus.
 void dessinerBoiteDessus() {
-  uint16_t cyan = C(0, 230, 255), rose = C(255, 40, 170), murC = C(18, 14, 44);
+  const int hab = habEff(); const bool jour = R.actif[M_HEURE] && W.heureValide && !W.nuit;
+  const HabPal pal = habPal(hab, jour);
+  uint16_t cyan = C(0, 230, 255), rose = C(255, 40, 170), murC = pal.murCote;
   cv.fillScreen(C(6, 6, 16));
   cv.fillRect(4, 2, 312, 196, murC);
-  cv.fillRect(14, 10, 292, 182, C(22, 16, 46));
-  for (int k = 0; k <= 8; k++) cv.drawFastVLine(14 + k * 292 / 8, 10, 182, C(70, 30, 120));
-  for (int k = 0; k <= 5; k++) cv.drawFastHLine(14, 10 + k * 182 / 5, 292, C(70, 30, 120));
-  cv.drawRect(4, 2, 312, 196, rose); cv.drawRect(14, 10, 292, 182, cyan);
+  cv.fillRect(14, 10, 292, 182, pal.sol);
+  for (int k = 0; k <= 8; k++) cv.drawFastVLine(14 + k * 292 / 8, 10, 182, pal.grille);
+  for (int k = 0; k <= 5; k++) cv.drawFastHLine(14, 10 + k * 182 / 5, 292, pal.grille);
+  cv.drawRect(4, 2, 312, 196, hab == 0 ? rose : pal.arete); cv.drawRect(14, 10, 292, 182, hab == 3 ? pal.arete : (hab == 0 ? cyan : C(220, 220, 230)));
   bool sol = FA.forme >= 1;
   int lx = 160 + (int)((sol ? cibleSolX[1] : cibleX[1]) * 130), ly = 100 + (int)((sol ? cibleSolY[1] : cibleY[1]) * 80);
   int gx = 160 + (int)((sol ? cibleSolX[2] : cibleX[2]) * 130), gy = 100 + (int)((sol ? cibleSolY[2] : cibleY[2]) * 80);
   ly = min(ly, 174); gy = min(gy, 176);
-  cv.fillRoundRect(lx - 26, ly - 15, 52, 30, 6, C(36, 28, 76)); cv.drawRoundRect(lx - 26, ly - 15, 52, 30, 6, rose);
-  cv.fillRoundRect(lx + 10, ly - 11, 12, 22, 4, C(200, 200, 255)); cv.drawFastVLine(lx - 4, ly - 13, 26, rose);
-  cv.fillCircle(gx, gy, 13, C(30, 28, 60)); cv.drawCircle(gx, gy, 13, cyan); cv.drawCircle(gx, gy, 9, cyan);
-  for (int g = 0; g < 4; g++) cv.fillCircle(gx - 4 + (g % 2) * 8, gy - 4 + (g / 2) * 8, 2, C(80, 255, 140));
+  cv.fillRoundRect(lx - 26, ly - 15, 52, 30, 6, pal.litF); cv.drawRoundRect(lx - 26, ly - 15, 52, 30, 6, pal.litB);
+  cv.fillRoundRect(lx + 10, ly - 11, 12, 22, 4, hab == 2 ? C(170, 60, 40) : C(200, 200, 255)); cv.drawFastVLine(lx - 4, ly - 13, 26, pal.litB);
+  cv.fillCircle(gx, gy, 13, pal.gamF); cv.drawCircle(gx, gy, 13, pal.gamB); cv.drawCircle(gx, gy, 9, pal.gamB);
+  for (int g = 0; g < 4; g++) cv.fillCircle(gx - 4 + (g % 2) * 8, gy - 4 + (g / 2) * 8, 2, hab == 2 ? C(255, 140, 30) : C(80, 255, 140));
 }
 void positionEcran(int& px, int& py, float& echelle) {
   const int L = 320, H = 200;
@@ -1325,12 +1438,14 @@ void dessinerSavant(int px, int py, float e) {
   if (ph != ANCIEN || true) dessinerChapeau(px, yTete - hr + 2, hr);
 }
 
+#include "fluide.h"      // 3.1.48 : Nano, le personnage fluide (nanoparticules)
 void dessinerBulle(int px, int py, float e);
 // ---------- Les personnages vus d'en haut (Core2 posé à plat) ----------
 void dessinerDessus(int px, int py, float e) {
   Phase ph = phase(); uint32_t t = millis();
   float u = 34.0f * e * tailleAge();
   int ombre = (FA.forme == 0) ? (int)(6 + 10 * P.z) : 3;          // Bulle vole : son ombre est plus loin
+  if (FA.forme == 3) { dessinerFluideDessus(px, py, e); return; }      // Nano : un disque de grains qui tournent
   if (FA.forme == 1) {        // Enclume : le dessus du bloc, ses trois évents, ses deux gros poings
     uint16_t neon = FA.couleurAuto ? C(40, 130, 255) : C(FA.r, FA.g, FA.b); if (FA.humeurCouleur) neon = couleurHumeur(P.attitude, neon);
     uint16_t mid = (neon >> 1) & 0x7BEF, dark = (neon >> 2) & 0x39E7;
@@ -1367,9 +1482,10 @@ void dessinerDessus(int px, int py, float e) {
 }
 void dessinerPersonnage(int px, int py, float e) {
   if (vue == 1 && !modeApercu && phase() != OEUF) { dessinerDessus(px, py, e); return; }
-  if (phase() == OEUF && !modeApercu) { if (FA.forme == 1) dessinerOeufEnclume(px, py, e); else if (FA.forme == 2) dessinerOeufSavant(px, py, e); else dessinerOeuf(px, py, e); }
+  if (phase() == OEUF && !modeApercu) { if (FA.forme == 1) dessinerOeufEnclume(px, py, e); else if (FA.forme == 2) dessinerOeufSavant(px, py, e); else if (FA.forme == 3) dessinerOeufFluide(px, py, e); else dessinerOeuf(px, py, e); }
   else if (FA.forme == 1) dessinerEnclume(px, py, e);
   else if (FA.forme == 2) dessinerSavant(px, py, e);
+  else if (FA.forme == 3) dessinerFluide(px, py, e);
   else dessinerBulle(px, py, e);
 }
 
@@ -1624,7 +1740,7 @@ static uint32_t boiteSig(bool dessus) {
   uint32_t h = 2166136261u;
 #define HM_(v) h = (h ^ (uint32_t)(int32_t)(v)) * 16777619u
   const uint32_t m = millis();
-  HM_(dessus ? 1 : 0); HM_(FA.forme); HM_(R.habitat);
+  HM_(dessus ? 1 : 0); HM_(FA.forme); HM_(habEff());
   if (dessus) {
     const bool sol = FA.forme >= 1;
     int lx = 160 + (int)((sol ? cibleSolX[1] : cibleX[1]) * 130), ly = 100 + (int)((sol ? cibleSolY[1] : cibleY[1]) * 80);
@@ -1632,12 +1748,13 @@ static uint32_t boiteSig(bool dessus) {
     ly = min(ly, 174); gy = min(gy, 176);
     HM_(lx); HM_(ly); HM_(gx); HM_(gy);
   } else {
-    const int hab = constrain(R.habitat, 0, 2); const bool jour = R.actif[M_HEURE] && W.heureValide && !W.nuit;
+    const int hab = habEff(); const bool jour = R.actif[M_HEURE] && W.heureValide && !W.nuit;
     HM_((int)floorf(parX * 4.0f)); HM_((int)floorf(parY * 4.0f)); HM_(jour ? 1 : 0);
     if (hab == 0 && !jour) HM_(m / 3000u);      // fenetres allumees des immeubles
     if (hab == 2) HM_((m / 200u) % 2u);      // le four de la forge
     if (FA.forme == 0) HM_(m / 400u);      // les etoiles du hublot
     else if (FA.forme == 1) { HM_((int)(sinf(sacAngle) * 46.0f)); HM_((int)(cosf(sacAngle) * 46.0f)); }      // le sac de frappe
+    else if (FA.forme == 3) { HM_(m / 250u); HM_(lignesTableau < 6 ? lignesTableau : 6); }      // l'analyseur de Nano (sa courbe bouge)
     else HM_(lignesTableau < 6 ? lignesTableau : 6);      // les formules du tableau
   }
 #undef HM_
@@ -1691,6 +1808,7 @@ void dessinerAccueil() {
   }
   if (m < finCaresse) {
     if (!sol) { for (int i = 0; i < 3; i++) { int hx = px - 22 + i * 22, hy = py - (int)(44 * e) - (int)((1500 - (finCaresse - m)) / 40) - (i % 2) * 6; cv.fillCircle(hx - 3, hy, 3, C(255, 60, 150)); cv.fillCircle(hx + 3, hy, 3, C(255, 60, 150)); cv.fillTriangle(hx - 6, hy + 1, hx + 6, hy + 1, hx, hy + 8, C(255, 60, 150)); } }   // petits cœurs
+    else if (FA.forme == 3) { for (int i = 0; i < 6; i++) { int k = (int)((1500 - (finCaresse - m)) / 22) + i * 8; cv.fillCircle(px - 25 + i * 10, py - (int)(44 * e) - k, 1 + i % 3, C(150, 255, 255)); } }   // lui, il lâche des grains lumineux de contentement
     else if (FA.forme == 2) { for (int i = 0; i < 5; i++) { int k = (int)((1500 - (finCaresse - m)) / 25) + i * 9; cv.drawCircle(px - 20 + i * 10, py - (int)(40 * e) - k, 2 + i % 3, C(150, 255, 200)); } }   // lui, il fait des bulles de joie
     else { float u = 34.0f * e * tailleAge(); int top = py - (int)(0.85f * u); for (int i = 0; i < 3; i++) { int k = (int)((1500 - (finCaresse - m)) / 30) + i * 7; int hx = px + (i - 1) * (int)(0.5f * u), hy = top - k; cv.fillRect(hx - 3 - k / 10, hy - 3 - k / 10, 6 + k / 5, 6 + k / 5, C(180, 220, 255)); } }   // lui, il fume de contentement par ses évents
   }
@@ -2337,6 +2455,7 @@ struct Objet { float x, y, vx, vy, m, reb; int rayon; bool caisse; };
 Objet objs[2] = {{0.35f, -0.2f, 0, 0, 0.4f, 0.6f, 8, false}, {-0.4f, 0.35f, 0, 0, 2.5f, 0.1f, 12, true}};
 int objTenu = -1;
 void objetsPhysique(float dt) {
+  if (copieVar == 2) { copieX = cibleSolX[2]; copieY = cibleSolY[2]; } else { const Objet& oc = objs[copieVar == 1 ? 1 : 0]; copieX = oc.x; copieY = oc.y; }      // la place de l'objet que Nano copie
   if (!R.objets || phase() == OEUF || veille) return;
   bool dessus = (vue == 1), pes = R.actif[M_GRAVITE] && W.gravite;
   float sx = -gxL, sz = dessus ? gyL : gzL, pente = sqrtf(sx * sx + sz * sz);
@@ -2368,23 +2487,24 @@ void objetsPhysique(float dt) {
 void dessinerObjets(bool devant) {
   if (!R.objets || phase() == OEUF) return;
   bool sol = FA.forme >= 1, dessus = (vue == 1);
+  const HabPal hp = habPal(habEff(), true);      // la balle et la caisse prennent les couleurs de la pièce
   for (int i = 0; i < 2; i++) {
     const Objet& o = objs[i];
     bool av = sol ? (o.y < P.y) : false; if (av != devant) continue;     // ce qui est plus près de la vitre passe devant
     int sx, sy; float e; ecranSol(o.x, o.y, 0, sx, sy, e); int r = max(3, (int)(o.rayon * e * 1.15f));
-    uint16_t bord = (i == objTenu) ? C(255, 255, 255) : (o.caisse ? C(255, 40, 170) : C(255, 255, 255));
+    uint16_t bord = (i == objTenu) ? C(255, 255, 255) : (o.caisse ? hp.caisseB : C(255, 255, 255));
     if (dessus) {        // vus d'en haut
       cv.fillEllipse(sx + 3, sy + 3, r, r, C(30, 8, 46));
-      if (!o.caisse) { cv.fillCircle(sx, sy, r, C(0, 200, 255)); cv.drawCircle(sx, sy, r, bord); cv.drawFastHLine(sx - r + 2, sy, r * 2 - 4, C(0, 120, 180)); cv.fillCircle(sx - r / 3, sy - r / 3, 2, C(255, 255, 255)); }
-      else { cv.fillRect(sx - r, sy - r, r * 2, r * 2, C(90, 56, 140)); cv.drawRect(sx - r, sy - r, r * 2, r * 2, bord); cv.drawRect(sx - r + 3, sy - r + 3, r * 2 - 6, r * 2 - 6, C(255, 40, 170)); cv.drawLine(sx - r + 3, sy - r + 3, sx + r - 3, sy + r - 3, C(255, 40, 170)); }
+      if (!o.caisse) { cv.fillCircle(sx, sy, r, hp.balle); cv.drawCircle(sx, sy, r, bord); cv.drawFastHLine(sx - r + 2, sy, r * 2 - 4, (hp.balle >> 1) & 0x7BEF); cv.fillCircle(sx - r / 3, sy - r / 3, 2, C(255, 255, 255)); }
+      else { cv.fillRect(sx - r, sy - r, r * 2, r * 2, mel565(hp.caisseF, hp.caisseT, 100)); cv.drawRect(sx - r, sy - r, r * 2, r * 2, bord); cv.drawRect(sx - r + 3, sy - r + 3, r * 2 - 6, r * 2 - 6, hp.caisseX); cv.drawLine(sx - r + 3, sy - r + 3, sx + r - 3, sy + r - 3, hp.caisseX); }
     } else {             // vus de face, posés au sol, avec leur ombre
       cv.fillEllipse(sx, sy, r + 1, max(2, r / 4), C(40, 10, 60));
-      if (!o.caisse) { int cy = sy - r; cv.fillCircle(sx, cy, r, C(0, 200, 255)); cv.drawCircle(sx, cy, r, bord); cv.fillCircle(sx - r / 3, cy - r / 3, 2, C(255, 255, 255)); }
+      if (!o.caisse) { int cy = sy - r; cv.fillCircle(sx, cy, r, hp.balle); cv.drawCircle(sx, cy, r, bord); cv.fillCircle(sx - r / 3, cy - r / 3, 2, C(255, 255, 255)); }
       else {
         int dpx = max(2, r / 3), dpy = max(2, r / 4);       // la face du dessus de la caisse donne le volume
-        cv.fillTriangle(sx - r, sy - r * 2, sx + r, sy - r * 2, sx + r - dpx, sy - r * 2 - dpy, C(120, 80, 170)); cv.fillTriangle(sx - r, sy - r * 2, sx - r - dpx, sy - r * 2 - dpy, sx + r - dpx, sy - r * 2 - dpy, C(120, 80, 170));
-        cv.fillRect(sx - r, sy - r * 2, r * 2, r * 2, C(70, 40, 120)); cv.drawRect(sx - r, sy - r * 2, r * 2, r * 2, bord);
-        cv.drawLine(sx - r, sy - r * 2, sx + r, sy, C(255, 40, 170)); cv.drawLine(sx + r, sy - r * 2, sx - r, sy, C(255, 40, 170));
+        cv.fillTriangle(sx - r, sy - r * 2, sx + r, sy - r * 2, sx + r - dpx, sy - r * 2 - dpy, hp.caisseT); cv.fillTriangle(sx - r, sy - r * 2, sx - r - dpx, sy - r * 2 - dpy, sx + r - dpx, sy - r * 2 - dpy, hp.caisseT);
+        cv.fillRect(sx - r, sy - r * 2, r * 2, r * 2, hp.caisseF); cv.drawRect(sx - r, sy - r * 2, r * 2, r * 2, bord);
+        cv.drawLine(sx - r, sy - r * 2, sx + r, sy, hp.caisseX); cv.drawLine(sx + r, sy - r * 2, sx - r, sy, hp.caisseX);
       }
     }
   }
@@ -2545,7 +2665,7 @@ void gererTactileJeux(const m5::touch_detail_t& t) {
 void dessinerMenuPerso() {
   cadrePage("Mon personnage");
   static const char* L[8] = {"Changer de personnage", "Apparence et couleurs", "Habitat", "Caractère", "Ce qu'il aime", "Corps et gravité", "Jeux et chapeaux", "Exercices du cerveau"};
-  for (int i = 0; i < 8; i++) ligneRegl(26 + i * 22, L[i], i == 0 ? String(FA.nom) : (i == 2 ? String(NOMS_HABITAT[constrain(R.habitat, 0, 2)]) : String(">")), nullptr);
+  for (int i = 0; i < 8; i++) ligneRegl(26 + i * 22, L[i], i == 0 ? String(FA.nom) : (i == 2 ? String(R.habitat < 0 ? "Auto" : NOMS_HABITAT[constrain(R.habitat, 0, NB_HABITATS - 1)]) : String(">")), nullptr);
   dessinerApercu(); boutonBas(4, 100, "Accueil", C(52, 56, 96)); pousser();
 }
 
@@ -2754,7 +2874,7 @@ void gererTactilePersoCerveau(const m5::touch_detail_t& t) {
     if (x >= 200 || y < 26 || y >= 202) return;
     int l = (y - 26) / 22; bip(700, 40);
     if (l == 0) { R.perso = (R.perso + 1) % NB_PERSOS; sauverReglages(); return; }
-    if (l == 2) { R.habitat = (R.habitat + 1) % 3; sauverReglages(); return; }
+    if (l == 2) { R.habitat = (R.habitat + 2) % (NB_HABITATS + 1) - 1; sauverReglages(); return; }      // Auto (la pièce du personnage) puis chaque pièce à la main
     static const int DEST[8] = {0, 15, 0, 17, 16, 19, 20, 25};
     pageRetourPerso = 24; retourSous = 24; page = DEST[l]; return;
   }
@@ -3366,7 +3486,7 @@ String jsonEtat() {
 }
 
 void ajouterFiche(JsonDocument& d) {
-  d["perso"] = R.perso; d["objets"] = R.objets; d["reveil"] = R.reveil; d["points"] = points;
+  d["perso"] = R.perso; d["habitat"] = R.habitat; d["objets"] = R.objets; d["reveil"] = R.reveil; d["points"] = points;
   JsonArray np = d["persos"].to<JsonArray>(); for (int i = 0; i < NB_PERSOS; i++) np.add(String(FI[i].nom));
   Fiche& f = FA; JsonObject fo = d["fiche"].to<JsonObject>(); char hx[8];
   snprintf(hx, sizeof(hx), "%02x%02x%02x", f.r, f.g, f.b); fo["couleur"] = String(hx); fo["auto"] = f.couleurAuto; fo["humeurcol"] = f.humeurCouleur; fo["nom"] = String(f.nom);
@@ -3393,7 +3513,7 @@ void appliquerReglagesWeb() {
   if (serveur.hasArg("vol")) R.volume = constrain(serveur.arg("vol").toInt(), 0, 255);
   if (serveur.hasArg("gravite")) { W.gravite = serveur.arg("gravite") == "1"; prefs.putBool("grav", W.gravite); }
   if (serveur.hasArg("message")) { W.message = serveur.arg("message"); W.finMessage = serveur.hasArg("duree") ? millis() + serveur.arg("duree").toInt() * 1000UL : 0; }
-  if (serveur.hasArg("nouveaucode") && serveur.arg("nouveaucode").length() >= 3) prefs.putString("code", serveur.arg("nouveaucode")); codeMajOk = false;
+  if (serveur.hasArg("nouveaucode") && serveur.arg("nouveaucode").length() >= 3) { prefs.putString("code", serveur.arg("nouveaucode")); codeMajOk = false; }      // 3.1.48 : sans accolades, le code en cache était relu à chaque réglage reçu
   if (serveur.hasArg("direct")) { direct = serveur.arg("direct") == "1"; prefs.putBool("direct", direct); changerDirect = true; }
   if (serveur.hasArg("eco")) { eco = serveur.arg("eco") == "1"; wifiToujours = !eco; prefs.putBool("eco", eco); prefs.putBool("wifitj", wifiToujours); changerDirect = true; }
   if (serveur.hasArg("econf")) { ecoForte = serveur.arg("econf") == "1"; prefs.putUChar("econiv", ecoForte ? 1 : 0); appliquerPalier(); }
@@ -3423,6 +3543,7 @@ void appliquerReglagesWeb() {
     if (mf) sauverFiche(R.perso);
   }
   if (serveur.hasArg("reveilheure")) { String r = serveur.arg("reveilheure"); R.reveil = (r.length() == 5) ? r : String(""); }
+  if (serveur.hasArg("habitat")) R.habitat = constrain(serveur.arg("habitat").toInt(), -1, NB_HABITATS - 1);      // -1 = Auto (la pièce du personnage)
   if (serveur.hasArg("objets")) R.objets = serveur.arg("objets") == "1";
   if (serveur.hasArg("nourrir")) nourrir();
   if (serveur.hasArg("caresser")) caresser();

@@ -40,7 +40,7 @@ def main():
 
     notes = [sujet[:150]]
     changes = d.get("changes", [])
-    for c in changes[-2:][::-1]:
+    for c in changes[:2]:      # les changements les plus récents sont en tête de liste
         c = " ".join(str(c).split())
         notes.append(c if len(c) <= 150 else c[:147] + "...")
     d["version"] = version
