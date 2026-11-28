@@ -7,7 +7,7 @@ for l in t:
     if inside and re.match(r'^\.\S', l): inside = False
     if not inside: continue
     m = re.match(r'^ (\.\S+)?\s+0x[0-9a-f]+\s+(0x[0-9a-f]+)\s+(\S.*)$', l)
-    if m: tot[m.group(3).split('(')[0][-70:]] += int(m.group(2), 16)
+    if m: tot[m.group(3).split('/')[-1][:60]] += int(m.group(2), 16)
 print('IRAM par origine (octets) :')
-for k, v in tot.most_common(35): print(v, k)
+for k, v in tot.most_common(90): print(v, k)
 print('total', sum(tot.values()))
