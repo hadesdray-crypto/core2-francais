@@ -1,0 +1,8 @@
+node_modules
+dist
+android
+web.zip
+*.jks
+!tools/cle-essai.jks
+.captures
+__pycache__

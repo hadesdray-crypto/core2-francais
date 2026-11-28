@@ -1,0 +1,9 @@
+{
+  "name": "ecran-led",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Écran LED : piloter un écran LED 32x32 B.K.Light en Bluetooth ou par le Core2",
+  "scripts": { "build": "node tools/build-app.mjs" },
+  "devDependencies": { "esbuild": "0.28.2", "typescript": "^5.9.3" }
+}

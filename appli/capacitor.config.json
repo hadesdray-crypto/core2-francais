@@ -1,0 +1,10 @@
+{
+  "appId": "fr.ecranled.app",
+  "appName": "Écran LED",
+  "webDir": "dist/apk",
+  "backgroundColor": "#07070f",
+  "android": { "allowMixedContent": true },
+  "plugins": {
+    "CapacitorUpdater": { "autoUpdate": false, "appReadyTimeout": 15000, "resetWhenUpdate": true, "responseTimeout": 600 }
+  }
+}
