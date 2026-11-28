@@ -27,7 +27,7 @@
 #include "habitat.h"      // 3.1.48 : la pièce de chaque personnage (palettes, habitat automatique) ; en haut du fichier : le préprocesseur d'Arduino place les prototypes avant les types du programme
 #define NB_PERSOS 4      // personnages disponibles : Bulle, Enclume, Savant, Nano (4 emplacements en mémoire)
 
-#define VERSION_PROGRAMME "3.1.48"
+#define VERSION_PROGRAMME "3.1.49"
 #define SOURCE_MAJ "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/version.json"
 #define DEBUT_BIN "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/"
 #define SOURCE_MAJ_TEST "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/version.json"      // canal « test » (par défaut) : publié automatiquement après chaque compilation réussie de la branche corbeau
@@ -290,7 +290,12 @@ void validerSiStable() {
 // ---------- Sauvegarde du personnage ----------
 void sauverPerso() {
   prefs.putUInt("age", P.ageMin); prefs.putFloat("faim", P.faim); prefs.putFloat("joie", P.joie); prefs.putFloat("ener", P.energie);
+  { const int i = constrain(R.perso, 0, NB_PERSOS - 1); char k[8];      // 3.1.49 : chaque personnage garde sa propre vie (âge, faim, joie, énergie)
+    snprintf(k, sizeof(k), "pa%d", i); prefs.putUInt(k, P.ageMin); snprintf(k, sizeof(k), "pf%d", i); prefs.putFloat(k, P.faim);
+    snprintf(k, sizeof(k), "pj%d", i); prefs.putFloat(k, P.joie); snprintf(k, sizeof(k), "pe%d", i); prefs.putFloat(k, P.energie); }
 }
+int phasePrecVie = -1;      // phase vue au dernier tour de vieDuPerso (remis à -1 quand on change de personnage : pas de « je grandis » à tort)
+
 void chargerPerso() {
   P.ageMin = prefs.getUInt("age", 0); P.faim = prefs.getFloat("faim", 20); P.joie = prefs.getFloat("joie", 70); P.energie = prefs.getFloat("ener", 80); points = prefs.getUInt("pts", 0);
 }
@@ -579,7 +584,7 @@ void vieDuPerso() {
     else if (P.joie > 75) P.attitude = CONTENT;
   }
   {   // il dit ce qu'il ressent
-    static Attitude prec = NORMALE; static int phasePrec = -1;
+    static Attitude prec = NORMALE; int& phasePrec = phasePrecVie;
     if (P.attitude != prec) {
       if (P.attitude == AFFAME) { dire(phrase(0)); reagir(EV_FAIM); }
       else if (P.attitude == TRISTE && R.actif[M_WIFI] && !W.wifiOk && !wifiCoupe && nbConnus() && W.batterie >= 15) { dire(phrase(3), 4500); reagir(EV_WIFI); }
@@ -1720,6 +1725,46 @@ void pousserAccueil() {          // en hauteur, l'image tourne avec l'écran
   cv.pushRotateZoom(&M5.Display, 160, 120, (float)rotEcran, 0.75f, 0.75f);
 }
 static void sonInterrupteur() { uint8_t ck = pr::consommerClic(); if (ck && !veille && R.actif[M_SON]) bip(ck == 1 ? 1500 : 900, 16); }      // le clic de l'interrupteur
+void changerPerso(int n) {      // passe à un autre personnage : la vie de l'ancien est gardée, celle du nouveau est reprise (un nouveau personnage commence par l'œuf)
+  n = ((n % NB_PERSOS) + NB_PERSOS) % NB_PERSOS; if (n == R.perso) return;
+  sauverPerso(); R.perso = n; char k[8];
+  snprintf(k, sizeof(k), "pa%d", n);
+  if (prefs.isKey(k)) {
+    P.ageMin = prefs.getUInt(k, 0); snprintf(k, sizeof(k), "pf%d", n); P.faim = prefs.getFloat(k, 20);
+    snprintf(k, sizeof(k), "pj%d", n); P.joie = prefs.getFloat(k, 70); snprintf(k, sizeof(k), "pe%d", n); P.energie = prefs.getFloat(k, 80);
+  } else { P.ageMin = 0; P.faim = 20; P.joie = 70; P.energie = 80; }
+  P.attitude = NORMALE; P.finAttitude = 0; P.porte = false; P.vx = P.vy = 0; geste = G_AUCUN; parole = ""; finParole = 0;
+  miroirFin = 0; murFin = 0; phasePrecVie = -1; prochainGeste = millis() + 8000;
+  sauverPerso();
+}
+
+// ---------- Glisser de pièce en pièce (3.1.49) : un glissement franc du doigt à gauche ou à droite sur le fond change de personnage et de pièce ----------
+static M5Canvas snapAnc(&M5.Display);
+static bool snapTente = false, snapOk = false;
+static uint32_t trT0 = 0; static int trDir = 0;      // transition en cours : sens (+1 la pièce suivante entre par la droite, -1 par la gauche) et heure de départ
+void changerPieceGlisse(int dir) {
+  const int bp = cv.getColorDepth() >> 3; bool copie = false;
+  if (rotEcran == 0 && cv.getBuffer()) {
+    if (!snapTente) { snapTente = true; snapAnc.setColorDepth(cv.getColorDepth()); snapAnc.setPsram(true); snapOk = snapAnc.createSprite(320, 200); }
+    if (snapOk && snapAnc.getBuffer()) { memcpy(snapAnc.getBuffer(), cv.getBuffer(), (size_t)320 * 200 * bp); copie = true; }      // l'image de la pièce qu'on quitte
+  }
+  changerPerso(R.perso + dir); sauverReglages();
+  trDir = copie ? dir : 0; trT0 = millis(); bip(dir > 0 ? 700 : 600, 30);
+}
+static void composerGlisse() {      // la pièce suivante entre en coulissant : on assemble l'ancienne image (copie) et la nouvelle (dans cv), ligne par ligne
+  if (!trDir) return;
+  const float p = (millis() - trT0) / 380.0f; if (p >= 1.0f || !snapOk || !cv.getBuffer() || !snapAnc.getBuffer()) { trDir = 0; return; }
+  const int bp = cv.getColorDepth() >> 3, vis = constrain((int)((1.0f - (1.0f - p) * (1.0f - p)) * 320.0f), 1, 319);
+  uint8_t* nv = (uint8_t*)cv.getBuffer(); const uint8_t* an = (const uint8_t*)snapAnc.getBuffer(); const size_t ln = (size_t)320 * bp;
+  for (int y = 0; y < 200; y++) {
+    uint8_t* r = nv + y * ln; const uint8_t* o = an + y * ln;
+    if (trDir > 0) { memmove(r + (size_t)(320 - vis) * bp, r, (size_t)vis * bp); memcpy(r, o + (size_t)vis * bp, (size_t)(320 - vis) * bp); }
+    else { memmove(r, r + (size_t)(320 - vis) * bp, (size_t)vis * bp); memcpy(r + (size_t)vis * bp, o, (size_t)(320 - vis) * bp); }
+  }
+}
+static void pointsPieces() {      // petits points en bas : la pièce où l'on est
+  for (int i = 0; i < NB_PERSOS; i++) { const int x = 160 + (i * 2 - (NB_PERSOS - 1)) * 7; if (i == R.perso) { cv.fillCircle(x, 195, 3, C(255, 255, 255)); cv.drawCircle(x, 195, 4, C(0, 230, 255)); } else cv.fillCircle(x, 195, 2, C(110, 120, 150)); }
+}
 static void dessinerPieceVide() {      // ABSENCE : personne dans la piece, lumiere eteinte, 4 images/s (traces de ce qui s'est passe + vie minimale)
   sonInterrupteur();
   pr::dessinerInterrupteur(cv, false, false);
@@ -1727,6 +1772,7 @@ static void dessinerPieceVide() {      // ABSENCE : personne dans la piece, lumi
   pr::assombrir(cv, 0, 200, pr::niveauPiece());
   pr::dessinerNuit(cv);
   dessinerInfos(); dessinerBarre();
+  composerGlisse(); pointsPieces();
   pousserAccueil();
 }
 // ---------- Fond de l'accueil en cache (3.1.32) ----------
@@ -1833,6 +1879,7 @@ void dessinerAccueil() {
     if (!oeufP && pr::alInterrupteur()) pr::dessinerInterrupteur(cv, pr::lumOn, true);
   }
   dessinerInfos(); dessinerBarre();
+  composerGlisse(); pointsPieces();
   pousserAccueil();
 }
 
@@ -2423,7 +2470,7 @@ void gererTactileApparence(const m5::touch_detail_t& t) {
   bool modif = false;
   if (page == 15) {
     int l = (y - 28) / 25;
-    if (l == 0) { R.perso = (R.perso + 1) % NB_PERSOS; sauverReglages(); bip(880, 40); }
+    if (l == 0) { changerPerso(R.perso + 1); sauverReglages(); bip(880, 40); }
     else if (l == 1) { uint8_t cr[3] = {f.r, f.g, f.b}; int n = f.couleurAuto ? 1 : (palIdx(cr) + 1) % 10; if (!f.couleurAuto && palIdx(cr) == 0) n = 1; if (n == 0) f.couleurAuto = true; else { f.couleurAuto = false; f.r = PAL[n][0]; f.g = PAL[n][1]; f.b = PAL[n][2]; } modif = true; }
     else if (l == 2) { f.humeurCouleur = !f.humeurCouleur; modif = true; }
     else if (l == 3) { page = 19; bip(700, 40); }
@@ -2874,7 +2921,7 @@ void gererTactilePersoCerveau(const m5::touch_detail_t& t) {
     if (y >= 206 && x < 104) { page = 0; bip(700, 40); return; }
     if (x >= 200 || y < 26 || y >= 202) return;
     int l = (y - 26) / 22; bip(700, 40);
-    if (l == 0) { R.perso = (R.perso + 1) % NB_PERSOS; sauverReglages(); return; }
+    if (l == 0) { changerPerso(R.perso + 1); sauverReglages(); return; }
     if (l == 2) { R.habitat = (R.habitat + 2) % (NB_HABITATS + 1) - 1; sauverReglages(); return; }      // Auto (la pièce du personnage) puis chaque pièce à la main
     static const int DEST[8] = {0, 15, 0, 17, 16, 19, 20, 25};
     pageRetourPerso = 24; retourSous = 24; page = DEST[l]; return;
@@ -3274,6 +3321,7 @@ void gererBoutons() {
 
 // ---------- Tactile ----------
 bool touchePerso = false; int xPrec = 0, yPrec = 0; uint32_t debutToucher = 0;
+static int swX = 0, swY = 0; static uint32_t swT = 0; static bool swOk = false;      // glissement de pièce : départ du doigt, armé seulement depuis le fond ou le bord
 void gererTactile() {
   auto t = M5.Touch.getDetail();
   if (t.wasPressed() || t.isPressed()) { activiteReelle(); nbTouch++; }
@@ -3330,14 +3378,20 @@ void gererTactile() {
   bool sol = (FA.forme >= 1 && phase() != OEUF);
   if (t.wasPressed() && !dehors) {
     if (y >= 204) { int b = constrain((x - 4) / 106, 0, 2); if (b == 1 && x >= 161) { pageRetourPerso = 24; page = 24; bip(700, 40); } else actionBarre(b); return; }
+    swOk = true; swX = x; swY = y; swT = m;      // armé ; désarmé si le doigt prend un objet, le personnage, le mur ou le portail
     int oSous = -1;
     if (R.objets) for (int i = 0; i < 2; i++) { int sx, sy; float e2; ecranSol(objs[i].x, objs[i].y, 0, sx, sy, e2); int r = max(6, (int)(objs[i].rayon * e2 * 1.15f)); int cy = (vue == 1) ? sy : sy - r; if (hypot(x - sx, y - cy) < r + 8) oSous = i; }
     bool surPerso = hypot(x - px, y - py) < 64 * e;
-    if (oSous >= 0 && !(surPerso && hypot(x - px, y - py) < 30 * e)) { objTenu = oSous; xPrec = x; yPrec = y; }   // on prend la balle ou la caisse
-    else if (surPerso) { touchePerso = true; debutToucher = m; xPrec = x; yPrec = y; }   // zone de toucher large : on l'attrape facilement
-    else if (vue != 1 && x < 46 + (int)parX && y < 196 && phase() != OEUF) { murFin = m + 10000; murFait = false; bip(800, 40); }   // le mur de gauche
-    else if (FA.forme == 2 && phase() != OEUF && [&]() { int sx, sy; float e2; ecranSol(PORTAIL_X, PORTAIL_Y, 26, sx, sy, e2); return hypot(x - sx, y - sy) < 30; }()) { ouvrirPortail(); geste = G_PORTAIL; debutGeste = m; finGeste = m + 1800; }   // toucher le fond : le portail s'ouvre
+    if (oSous >= 0 && !(surPerso && hypot(x - px, y - py) < 30 * e)) { swOk = false; objTenu = oSous; xPrec = x; yPrec = y; }   // on prend la balle ou la caisse
+    else if (surPerso) { swOk = (x < 18 || x > 302); touchePerso = true; debutToucher = m; xPrec = x; yPrec = y; }   // zone de toucher large : on l'attrape facilement
+    else if (vue != 1 && x < 46 + (int)parX && y < 196 && phase() != OEUF) { swOk = false; murFin = m + 10000; murFait = false; bip(800, 40); }   // le mur de gauche
+    else if (FA.forme == 2 && phase() != OEUF && [&]() { int sx, sy; float e2; ecranSol(PORTAIL_X, PORTAIL_Y, 26, sx, sy, e2); return hypot(x - sx, y - sy) < 30; }()) { swOk = false; ouvrirPortail(); geste = G_PORTAIL; debutGeste = m; finGeste = m + 1800; }   // toucher le fond : le portail s'ouvre
     else if (phase() != OEUF) { miroirFin = m + 6000; miroirX = x; miroirY = y; }                          // un doigt sur la vitre : il vient voir
+  }
+  if (t.isPressed() && !dehors && swOk) {      // glissement franc : au moins 70 px à l'horizontale, presque droit (moins de 35 px de travers), en moins de 0,45 s
+    const int dx = x - swX, dy = y - swY;
+    if (abs(dx) >= 70 && abs(dy) < 35 && m - swT < 450) { swOk = false; touchePerso = false; objTenu = -1; P.porte = false; changerPieceGlisse(dx < 0 ? 1 : -1); return; }
+    if (m - swT >= 450) swOk = false;
   }
   if (t.isPressed() && !dehors) {
     if (touchePerso) {
@@ -3530,7 +3584,7 @@ void appliquerReglagesWeb() {
     predEnvoiMsg = MS[r > 5 ? 5 : r];
   }
   if (serveur.hasArg("presence")) { presenceOn = serveur.arg("presence") == "1"; prefs.putBool("pres", presenceOn); }      // presence / absence automatique
-  if (serveur.hasArg("perso")) R.perso = constrain(serveur.arg("perso").toInt(), 0, NB_PERSOS - 1);
+  if (serveur.hasArg("perso")) changerPerso(constrain(serveur.arg("perso").toInt(), 0, NB_PERSOS - 1));
   { Fiche& f = FA; bool mf = false;
     if (serveur.hasArg("couleur")) { String c = serveur.arg("couleur"); c.replace("#", ""); if (c == "auto") f.couleurAuto = true; else if (c.length() == 6) { long v = strtol(c.c_str(), nullptr, 16); f.r = (v >> 16) & 255; f.g = (v >> 8) & 255; f.b = v & 255; f.couleurAuto = false; } mf = true; }
     if (serveur.hasArg("humeurcol")) { f.humeurCouleur = serveur.arg("humeurcol") == "1"; mf = true; }
