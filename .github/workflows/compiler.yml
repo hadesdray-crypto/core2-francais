@@ -23,6 +23,12 @@ jobs:
           arduino-cli core install esp32:esp32@3.3.2 || arduino-cli core install esp32:esp32
           arduino-cli lib install M5Unified M5GFX "ArduinoJson@7" ESP8266Audio "NimBLE-Arduino@2"
           arduino-cli core list; arduino-cli lib list
+      - name: Diagnostic IRAM (liste des regles de placement)
+        if: github.ref == 'refs/heads/ecran-led-core2'
+        run: |
+          L=$(find ~/.arduino15/packages/esp32/tools/esp32-arduino-libs -path '*esp32/ld/sections.ld' | head -1)
+          echo "$L" > /tmp/ldinfo.txt; wc -l "$L" >> /tmp/ldinfo.txt
+          grep -n "libc.a\|timers\|event_groups\|ringbuf\|sleep_modes\|rtc_sleep\|tasks.c\|queue.c\|psram" "$L" | cut -c1-200 >> /tmp/ldinfo.txt || true
       - name: Compiler
         run: |
           mkdir -p /tmp/core2_francais
@@ -82,6 +88,7 @@ jobs:
           cp "$GITHUB_WORKSPACE/compil.txt" compil.txt 2>/dev/null || echo "pas de compil.txt" > compil.txt
           ls -l /tmp/core2_francais/build/esp32.esp32.m5stack_core2/core2_francais.ino.bin >> compil.txt 2>&1 || echo "pas de .bin" >> compil.txt
           echo "commit $GITHUB_SHA" >> compil.txt
+          cat /tmp/ldinfo.txt >> compil.txt 2>/dev/null || true
           if [ -f /tmp/carte.map ]; then python3 "$GITHUB_WORKSPACE/.github/scripts/iram_resume.py" >> compil.txt; fi
           git init -q . && git config user.name "compilation-auto" && git config user.email "compilation-auto@users.noreply.github.com"
           git add compil.txt && git commit -q -m "journal $GITHUB_SHA"
