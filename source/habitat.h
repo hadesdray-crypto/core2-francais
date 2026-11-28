@@ -1,5 +1,5 @@
 #pragma once
-// habitat.h : la palette de chaque pièce (3.1.48).
+// habitat.h : la palette de chaque pièce (3.1.48, avec Nano le 4e personnage).
 // Chaque personnage a sa pièce : 0 Ville néon (Bulle), 1 Laboratoire (Savant fou), 2 Atelier forge (Enclume), 3 Chambre de confinement (Nano).
 // Le choix manuel de l'habitat dans « Perso » reste possible (réglage « Auto » = la pièce du personnage).
 #include <M5Unified.h>
