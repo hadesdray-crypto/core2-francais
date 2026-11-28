@@ -481,7 +481,7 @@ inline void tacheBle(void*) {
       if (etat == LE_CONNECTE) { etat = LE_CHERCHE; renvoyer = true; }
       bool force = chercherVite;
       if (seConnecter(echecsDirects)) { attente = 2000; echecsImg = 0; dernierImg = 0; continue; }
-      nbErreurs++;
+      nbErreurs = nbErreurs + 1;
       if (force) attente = 2000;
       pause(attente); if (attente < 300000u) attente *= 2; if (attente > 300000u) attente = 300000u;      // pauses croissantes : 2 s, 4 s ... 5 min
       continue;
@@ -494,9 +494,9 @@ inline void tacheBle(void*) {
         bool ok = envoyerTrame(envoi, n);
         if (!ok) { ok = poigneeDeMain() && envoyerTrame(envoi, n); }      // une fois de plus, après une nouvelle poignée de main
         dernierImg = millis();
-        if (ok) { nbImages++; echecsImg = 0; vTaskDelay(pdMS_TO_TICKS(200)); }
+        if (ok) { nbImages = nbImages + 1; echecsImg = 0; vTaskDelay(pdMS_TO_TICKS(200)); }
         else {
-          nbErreurs++; renvoyer = true; echecsImg++;
+          nbErreurs = nbErreurs + 1; renvoyer = true; echecsImg++;
           if (echecsImg >= 2 && !avecReponse) avecReponse = true;      // repli : écriture avec réponse
           if (echecsImg >= 3) { echecsImg = 0; cli->disconnect(); etat = LE_CHERCHE; }      // trois échecs : déconnexion puis reconnexion
         }
