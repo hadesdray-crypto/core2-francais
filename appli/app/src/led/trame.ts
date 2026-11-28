@@ -17,16 +17,24 @@ export function crc32(d: Uint8Array): number {
   return (c ^ 0xffffffff) >>> 0;
 }
 /** Trame d'une image PNG : longueur+15 (2) | 02 | 00 00 | longueur (4) | CRC-32 (4) | 00 | 65 | PNG, tout en petit-boutiste. */
-export function construireTrame(png: Uint8Array): Uint8Array {
-  const t = new Uint8Array(png.length + 15); // en-tête de 15 octets : 2+1+2+4+4+1+1
+export function construireTrameGenerique(data: Uint8Array, genre: number, mode: number, emplacement: number): Uint8Array {
+  const t = new Uint8Array(data.length + 15); // en-tête de 15 octets : 2+1+2+4+4+1+1
   const v = new DataView(t.buffer);
-  v.setUint16(0, png.length + 15, true);
-  t[2] = 0x02; t[3] = 0; t[4] = 0;
-  v.setUint32(5, png.length, true);
-  v.setUint32(9, crc32(png), true);
-  t[13] = 0x00; t[14] = EMPLACEMENT_DIRECT;
-  t.set(png, 15);
+  v.setUint16(0, data.length + 15, true);
+  t[2] = genre; t[3] = 0; t[4] = 0;
+  v.setUint32(5, data.length, true);
+  v.setUint32(9, crc32(data), true);
+  t[13] = mode; t[14] = emplacement;
+  t.set(data, 15);
   return t;
+}
+export const construireTrame = (png: Uint8Array) => construireTrameGenerique(png, 0x02, 0x00, EMPLACEMENT_DIRECT);
+/** Animation GIF gardée dans l'écran : genre 03, mode 02, emplacement 1..n (l'écran la joue tout seul). */
+export const construireTrameGif = (gif: Uint8Array, emplacement = 1) => construireTrameGenerique(gif, 0x03, 0x02, emplacement);
+/** Liste de lecture : longueur (2) | 08 80 | nombre (2) | emplacements. */
+export function commandeListe(emplacements: number[]): Uint8Array {
+  const corps = [0x08, 0x80, emplacements.length & 255, emplacements.length >> 8, ...emplacements], t = new Uint8Array(corps.length + 2);
+  t[0] = (corps.length + 2) & 255; t[1] = (corps.length + 2) >> 8; t.set(corps, 2); return t;
 }
 export function decouper(d: Uint8Array, taille: number): Uint8Array[] {
   const n = Math.max(20, Math.floor(taille)), r: Uint8Array[] = [];
@@ -45,3 +53,5 @@ export const estAccuse1 = (p: Uint8Array) => p.length >= 4 && (p[0] === 0x0b || 
 export const estAccuse2 = (p: Uint8Array) => p.length >= 4 && dbt(p, [0x08, 0x00, 0x05, 0x80]);
 export const estAccuseImage = (p: Uint8Array) => p.length === 5 && dbt(p, [0x05, 0x00, 0x02, 0x00, 0x03]);
 export const estAccuseLuminosite = (p: Uint8Array) => p.length === 5 && dbt(p, [0x05, 0x00, 0x04, 0x80, 0x01]);
+export const estAccuseGif = (p: Uint8Array) => p.length === 5 && dbt(p, [0x05, 0x00, 0x03, 0x00, 0x03]);
+export const estAccuseListe = (p: Uint8Array) => p.length === 5 && dbt(p, [0x05, 0x00, 0x08, 0x80, 0x01]);

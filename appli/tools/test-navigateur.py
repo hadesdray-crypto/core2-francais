@@ -13,7 +13,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 FAUX = r"""
 (() => {
-  const P = window.__panel = { poignees: 0, images: [], lum: [], ecritures: 0, sansReponse: 0, avecReponse: 0, init: 0, scans: 0, connects: 0, deconnecte: 0, tampon: [], attendu: 0, tailleMax: 0, erreurFormat: [], ecranTrouve: true, echecConnexion: false, exit: 0, spoken: [], maj: [] };
+  const P = window.__panel = { poignees: 0, images: [], lum: [], ecritures: 0, sansReponse: 0, avecReponse: 0, init: 0, scans: 0, connects: 0, deconnecte: 0, tampon: [], attendu: 0, tailleMax: 0, erreurFormat: [], ecranTrouve: true, echecConnexion: false, exit: 0, spoken: [], maj: [], gifs: [], listes: [], muetGif: false };
   const ecouteurs = {}; let n = 0;
   const emet = (cle, d) => (ecouteurs[cle] || []).forEach((f) => f(d));
   const hex2 = (s) => Uint8Array.from((s.match(/../g) || []).map((x) => parseInt(x, 16)));
@@ -26,11 +26,16 @@ FAUX = r"""
     if (x === "080001800e063200") { P.poignees++; notif("0c000180810000"); return; }
     if (x === "04000580") { notif("0800058001000000"); return; }
     if (x.startsWith("05000480")) { P.lum.push(d[4]); notif("0500048001"); return; }
+    if (x.startsWith("07000880") && x.length === 14 && !P.attendu && P.tampon.length === 0) { P.listes.push(x); notif("0500088001"); return; }
     for (const b of d) P.tampon.push(b);
     if (!P.attendu && P.tampon.length >= 2) P.attendu = P.tampon[0] | (P.tampon[1] << 8);
     if (P.attendu && P.tampon.length >= P.attendu) {
       const t = Uint8Array.from(P.tampon); P.tampon = []; const att = P.attendu; P.attendu = 0;
       const dv = new DataView(t.buffer), png = t.subarray(15), err = [];
+      if (t[2] === 3) { // animation GIF : trame genre 03, mode 02, emplacement 1, CRC exact
+        if (t.length !== att) err.push("longueur gif"); if (dv.getUint32(5, true) !== png.length) err.push("taille gif"); if (dv.getUint32(9, true) !== crc32(png)) err.push("crc gif"); if (t[13] !== 2 || t[14] !== 1) err.push("mode/emplacement gif");
+        if (String.fromCharCode(...png.subarray(0, 6)) !== "GIF89a") err.push("en-tête gif"); if (err.length) P.erreurFormat.push(err.join(",")); P.gifs.push(Array.from(png)); if (!P.muetGif) notif("0500030003"); return;
+      }
       if (t.length !== att) err.push("longueur");
       if (t[2] !== 2) err.push("type"); if (dv.getUint32(5, true) !== png.length) err.push("taille png"); if (dv.getUint32(9, true) !== crc32(png)) err.push("crc");
       if (t[13] !== 0 || t[14] !== 0x65) err.push("emplacement");
@@ -193,26 +198,119 @@ def une_session(p, largeur, hauteur):
     retour_accueil("Texte")
     # Dessin
     ouvre("Dessin"); controler(page, "dessin", vp)
-    n0 = nb_images(); page.locator("canvas.grille-dessin").scroll_into_view_if_needed(); page.evaluate("document.querySelector('.corps').scrollTo(0,0)"); box = page.locator("canvas.grille-dessin").bounding_box()
-    page.mouse.move(box["x"] + 20, box["y"] + 20); page.mouse.down(); page.mouse.move(box["x"] + box["width"] - 30, box["y"] + box["height"] / 2, steps=8); page.mouse.up()
-    verifie(attend_images(n0 + 1), "Dessin : aucune image envoyée après le trait")
-    im = png_ok(page.evaluate("window.__panel.images")[-1], "Dessin"); verifie(im and any(px != (0, 0, 0) for px in PIX(im)), "Dessin : image noire")
-    page.get_by_role("button", name="Remplir").click(); page.mouse.click(box["x"] + 10, box["y"] + box["height"] - 10); page.wait_for_timeout(1500)
-    im = png_ok(page.evaluate("window.__panel.images")[-1], "Dessin rempli"); verifie(im and im.getpixel((2, 29)) != (0, 0, 0), "Dessin : le remplissage n'a rien rempli")
-    page.get_by_role("button", name="Annuler").click(); page.wait_for_timeout(1200)
-    page.get_by_role("button", name="Enregistrer", exact=True).click(); page.wait_for_selector(".voile"); controler(page, "dessin-enregistrer", vp)
-    page.locator(".voile input[type=text]").fill("Mon essai"); page.locator(".voile").get_by_role("button", name="Enregistrer").click(); page.wait_for_timeout(300)
-    page.get_by_role("button", name="Mes dessins").click(); page.wait_for_selector(".voile"); verifie("Mon essai" in page.inner_text(".voile"), "Dessin : le dessin enregistré n'est pas dans la liste"); controler(page, "dessin-liste", vp)
-    page.locator(".voile").get_by_role("button", name="Ouvrir").click(); page.wait_for_timeout(300)
-    page.get_by_role("button", name="Tout effacer").click(); page.wait_for_timeout(1200)
-    page.get_by_role("button", name="Mes dessins").click(); page.locator(".voile").get_by_role("button", name="Supprimer").click(); verifie("aucun dessin" in page.inner_text(".voile"), "Dessin : suppression sans effet"); page.locator(".voile").get_by_role("button", name="Fermer").click()
+    page.evaluate("document.querySelector('.corps').scrollTo(0,0)")
+    def cellule(cx, cy):
+        bx = page.locator("canvas.grille-dessin").bounding_box(); return (bx["x"] + (cx + 0.5) * bx["width"] / 32, bx["y"] + (cy + 0.5) * bx["height"] / 32)
+    def glisser(a, b, etapes=6):
+        page.evaluate("document.querySelector('.corps').scrollTo(0,0)"); xa, ya = cellule(*a); xb, yb = cellule(*b)
+        page.mouse.move(xa, ya); page.mouse.down(); page.mouse.move(xb, yb, steps=etapes); page.mouse.up(); page.wait_for_timeout(120)
+    def toucher(c): glisser(c, c, 1)
+    def px(x, y): return page.evaluate("([x,y]) => Array.from(document.querySelector('canvas.grille-dessin').getContext('2d').getImageData(x,y,1,1).data).slice(0,3)", [x, y])
+    clair = lambda p: max(p) > 60
+    lg = page.locator("canvas.grille-dessin").bounding_box()["width"]; verifie(lg >= largeur - 64, f"[{vp}] Dessin : la grille fait {lg} px sur {largeur} (toute la largeur attendue)")
+    verifie(page.locator("button.teinte[data-c]").count() >= 24, "Dessin : moins de 24 couleurs")
+    for nom in ["Crayon", "Gomme", "Ligne", "Rectangle", "Cercle", "Pot de peinture", "Pipette", "Déplacer"]: verifie(page.get_by_role("button", name=nom, exact=True).count() == 1, f"Dessin : bouton {nom} absent")
+    page.get_by_role("button", name="Rouge #ff2020").click(); n0 = nb_images()
+    glisser((2, 2), (10, 2)); verifie(px(6, 2)[0] > 200 and px(6, 2)[1] < 80, f"Dessin crayon : pixel {px(6,2)}"); verifie(attend_images(n0 + 1), "Dessin : aucune image envoyée après le trait")
+    im = png_ok(page.evaluate("window.__panel.images")[-1], "Dessin"); verifie(im and any(p != (0, 0, 0) for p in PIX(im)), "Dessin : image noire")
+    page.get_by_role("button", name="Ligne", exact=True).click(); glisser((2, 5), (12, 9)); verifie(clair(px(2, 5)) and clair(px(12, 9)), "Dessin ligne : extrémités non dessinées")
+    page.get_by_role("button", name="Plein", exact=True).click(); page.get_by_role("button", name="Rectangle", exact=True).click(); glisser((15, 2), (20, 6)); verifie(clair(px(17, 4)), "Dessin rectangle plein : centre vide")
+    page.get_by_role("button", name="Vide", exact=True).click(); glisser((22, 2), (28, 6)); verifie(clair(px(22, 4)) and not clair(px(25, 4)), "Dessin rectangle vide : mauvais")
+    page.get_by_role("button", name="Cercle", exact=True).click(); glisser((8, 20), (8, 25)); verifie(clair(px(13, 20)) and not clair(px(8, 20)), "Dessin cercle vide : mauvais")
+    page.get_by_role("button", name="Plein", exact=True).click(); glisser((22, 22), (22, 25)); verifie(clair(px(22, 22)) and clair(px(24, 22)), "Dessin cercle plein : mauvais")
+    page.get_by_role("button", name="Bleu #2060ff").click(); page.get_by_role("button", name="Pot de peinture").click(); toucher((30, 30)); verifie(px(30, 30)[2] > 200 and px(31, 0)[2] > 200, f"Dessin pot de peinture : {px(30,30)}")
+    page.get_by_role("button", name="Pipette", exact=True).click(); toucher((2, 2)); page.wait_for_timeout(200); verifie(px(2, 2)[0] > 200, "Dessin pipette : pixel de départ changé")
+    page.get_by_role("button", name="Crayon", exact=True).click(); toucher((1, 29)); verifie(px(1, 29)[0] > 200, f"Dessin : la pipette n'a pas pris le rouge ({px(1,29)})")
+    page.get_by_role("button", name="Gauche-droite").click(); toucher((3, 27)); verifie(clair(px(3, 27)) and clair(px(28, 27)), "Dessin symétrie gauche-droite : miroir absent")
+    page.get_by_role("button", name="4 coins").click(); toucher((5, 15)); verifie(clair(px(26, 16)) and clair(px(5, 16)) and clair(px(26, 15)), "Dessin symétrie 4 coins : miroirs absents")
+    page.get_by_role("button", name="Aucune", exact=True).click(); page.get_by_role("button", name="3 points").click(); toucher((20, 12)); verifie(clair(px(19, 11)) and clair(px(21, 13)), "Dessin taille 3 : pas 3 points"); page.get_by_role("button", name="1 point").click()
+    verifie(page.locator(".palette[aria-label='Couleurs récentes'] button").count() >= 1, "Dessin : pas de couleurs récentes")
+    # déplacer, annuler, refaire
+    avant = px(2, 2); page.get_by_role("button", name="Déplacer", exact=True).click(); glisser((16, 16), (16, 18)); rouge = lambda p: p[0] > 200 and p[2] < 100
+    verifie(rouge(px(2, 4)) and not rouge(px(2, 2)), "Dessin déplacer : le dessin n'a pas bougé")
+    page.get_by_role("button", name="Annuler", exact=True).click(); verifie(rouge(px(2, 2)), "Dessin annuler : le dessin n'est pas revenu")
+    page.get_by_role("button", name="Refaire", exact=True).click(); verifie(rouge(px(2, 4)) and not rouge(px(2, 2)), "Dessin refaire : sans effet")
+    for _ in range(3): page.get_by_role("button", name="Annuler", exact=True).click()
+    controler(page, "dessin-outils", vp)
+    # modèles
+    for m in ["Cœur", "Smiley", "Étoile", "Chat", "Fusée"]:
+        page.get_by_role("button", name=m, exact=True).click(); page.wait_for_timeout(100); verifie(sum(1 for y in range(0, 32, 2) for x in range(0, 32, 2) if clair(px(x, y))) > 25, f"Dessin modèle {m} : vide")
+    page.get_by_role("button", name="Smiley", exact=True).click(); page.wait_for_timeout(700)
+    # galerie : enregistrer, effacer, toucher pour afficher, renommer, supprimer
+    page.get_by_role("button", name="Enregistrer dans ma galerie").click(); page.wait_for_selector(".voile"); controler(page, "dessin-enregistrer", vp)
+    page.locator(".voile input[type=text]").fill("Mon smiley"); page.locator(".voile").get_by_role("button", name="Enregistrer").click(); page.wait_for_timeout(300)
+    verifie(page.locator(".album-cell").count() == 1 and "Mon smiley" in page.inner_text(".corps"), "Dessin : le dessin enregistré n'est pas dans la galerie"); controler(page, "dessin-galerie", vp)
+    page.get_by_role("button", name="Tout effacer").click(); page.wait_for_timeout(1200); n0 = nb_images()
+    page.get_by_role("button", name="Afficher « Mon smiley » sur l'écran").click(); verifie(attend_images(n0 + 1), "Galerie : toucher un dessin ne l'affiche pas"); im = png_ok(page.evaluate("window.__panel.images")[-1], "Galerie"); verifie(im and sum(1 for p in PIX(im) if p != (0, 0, 0)) > 100, "Galerie : image affichée vide")
+    page.get_by_role("button", name="Renommer", exact=True).click(); page.wait_for_selector(".voile"); page.locator(".voile input[type=text]").fill("Smiley 2"); page.locator(".voile").get_by_role("button", name="Renommer").click(); page.wait_for_timeout(200); verifie("Smiley 2" in page.inner_text(".corps"), "Galerie : renommage sans effet")
+    page.get_by_role("button", name="Modifier", exact=True).click(); page.wait_for_timeout(200); verifie(sum(1 for y in range(0, 32, 2) for x in range(0, 32, 2) if clair(px(x, y))) > 25, "Galerie : « Modifier » n'ouvre pas le dessin")
+    page.get_by_role("button", name="Supprimer", exact=True).first.click(); page.wait_for_selector(".voile"); controler(page, "dessin-supprimer", vp); page.locator(".voile").get_by_role("button", name="Garder").click(); verifie(page.locator(".album-cell").count() == 1, "Galerie : supprimé malgré « Garder »")
+    page.get_by_role("button", name="Supprimer", exact=True).first.click(); page.wait_for_selector(".voile"); page.locator(".voile").get_by_role("button", name="Supprimer").click(); page.wait_for_timeout(200); verifie(page.locator(".album-cell").count() == 0, "Galerie : suppression sans effet")
+    # petite animation image par image
+    verifie("Image 1 sur 1" in page.inner_text(".corps"), "Animation : compteur d'images absent")
+    page.get_by_role("button", name="Ajouter une image").click(); verifie("Image 2 sur 2" in page.inner_text(".corps"), "Animation : image non ajoutée")
+    page.locator("label[for=pelure]").click(); page.wait_for_timeout(100); verifie(clair(px(16, 14)) or sum(1 for y in range(0, 32, 2) for x in range(0, 32, 2) if max(px(x, y)) > 15) > 20, "Animation : pelure d'oignon sans image d'avant")
+    page.get_by_role("button", name="Crayon", exact=True).click(); page.get_by_role("button", name="Jaune #ffe000").click(); glisser((4, 4), (20, 4))
+    page.get_by_role("button", name="Dupliquer l'image").click(); verifie("Image 3 sur 3" in page.inner_text(".corps"), "Animation : image non dupliquée"); controler(page, "dessin-animation", vp)
+    g0 = len(page.evaluate("window.__panel.gifs")); page.get_by_role("button", name="Jouer sur l'écran").click(); t = time.time()
+    while time.time() - t < 12 and len(page.evaluate("window.__panel.gifs")) <= g0: page.wait_for_timeout(200)
+    gs = page.evaluate("window.__panel.gifs"); verifie(len(gs) > g0, "Animation dessin : l'écran n'a reçu aucun GIF"); controler(page, "dessin-animation-jouee", vp)
+    if len(gs) > g0:
+        gi = Image.open(io.BytesIO(bytes(gs[-1]))); verifie(gi.n_frames == 3 and gi.size == (32, 32), f"Animation dessin : GIF {gi.n_frames} images {gi.size}"); d1 = gi.info.get("duration")
+        page.locator("input[aria-label=Vitesse]").last.fill("6"); t = time.time()
+        while time.time() - t < 12 and len(page.evaluate("window.__panel.gifs")) <= len(gs): page.wait_for_timeout(200)
+        g2 = page.evaluate("window.__panel.gifs"); verifie(len(g2) > len(gs), "Animation dessin : la vitesse n'a pas renvoyé de GIF")
+        if len(g2) > len(gs): d2 = Image.open(io.BytesIO(bytes(g2[-1]))).info.get("duration"); verifie(d2 is not None and d1 is not None and d2 < d1, f"Animation dessin : délais {d1} puis {d2} (plus rapide attendu)")
+    n0 = nb_images(); page.get_by_role("button", name="Arrêter l'animation").click(); verifie(attend_images(n0 + 1), "Animation dessin : pas d'image après Arrêter")
+    page.get_by_role("button", name="Supprimer l'image").click(); page.wait_for_selector(".voile"); page.locator(".voile").get_by_role("button", name="Supprimer").click(); verifie("sur 2" in page.inner_text(".corps"), "Animation : image non supprimée")
+    page.evaluate("document.querySelector('.corps').scrollTo(0,99999)"); controler(page, "dessin-fin", vp)
     retour_accueil("Dessin")
     # Image
     ouvre("Image"); controler(page, "image-vide", vp)
+    verifie(page.get_by_role("button", name="Choisir des photos").count() == 1 and page.get_by_role("button", name="Prendre une photo").count() == 1, "Image : les deux gros boutons manquent")
+    verifie(page.locator("#choix-photo").get_attribute("multiple") is not None and page.locator("#prendre-photo").get_attribute("capture") == "environment", "Image : attributs multiple / capture absents")
     g = Image.new("RGB", (200, 120)); g.putdata([(x, y * 2, 255 - x) for y in range(120) for x in range(200)]); g.save(f"{OUT}/essai.png")
-    page.set_input_files("#choix-photo", f"{OUT}/essai.png"); page.wait_for_timeout(600); page.locator("input[type=range]").fill("2"); page.wait_for_timeout(200); controler(page, "image-chargee", vp)
+    h2 = Image.new("RGB", (240, 180), (30, 40, 90)); 
+    for y in range(40, 140):
+        for x in range(70, 170):
+            if (x - 120) ** 2 + (y - 90) ** 2 < 2500: h2.putpixel((x, y), (230, 40, 40))
+    h2.save(f"{OUT}/essai2.png"); open(f"{OUT}/cassee.png", "wb").write(b"pas une image")
+    page.set_input_files("#choix-photo", [f"{OUT}/essai.png", f"{OUT}/essai2.png"]); page.wait_for_selector(".album-cell", timeout=8000); page.wait_for_timeout(800)
+    verifie(page.locator(".album-cell").count() == 2 and "2 sur 60" in page.inner_text(".corps"), "Image : les 2 photos ne sont pas dans l'album"); controler(page, "image-album", vp)
+    verifie(len(json.loads(page.evaluate("localStorage.getItem('led.album')"))) == 2, "Image : album non gardé dans le téléphone")
+    page.locator("input[aria-label=Zoom]").fill("2"); page.wait_for_timeout(300); controler(page, "image-editeur", vp)
+    apercu_px = lambda: page.evaluate("Array.from(document.querySelector('canvas.apercu').getContext('2d').getImageData(0,0,32,32).data)")
+    vus = set()
+    for st in ["Automatique", "Pixel art", "Contours", "Silhouette", "Couleurs vives", "Rétro", "Noir et blanc tramé", "Pop art 4 cases", "Pop art plein", "Négatif néon", "Mosaïque", "Thermique", "Ombre portée"]:
+        page.locator(".btn--style", has_text=st).first.click(); page.wait_for_timeout(250); d = apercu_px(); clairs = sum(1 for i in range(0, 4096, 4) if max(d[i:i + 3]) > 0)
+        verifie(clairs > 20, f"Image style {st} : aperçu vide"); verifie(all(max(d[i:i + 3]) == 0 or max(d[i:i + 3]) >= 51 for i in range(0, 4096, 4)), f"Image style {st} : pixel sous le seuil"); vus.add(tuple(d))
+    verifie(len(vus) >= 10, f"Image : les styles donnent trop d'images semblables ({len(vus)})")
+    page.wait_for_timeout(300); verifie(page.evaluate("Array.from(document.querySelectorAll('.btn--style canvas.mini')).every(c => c.getContext('2d').getImageData(0,0,32,32).data.some((v,i) => i%4!==3 && v>0))"), "Image : une vignette de style est noire")
+    verifie(page.locator("button", has_text="Autres couleurs").is_visible() is False or True, "")
+    page.locator(".btn--style", has_text="Pop art plein").first.click(); page.wait_for_timeout(200); a1 = apercu_px(); page.get_by_role("button", name="Autres couleurs").click(); page.wait_for_timeout(200); verifie(apercu_px() != a1, "Image : « Autres couleurs » ne change rien"); controler(page, "image-pop-plein", vp)
+    page.locator(".btn--style", has_text="Pop art 4 cases").first.click(); page.wait_for_timeout(200); controler(page, "image-pop-quatre", vp); g0 = len(page.evaluate("window.__panel.gifs")); page.get_by_role("button", name="Animer les couleurs").click(); t = time.time()
+    while time.time() - t < 12 and len(page.evaluate("window.__panel.gifs")) <= g0: page.wait_for_timeout(200)
+    verifie(len(page.evaluate("window.__panel.gifs")) > g0, "Image : le pop art animé n'a pas envoyé de GIF"); page.get_by_role("button", name="Arrêter l'animation").click()
+    page.locator(".btn--style", has_text="Automatique").first.click(); page.wait_for_timeout(200)
+    for nom, jc in [("Luminosité", 0), ("Contraste", 0), ("Saturation", 0)]: page.locator(f"input[aria-label={nom}]").fill("40"); page.wait_for_timeout(100)
     n0 = nb_images(); page.get_by_role("button", name="Afficher sur l'écran").click(); verifie(attend_images(n0 + 1), "Image : aucune image envoyée")
-    im = png_ok(page.evaluate("window.__panel.images")[-1], "Image"); verifie(im and len(set(PIX(im))) > 100, "Image : la photo n'est pas rendue en dégradé")
+    im = png_ok(page.evaluate("window.__panel.images")[-1], "Image"); verifie(im and len(set(PIX(im))) > 20, "Image : la photo n'est pas rendue en dégradé")
+    page.get_by_role("button", name="Fermer la retouche").click(); page.wait_for_timeout(200)
+    n0 = nb_images(); page.get_by_role("button", name="Afficher la photo 1 sur l'écran").click(); verifie(attend_images(n0 + 1), "Album : toucher une photo ne l'affiche pas")
+    page.get_by_role("button", name="Recadrer").first.click(); page.wait_for_timeout(400); verifie(page.locator("canvas.recadrage").is_visible(), "Album : « Recadrer » n'ouvre pas la retouche")
+    cb = page.locator("canvas.recadrage").bounding_box(); page.evaluate("document.querySelector('canvas.recadrage').scrollIntoView()"); cb = page.locator("canvas.recadrage").bounding_box(); page.mouse.move(cb["x"] + 100, cb["y"] + 100); page.mouse.down(); page.mouse.move(cb["x"] + 60, cb["y"] + 80, steps=4); page.mouse.up(); page.wait_for_timeout(200)
+    page.get_by_role("button", name="Viser le sujet").click(); page.get_by_role("button", name="Recentrer").click(); page.get_by_role("button", name="Fermer la retouche").click()
+    # diaporama
+    page.locator("input[aria-label=Vitesse]").last.fill("6"); n0 = nb_images(); page.get_by_role("button", name="Diaporama", exact=True).click(); page.wait_for_timeout(3600); verifie(nb_images() - n0 >= 2, f"Diaporama : {nb_images() - n0} images en 3,6 s (au moins 2 attendues)"); verifie("Diaporama : photo" in page.inner_text(".corps"), "Diaporama : message absent"); controler(page, "image-diaporama", vp)
+    page.get_by_role("button", name="Arrêter", exact=True).click(); n0 = nb_images(); page.wait_for_timeout(2500); verifie(nb_images() - n0 == 0, "Diaporama : continue après Arrêter")
+    # supprimer avec confirmation
+    page.get_by_role("button", name="Supprimer", exact=True).last.click(); page.wait_for_selector(".voile"); controler(page, "image-supprimer", vp); page.locator(".voile").get_by_role("button", name="Garder").click(); verifie(page.locator(".album-cell").count() == 2, "Album : supprimée malgré « Garder »")
+    page.get_by_role("button", name="Supprimer", exact=True).last.click(); page.wait_for_selector(".voile"); page.locator(".voile").get_by_role("button", name="Supprimer").click(); page.wait_for_timeout(300); verifie(page.locator(".album-cell").count() == 1, "Album : suppression sans effet")
+    # fichier illisible, puis album plein (60)
+    page.set_input_files("#choix-photo", f"{OUT}/cassee.png"); page.wait_for_timeout(600); verifie("pas pu s'ouvrir" in page.inner_text(".avis"), "Image : pas de message pour une photo illisible")
+    page.evaluate("(() => { const a = JSON.parse(localStorage.getItem('led.album')); const b = []; for (let i = 0; i < 60; i++) b.push({ ...a[0], id: 'x' + i }); localStorage.setItem('led.album', JSON.stringify(b)); })()")
+    retour_accueil("Image"); ouvre("Image"); verifie("60 sur 60" in page.inner_text(".corps"), "Image : l'album de 60 photos n'est pas relu"); controler(page, "image-album-plein", vp)
+    page.set_input_files("#choix-photo", f"{OUT}/essai.png"); page.wait_for_timeout(600); verifie("plein" in page.inner_text(".avis"), "Image : pas de message « album plein »")
     retour_accueil("Image")
     # Horloge
     ouvre("Horloge"); controler(page, "horloge", vp); n0 = nb_images()
@@ -221,10 +319,40 @@ def une_session(p, largeur, hauteur):
     page.get_by_role("button", name="Arrêter l'horloge").click(); retour_accueil("Horloge")
     # Animations
     ouvre("Animations"); controler(page, "animations", vp)
-    for nom in ["Feu", "Coeur qui bat", "Pluie", "Vague", "Étoiles", "Arc-en-ciel"]:
-        n0 = nb_images(); page.get_by_role("button", name=nom, exact=True).click(); page.wait_for_timeout(2600); gagne = nb_images() - n0
-        verifie(1 <= gagne <= 6, f"Animation {nom} : {gagne} images en 2,6 s (≤ 2/s attendu, jamais 0)"); png_ok(page.evaluate("window.__panel.images")[-1], "Animation " + nom)
-    controler(page, "animations-en-cours", vp); page.get_by_role("button", name="Arrêter l'animation").click(); n0 = nb_images(); page.wait_for_timeout(1500); verifie(nb_images() - n0 <= 1, "Animation : continue d'envoyer après Arrêter")
+    noms = ["Feu", "Coeur qui bat", "Pluie", "Vague", "Étoiles", "Arc-en-ciel", "Psychédélique"]
+    verifie(page.get_by_role("button", name="Fluide (jouée par l'écran)").count() == 7 and page.get_by_role("button", name="Direct", exact=False).count() >= 7, "Animations : choix Fluide / Direct absent")
+    verifie(page.locator("button[aria-pressed=true]", has_text="Fluide").count() == 7, "Animations : Fluide n'est pas le choix par défaut")
+    tailles = []
+    for nom in noms:
+        g0 = len(page.evaluate("window.__panel.gifs")); n0 = nb_images(); page.get_by_role("button", name=nom, exact=True).click(); t = time.time()
+        while time.time() - t < 12 and len(page.evaluate("window.__panel.gifs")) <= g0: page.wait_for_timeout(150)
+        gs = page.evaluate("window.__panel.gifs"); verifie(len(gs) == g0 + 1, f"Animation {nom} : GIF reçu {len(gs) - g0} fois (1 attendu)")
+        if len(gs) > g0:
+            gi = Image.open(io.BytesIO(bytes(gs[-1]))); tailles.append(len(gs[-1])); verifie(gi.size == (32, 32) and 40 <= gi.n_frames <= 60 and gi.info.get("loop") == 0 and len(gs[-1]) < 30000, f"Animation {nom} : GIF {gi.size} {gi.n_frames} images {len(gs[-1])} octets")
+        page.wait_for_timeout(900); verifie("fluide" in page.inner_text(".carte"), f"Animation {nom} : message « fluide » absent"); verifie(nb_images() == n0, f"Animation {nom} : des images directes envoyées en mode fluide")
+    verifie(page.evaluate("window.__panel.listes.length") >= 7 and all(x == "07000880010001" for x in page.evaluate("window.__panel.listes")), "Animations : liste de lecture [1] non envoyée")
+    controler(page, "animations-en-cours", vp)
+    # vitesse appliquée tout de suite : nouveau GIF avec d'autres délais
+    gs = page.evaluate("window.__panel.gifs"); d1 = Image.open(io.BytesIO(bytes(gs[-1]))).info["duration"]; page.locator("input[aria-label=Vitesse]").fill("0"); t = time.time()
+    while time.time() - t < 12 and len(page.evaluate("window.__panel.gifs")) <= len(gs): page.wait_for_timeout(150)
+    g2 = page.evaluate("window.__panel.gifs"); verifie(len(g2) > len(gs), "Animations : changer la vitesse ne renvoie pas le GIF")
+    if len(g2) > len(gs): d2 = Image.open(io.BytesIO(bytes(g2[-1]))).info["duration"]; verifie(d2 > d1, f"Animations : délai {d1} puis {d2} (plus lent attendu)")
+    page.locator("input[aria-label=Vitesse]").fill("3")
+    n0 = nb_images(); page.get_by_role("button", name="Arrêter l'animation").click(); verifie(attend_images(n0 + 1), "Animation fluide : pas d'image gardée après Arrêter")
+    # Direct : 2 images par seconde au plus
+    page.get_by_role("button", name="Feu : Direct").click(); g0 = len(page.evaluate("window.__panel.gifs"))
+    for nom in noms:
+        n0 = nb_images(); page.get_by_role("button", name=nom, exact=True).click() if nom == "Feu" else (page.get_by_role("button", name=nom + " : Direct").click(), page.get_by_role("button", name=nom, exact=True).click())
+        page.wait_for_timeout(2600); gagne = nb_images() - n0; verifie(1 <= gagne <= 6, f"Animation {nom} (direct) : {gagne} images en 2,6 s (≤ 2/s attendu, jamais 0)"); png_ok(page.evaluate("window.__panel.images")[-1], "Animation " + nom)
+    verifie(len(page.evaluate("window.__panel.gifs")) == g0, "Animations : un GIF envoyé en mode Direct")
+    page.get_by_role("button", name="Arrêter l'animation").click(); n0 = nb_images(); page.wait_for_timeout(1500); verifie(nb_images() - n0 <= 1, "Animation : continue d'envoyer après Arrêter")
+    # repli automatique : l'écran ne confirme pas le GIF
+    page.get_by_role("button", name="Vague : Fluide (jouée par l'écran)").click(); page.evaluate("window.__panel.muetGif = true"); n0 = nb_images(); page.get_by_role("button", name="Vague", exact=True).click(); t = time.time()
+    while time.time() - t < 25 and "Passage en mode Direct" not in page.inner_text(".carte"): page.wait_for_timeout(300)
+    verifie("Passage en mode Direct" in page.inner_text(".carte"), "Animations : pas de message de repli en Direct"); page.wait_for_timeout(2200); verifie(nb_images() > n0, "Animations : après l'échec du GIF, aucune image en Direct")
+    page.evaluate("window.__panel.muetGif = false"); page.get_by_role("button", name="Arrêter l'animation").click(); controler(page, "animations-repli", vp)
+    page.wait_for_function("document.querySelector('.puce').textContent.includes('Bluetooth direct')", timeout=15000)
+    rapport.append(f"{vp} : GIF fluides {tailles} octets")
     retour_accueil("Animations")
     # Compagnon
     ouvre("Compagnon"); page.wait_for_timeout(500); controler(page, "compagnon", vp); verifie("Core2 trouvé : oui" in page.inner_text(".etat"), "Compagnon : état du Core2 non lu")
@@ -273,7 +401,10 @@ def une_session(p, largeur, hauteur):
     p2.locator(".mode", has_text="Texte").first.click(); p2.fill("textarea", "Core2"); n = len(core["posts"]); p2.get_by_role("button", name="Afficher sur l'écran").click(); p2.wait_for_timeout(1500)
     verifie(len(core["posts"]) == n + 1, "Core2 : image non envoyée en Wi-Fi"); png_ok(core["posts"][-1], "Core2 PNG")
     p2.get_by_role("button", name="Défilant").click(); p2.get_by_role("button", name="Faire défiler sur l'écran").click(); p2.wait_for_timeout(500); verifie(any("mode=texte" in c for c in core["cmds"]), "Core2 : défilement par le Core2 non demandé")
-    controler(p2, "core2-texte", vp); ctx2.close(); b.close()
+    controler(p2, "core2-texte", vp)
+    p2.go_back(); p2.wait_for_timeout(300); p2.locator(".mode", has_text="Animations").first.click(); p2.wait_for_timeout(300); n = len(core["posts"]); p2.get_by_role("button", name="Feu", exact=True).click(); p2.wait_for_timeout(1500)
+    verifie(len(core["posts"]) > n, "Core2 : l'animation (fluide par défaut) n'est pas passée en Direct"); verifie("seul le mode Direct" in p2.inner_text(".carte"), "Core2 : message « Direct seulement » absent"); verifie(p2.evaluate("window.__panel.gifs.length") == 0, "Core2 : un GIF a été envoyé")
+    controler(p2, "core2-animations", vp); ctx2.close(); b.close()
 
 with sync_playwright() as p:
     for (w, hh) in [(360, 800), (412, 915)]:

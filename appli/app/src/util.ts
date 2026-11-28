@@ -21,3 +21,7 @@ export function ecrire(cle: string, v: unknown) {
 export const attendre = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 export const avecDelai = <T,>(p: Promise<T>, ms: number, msg: string): Promise<T> =>
   new Promise<T>((ok, ko) => { const t = setTimeout(() => ko(new Error(msg)), ms); p.then((v) => { clearTimeout(t); ok(v); }, (e) => { clearTimeout(t); ko(e); }); });
+/** Comme `ecrire`, mais dit si ça a marché (faux = mémoire pleine ou refusée). */
+export function ecrireSur(cle: string, v: unknown): boolean {
+  try { localStorage.setItem("led." + cle, JSON.stringify(v)); return true; } catch { return false; }
+}

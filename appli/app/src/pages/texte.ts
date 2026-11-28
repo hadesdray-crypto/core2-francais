@@ -3,11 +3,12 @@ import { modifier, reglages } from "../reglages";
 import { afficher, etat } from "../led/lien";
 import * as core2 from "../led/core2";
 import { hexVersRgb, texteDefilant, texteFixe } from "../led/image";
+import { curseurVitesse, pasTexte } from "../led/vitesse";
 import { apercu, avisLocal, champ, page, palette, type Ecran } from "../ui";
 
 export function ecranTexte(): Ecran {
   const r = reglages();
-  let texte = "Bonjour", defile = false, couleur = r.couleur, taille: 1 | 2 = r.taille, vitesse: 2 | 4 | 6 = r.vitesseTexte, etape = 0, minuteur: ReturnType<typeof setTimeout> | null = null;
+  let texte = "Bonjour", defile = false, couleur = r.couleur, taille: 1 | 2 = r.taille, etape = 0, minuteur: ReturnType<typeof setTimeout> | null = null;
   const ap = apercu(), note = h("p", { class: "note" }), zone = h("textarea", { rows: 2, maxlength: 80, "aria-label": "Ton texte" }) as HTMLTextAreaElement;
   zone.value = texte;
   const bascule = (titre: string, options: [string, string][], val: () => string, f: (v: string) => void) => {
@@ -19,12 +20,12 @@ export function ecranTexte(): Ecran {
   const arreter = () => { if (minuteur) clearTimeout(minuteur); minuteur = null; btnAnim.textContent = "Faire défiler sur l'écran"; };
   const vue = () => {
     const c = hexVersRgb(couleur);
-    if (defile) { const d = texteDefilant(texte || " ", c, taille, etape, vitesse); ap.dessiner(d.image); note.textContent = "Le texte défile : une image toutes les demi-secondes."; return; }
+    if (defile) { const d = texteDefilant(texte || " ", c, taille, etape, pasTexte(vitC.valeur())); ap.dessiner(d.image); note.textContent = "Le texte défile : une image toutes les demi-secondes."; return; }
     const f = texteFixe(texte || " ", c, taille); ap.dessiner(f.image); note.textContent = f.trop ? "Le texte est trop long pour tenir : choisis « Petit » ou « Défilant »." : "Voilà ce que l'écran affichera.";
   };
   const envoyerFixe = () => { arreter(); afficher(texteFixe(texte || " ", hexVersRgb(couleur), taille).image); };
   const pas = () => {
-    const d = texteDefilant(texte || " ", hexVersRgb(couleur), taille, etape, vitesse); ap.dessiner(d.image); afficher(d.image); etape = (etape + 1) % d.etapes;
+    const d = texteDefilant(texte || " ", hexVersRgb(couleur), taille, etape, pasTexte(vitC.valeur())); ap.dessiner(d.image); afficher(d.image); etape = (etape + 1) % d.etapes;
     minuteur = setTimeout(pas, 500);
   };
   const lancerDefile = async () => {
@@ -38,8 +39,8 @@ export function ecranTexte(): Ecran {
   zone.oninput = () => { texte = zone.value; if (!defile) vue(); else { etape = 0; vue(); } };
   const modeB = bascule("Façon d'afficher", [["fixe", "Fixe"], ["defile", "Défilant"]], () => (defile ? "defile" : "fixe"), (v) => { arreter(); defile = v === "defile"; maj(); });
   const tailleB = bascule("Taille des lettres", [["1", "Petit"], ["2", "Grand"]], () => String(taille), (v) => { taille = Number(v) as 1 | 2; modifier({ taille }); etape = 0; vue(); });
-  const vitB = bascule("Vitesse (texte défilant)", [["2", "Lent"], ["4", "Normal"], ["6", "Rapide"]], () => String(vitesse), (v) => { vitesse = Number(v) as 2; modifier({ vitesseTexte: vitesse }); });
+  const vitC = curseurVitesse("texte", () => {}, (c) => pasTexte(c) + (pasTexte(c) > 1 ? " points" : " point") + " par image");
   const pal = champ("Couleur", palette(couleur, (c) => { couleur = c; modifier({ couleur: c }); vue(); }));
   maj();
-  return page("Texte", [h("div", { class: "carte" }, ap.el, note), h("div", { class: "carte" }, champ("Ton texte", zone), modeB, tailleB, vitB, pal), actions], { detruire: arreter });
+  return page("Texte", [h("div", { class: "carte" }, ap.el, note), h("div", { class: "carte" }, champ("Ton texte", zone), modeB, tailleB, vitC.el, pal), actions], { detruire: arreter });
 }

@@ -1,5 +1,5 @@
 // Dialogue avec l'écran par-dessus un « transport » (le Bluetooth du téléphone, ou un faux en test) : poignée de main, images, luminosité.
-import { POIGNEE_1, POIGNEE_2, commandeLuminosite, construireTrame, decouper, estAccuse1, estAccuse2, estAccuseImage, estAccuseLuminosite } from "./trame";
+import { POIGNEE_1, POIGNEE_2, commandeLuminosite, commandeListe, construireTrame, construireTrameGif, decouper, estAccuse1, estAccuse2, estAccuseGif, estAccuseImage, estAccuseListe, estAccuseLuminosite } from "./trame";
 export interface Transport {
   ecrire(donnees: Uint8Array, avecReponse: boolean): Promise<void>;
   /** Taille maximale d'un morceau (MTU - 3, au moins 20). */
@@ -15,7 +15,7 @@ export class Session {
   private notif(p: Uint8Array) {
     let k = "";
     if (estAccuse1(p)) { k = "1"; this.taille = p[0] === 0x0b ? [64, 16] : [32, 32]; }
-    else if (estAccuse2(p)) k = "2"; else if (estAccuseImage(p)) k = "image"; else if (estAccuseLuminosite(p)) k = "lum";
+    else if (estAccuse2(p)) k = "2"; else if (estAccuseImage(p)) k = "image"; else if (estAccuseGif(p)) k = "gif"; else if (estAccuseListe(p)) k = "liste"; else if (estAccuseLuminosite(p)) k = "lum";
     if (!k) return;
     this.recus.add(k); this.attentes.get(k)?.();
   }
@@ -53,6 +53,16 @@ export class Session {
       } catch (e) { if (essai === 1) throw e; }
     }
     throw new Error("L'écran n'a pas confirmé l'image");
+  }
+  /** Range une animation GIF dans l'écran (emplacement 1) et lui demande de la jouer. Réponse attendue : 05 00 03 00 03 (délai plus long : le GIF est plus gros). */
+  async envoyerGif(gif: Uint8Array, emplacement = 1, delaiGif = 10000): Promise<void> {
+    if (!this.amorce) await this.poigneeDeMain();
+    const liste = this.prevoir("liste"); await this.t.ecrire(commandeListe([emplacement]), false);
+    await liste(this.delaiAccuse); // la confirmation de la liste est facultative
+    await pause(this.pauseEtape);
+    const ack = this.prevoir("gif"); await this.ecrireMorceaux(construireTrameGif(gif, emplacement), false);
+    if (!(await ack(delaiGif))) { this.amorce = false; throw new Error("L'écran n'a pas confirmé l'animation fluide"); }
+    await pause(this.pauseEtape);
   }
   async luminosite(n: number): Promise<void> {
     if (!this.amorce) await this.poigneeDeMain();

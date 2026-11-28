@@ -20,6 +20,7 @@ export const libelle = (m: ModeLien) => (m === "bluetooth" ? "Bluetooth direct" 
 
 let session: Session | null = null, fermerBle: (() => Promise<void>) | null = null;
 let derniere: Rgb = nouvelleImage(), enAttente: Rgb | null = null, dernierEnvoye = "", boucle = false, echecs = 0;
+let envoiGif = false;
 let voulu = false, minuteurReco: ReturnType<typeof setTimeout> | null = null, essaisReco = 0, coupureVolontaire = false;
 const erreurTexte = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -140,7 +141,7 @@ export function afficher(img: Rgb) {
 }
 export const imageAffichee = () => derniere;
 async function lancerBoucle() {
-  if (boucle) return; boucle = true;
+  if (boucle || envoiGif) return; boucle = true;
   try {
     while (enAttente && estConnecte()) {
       const img = enAttente; enAttente = null;
@@ -161,6 +162,23 @@ async function lancerBoucle() {
 async function perdreLien(raison: string) {
   const etait = etatCourant.mode; await fermerLien(); maj({ message: raison });
   if (etait === "bluetooth") parler("Écran déconnecté"); planifierReconnexion();
+}
+export type ResultatGif = { ok: boolean; raison?: string };
+/** Envoie une animation GIF que l'écran joue tout seul (Bluetooth direct seulement). En cas d'échec : raison claire, liaison remise en état. */
+let chaineGif: Promise<unknown> = Promise.resolve();
+export function jouerGif(gif: Uint8Array): Promise<ResultatGif> { const p = chaineGif.then(() => jouerGifSeul(gif)); chaineGif = p.catch(() => {}); return p; }
+async function jouerGifSeul(gif: Uint8Array): Promise<ResultatGif> {
+  if (etatCourant.mode === "core2") return { ok: false, raison: "par le Core2, seul le mode Direct existe" };
+  if (etatCourant.mode !== "bluetooth" || !session) return { ok: false, raison: "écran non connecté en Bluetooth" };
+  enAttente = null; envoiGif = true;
+  try {
+    while (boucle) await new Promise((r) => setTimeout(r, 40));
+    await session!.envoyerGif(gif, 1, 10000); dernierEnvoye = ""; return { ok: true };
+  } catch (e) {
+    const raison = erreurTexte(e), cible = reglages().ecran;
+    try { if (cible) { if (!(await ouvrirEcran(cible))) await fermerLien(); } else await fermerLien(); } catch { await fermerLien(); }
+    return { ok: false, raison };
+  } finally { envoiGif = false; if (enAttente) lancerBoucle(); }
 }
 export async function luminosite(n: number): Promise<boolean> {
   modifier({ luminosite: n });
