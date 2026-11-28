@@ -5,7 +5,8 @@ import { convertir, REGLAGE_DEFAUT, STYLES, trouverSujet, type Reglage, type Sty
 import { L, type Rgb } from "../led/png";
 import { jouerFluide } from "../led/fluide";
 import { curseurVitesse, delaiGif, intervalleDirect, secondesDiaporama } from "../led/vitesse";
-import { apercu, avisLocal, fenetre, page, type Ecran } from "../ui";
+import { ecrirePhotos, nomPhoto, photos, recharger, renommer as renommerElem } from "../led/bibliotheque";
+import { apercu, avisLocal, crochets, fenetre, ouvrir, page, type Ecran } from "../ui";
 
 const BASE = 256; // image de travail (recadrée) : 256 pixels
 const GRANDE = 256; // photo gardée dans l'album : 256 pixels au plus sur le grand côté
@@ -19,8 +20,8 @@ function region(w: number, hh: number, zoom: number, ox: number, oy: number): Re
   return { s, sx: Math.max(0, Math.min(w - s, (w - s) / 2 + Math.max(-mx, Math.min(mx, ox)))), sy: Math.max(0, Math.min(hh - s, (hh - s) / 2 + Math.max(-my, Math.min(my, oy)))) };
 }
 const lancerChoix = (e: HTMLInputElement) => () => { e.value = ""; e.click(); };
-export function ecranImage(): Ecran {
-  let album = lire<unknown[]>("album", []).filter(valide) as Photo[];
+export function ecranImage(opt: { photo?: string } = {}): Ecran {
+  recharger(); let album = photos<Photo>().filter(valide);
   let editId: string | null = null, source: HTMLCanvasElement | HTMLImageElement | null = null, sw = 1, sh = 1, zoom = 1, ox = 0, oy = 0;
   let style: StyleId = lire<StyleId>("styleImage", "auto"), reg: Reglage = { ...REGLAGE_DEFAUT }, graine = 1, courante: Rgb = nouvelleImage();
   if (!STYLES_OK.has(style)) style = "auto";
@@ -31,7 +32,7 @@ export function ecranImage(): Ecran {
     return gt.getImageData(0, 0, BASE, BASE).data;
   };
   const fabriquer = (el: CanvasImageSource, w: number, hh: number, z: number, x: number, y: number, st: StyleId, rg: Reglage, gr: number) => convertir(rgbaRecadre(el, w, hh, z, x, y), BASE, BASE, st, rg, { graine: gr });
-  const sauverAlbum = (): boolean => { if (ecrireSur("album", album)) return true; avisLocal("La mémoire du téléphone est pleine : l'album ne peut pas garder ce changement. Supprime des photos."); return false; };
+  const sauverAlbum = (): boolean => { if (ecrirePhotos(album)) return true; avisLocal("La mémoire du téléphone est pleine : l'album ne peut pas garder ce changement. Supprime des photos."); return false; };
   const courant = () => album.find((p) => p.id === editId) ?? null;
 
   // ---------------------------------------------------------------- album
@@ -44,12 +45,13 @@ export function ecranImage(): Ecran {
       const vg = h("canvas", { class: "vignette", width: L, height: L }) as HTMLCanvasElement; dessinerVignette(vg, depuisBase64(p.img));
       grille.append(h("div", { class: "album-cell" + (p.id === editId ? " is-on" : ""), "data-id": p.id },
         h("button", { class: "vignette-btn", type: "button", "aria-label": `Afficher la photo ${i + 1} sur l'écran`, onclick: () => { arreterDia(); afficher(depuisBase64(p.img)); noteAlbum.textContent = `La photo ${i + 1} est affichée sur l'écran.`; } }, vg),
+        h("p", { class: "note centre nom-elem" }, nomPhoto(p.id) || `Photo ${i + 1}`),
         h("button", { class: "btn btn--petit", type: "button", onclick: () => ouvrirEditeur(p.id) }, "Recadrer"),
         h("button", { class: "btn btn--petit", type: "button", onclick: () => confirmerSuppression(p, i) }, "Supprimer")));
     });
   };
   const confirmerSuppression = (p: Photo, i: number) => fenetre("Supprimer cette photo ?", h("p", {}, `La photo ${i + 1} sera retirée de l'album. Tu ne pourras pas la récupérer.`), [["Garder", () => {}], ["Supprimer", () => {
-    const avant = album; album = album.filter((q) => q.id !== p.id); if (!ecrireSur("album", album)) { album = avant; avisLocal("Suppression impossible : mémoire du téléphone pleine."); return; }
+    const avant = album; album = album.filter((q) => q.id !== p.id); if (!ecrirePhotos(album)) { album = avant; avisLocal("Suppression impossible : mémoire du téléphone pleine."); return; }
     if (editId === p.id) fermerEditeur(); redessinerAlbum(); avisLocal("Photo supprimée.");
   }]]);
 
@@ -73,7 +75,7 @@ export function ecranImage(): Ecran {
         const { c } = await charger(f), cad = style === "auto" ? cadrageSujet(c) : { zoom: 1, ox: 0, oy: 0 }, r = { ...REGLAGE_DEFAUT };
         const img = fabriquer(c, c.width, c.height, cad.zoom, cad.ox, cad.oy, style, r, graine);
         const p: Photo = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), src: c.toDataURL("image/jpeg", 0.85), zoom: cad.zoom, ox: cad.ox, oy: cad.oy, style, reg: r, graine, img: versBase64(img) };
-        const suite = [...album, p]; if (!ecrireSur("album", suite)) { avisLocal("La mémoire du téléphone est pleine : supprime des photos de l'album pour en ajouter."); break; }
+        const suite = [...album, p]; if (!ecrirePhotos(suite)) { avisLocal("La mémoire du téléphone est pleine : supprime des photos de l'album pour en ajouter."); break; }
         album = suite; n++; dernier = p;
       } catch { avisLocal(`La photo « ${f.name} » n'a pas pu s'ouvrir.`); }
     }
@@ -110,7 +112,7 @@ export function ecranImage(): Ecran {
   const fermerEditeur = () => { editId = null; source = null; editeur.style.display = "none"; arretFluide(); redessinerAlbum(); };
   function ouvrirEditeur(id: string) {
     const p = album.find((q) => q.id === id); if (!p) return; editId = id; arretFluide();
-    zoom = p.zoom; ox = p.ox; oy = p.oy; style = p.style; reg = { ...p.reg }; graine = p.graine ?? 1; majCurseurs(); marquerStyle();
+    zoom = p.zoom; ox = p.ox; oy = p.oy; style = p.style; reg = { ...p.reg }; graine = p.graine ?? 1; majCurseurs(); marquerStyle(); nomChamp.value = nomPhoto(id);
     editeur.style.display = ""; info.textContent = "Fais glisser la photo avec le doigt pour la déplacer, et règle le zoom. Tes changements sont gardés tout seuls.";
     const im = new Image(); im.onload = () => { if (editId !== id) return; source = im; sw = im.naturalWidth; sh = im.naturalHeight; rendre(true); }; im.onerror = () => avisLocal("Cette photo n'a pas pu s'ouvrir."); im.src = p.src;
     grille.querySelectorAll(".album-cell").forEach((c) => c.classList.toggle("is-on", (c as HTMLElement).dataset.id === id)); editeur.scrollIntoView?.({ block: "nearest" });
@@ -142,7 +144,9 @@ export function ecranImage(): Ecran {
   }
   const animer = h("button", { class: "btn btn--petit", type: "button", onclick: () => { if (animeEnCours) { arretFluide(); } else lancerAnim(); } }, "Animer les couleurs");
   const reinit = h("button", { class: "btn btn--petit", type: "button", onclick: () => { reg = { ...REGLAGE_DEFAUT }; majCurseurs(); rendre(true); sauverCourant(); } }, "Réglages à zéro");
-  editeur.append(h("h2", {}, "Retoucher la photo"), info, h("div", { class: "grille-boite" }, cv), h("label", { class: "champ" }, h("span", {}, "Zoom"), zoomEl),
+  const nomChamp = h("input", { type: "text", maxlength: 40, "aria-label": "Nom de la photo" }) as HTMLInputElement;
+  nomChamp.onchange = () => { if (!editId) return; if (renommerElem(editId, nomChamp.value)) { nomChamp.value = nomPhoto(editId); redessinerAlbum(); avisLocal("Photo enregistrée sous le nom « " + nomChamp.value + " »."); } else avisLocal("La mémoire du téléphone est pleine."); };
+  editeur.append(h("h2", {}, "Retoucher la photo"), info, h("label", { class: "champ" }, h("span", {}, "Nom de la photo (elle est gardée toute seule dans l'album)"), nomChamp), h("div", { class: "grille-boite" }, cv), h("label", { class: "champ" }, h("span", {}, "Zoom"), zoomEl),
     h("div", { class: "rangee" }, h("button", { class: "btn btn--petit", type: "button", onclick: centrer }, "Recentrer"), h("button", { class: "btn btn--petit", type: "button", onclick: viser }, "Viser le sujet")),
     h("h2", {}, "Choisir le style"), boutonsStyle, resumeStyle, h("div", { class: "rangee" }, autres, animer), vitesseAnim.el, mesF,
     cLum.el, cCon.el, cSat.el, h("div", { class: "rangee" }, reinit),
@@ -160,12 +164,12 @@ export function ecranImage(): Ecran {
     const pas = () => { const n = album.length; if (!n) { arreterDia(); return; } const i = iDia % n; afficher(depuisBase64(album[i].img)); msgDia.textContent = `Diaporama : photo ${i + 1} sur ${n}, ${secondesDiaporama(vitDia.valeur())} s par photo.`; iDia++; dia = setTimeout(pas, Math.max(intervalleDirect(6), secondesDiaporama(vitDia.valeur()) * 1000)); };
     pas();
   };
-  redessinerAlbum();
+  redessinerAlbum(); if (opt.photo && album.some((q) => q.id === opt.photo)) ouvrirEditeur(opt.photo);
   return page("Image", [
     h("div", { class: "carte" }, h("p", { class: "note" }, "Ajoute des photos : elles sont réduites à 32 par 32 points et gardées dans ton album. Touche une photo de l'album pour l'afficher sur l'écran."),
       h("div", { class: "actions" }, h("button", { class: "btn btn--or btn--grand", type: "button", onclick: lancerChoix(entree) }, "Choisir des photos"), h("button", { class: "btn btn--or btn--grand", type: "button", onclick: lancerChoix(entreeCam) }, "Prendre une photo")), entree, entreeCam),
     editeur,
-    h("div", { class: "carte" }, titreAlbum, noteAlbum, grille),
+    h("div", { class: "carte" }, titreAlbum, noteAlbum, grille, h("div", { class: "actions" }, h("button", { class: "btn btn--grand", type: "button", onclick: () => { const b = crochets.bibliotheque; if (b) ouvrir(b(["photo"])); } }, "Ranger mes photos (dossiers, tri, export)"))),
     h("div", { class: "carte" }, h("h2", {}, "Diaporama"), vitDia.el, msgDia, h("div", { class: "actions" }, h("button", { class: "btn btn--or btn--grand", type: "button", onclick: lancerDia }, "Diaporama"), stopDia)),
   ], { detruire: () => { arreterDia(); arretFluide(); if (minV) clearTimeout(minV); } });
 }

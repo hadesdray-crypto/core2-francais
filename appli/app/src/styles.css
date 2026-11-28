@@ -56,3 +56,14 @@ input[type=range]{width:100%}
 .grille-styles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}.btn--style{display:flex;align-items:center;gap:8px;padding:6px 8px;text-align:left;font-size:14px;min-width:0;width:100%}.btn--style span{min-width:0;overflow-wrap:anywhere}.mini{width:44px;height:44px;flex:0 0 44px;image-rendering:pixelated;background:#000;border-radius:6px}
 .anim-cell{display:flex;flex-direction:column;gap:6px;min-width:0}.btn--choix{width:100%;font-size:13px;line-height:1.2}
 .teinte--petite{width:36px;height:36px}.rangee--centre{align-items:center}.vit-nom{display:block;font-size:13px;color:var(--doux);margin-top:4px}
+
+.grille-polices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
+.btn--police{display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;min-width:0;width:100%;font-size:13px;line-height:1.2;text-align:center}.btn--police span{min-width:0;overflow-wrap:anywhere}.btn--police small{font-size:11px;color:var(--doux)}.btn--police.is-on small{color:#241500}
+.mini--police{width:100%;height:auto;aspect-ratio:1/1;flex:0 0 auto;border-radius:8px}
+.btn--vue{cursor:default}
+.apercu-boite--petit{max-width:140px}
+.grille-cars{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:6px;margin:8px 0}
+.btn--car{min-width:0;width:100%;padding:6px 0;font-size:17px}.btn--car.fait:not(.is-on){border-color:#2fe6a0}
+.grille-lettre{position:relative;touch-action:none;margin:8px auto}.grille-lettre::after{content:"";position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(to right,rgba(255,255,255,.18) 1px,transparent 1px),linear-gradient(to bottom,rgba(255,255,255,.18) 1px,transparent 1px);background-size:calc(100%/var(--cw)) calc(100%/var(--ch))}
+.nom-elem{font-weight:700;color:var(--texte)}.liste-enreg select,.liste-enreg input[type=text]{width:100%;background:#0b0b18;border:1px solid var(--bord);border-radius:10px;padding:10px}
+.fenetre select{width:100%;background:#0b0b18;border:1px solid var(--bord);border-radius:10px;padding:10px}

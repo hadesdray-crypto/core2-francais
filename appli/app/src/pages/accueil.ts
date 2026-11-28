@@ -9,6 +9,8 @@ import { ecranCompagnon } from "./compagnon";
 import { ecranConnexion } from "./connexion";
 import { ecranDessin } from "./dessin";
 import { ecranHorloge } from "./horloge";
+import { ecranEnregistrements } from "./enregistrements";
+import { ecranLettrages } from "./lettrage";
 import { ecranImage } from "./image";
 import { ecranLuminosite } from "./luminosite";
 import { ecranMajModal, ecranMises } from "./majui";
@@ -27,12 +29,14 @@ export function ecranAccueil(): Ecran {
     h("div", { class: "carte" }, ap.el, msg, co),
     h("div", { class: "grille" },
       gros("Texte", "Écrire un mot, fixe ou qui défile", () => ouvrir(ecranTexte())),
+      gros("Lettrages", "Créer ta propre écriture", () => ouvrir(ecranLettrages())),
       gros("Dessin", "Dessiner avec le doigt", () => ouvrir(ecranDessin())),
       gros("Image", "Une photo de la galerie", () => ouvrir(ecranImage())),
       gros("Horloge", "L'heure, une image par minute", () => ouvrir(ecranHorloge())),
       gros("Animations", "Feu, cœur, pluie, vague…", () => ouvrir(ecranAnimations())),
       gros("Compagnon", "Le Core2 fait vivre l'écran", () => ouvrir(ecranCompagnon())),
       gros("Luminosité", "Plus ou moins de lumière", () => ouvrir(ecranLuminosite())),
+      gros("Mes enregistrements", "Textes, photos, dessins, lettrages", () => ouvrir(ecranEnregistrements())),
       gros("Réglages", "Voix, liaison, Core2", () => ouvrir(ecranReglages())),
       gros("Mises à jour", "Chercher une nouvelle version", () => ouvrir(ecranMises()))),
     h("div", { class: "actions" }, h("button", { class: "btn btn--grand", type: "button", onclick: () => afficher(nouvelleImage()) }, "Écran noir")),

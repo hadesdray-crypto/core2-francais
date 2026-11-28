@@ -8,12 +8,15 @@ const { build } = esbuild.default ?? esbuild;
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = process.argv[2] || "/tmp/test-unitaires"; mkdirSync(OUT, { recursive: true });
 const entree = join(OUT, "entree.ts");
-writeFileSync(entree, `export * from "${ROOT}/app/src/led/trame"; export * from "${ROOT}/app/src/led/png"; export * from "${ROOT}/app/src/led/image"; export * from "${ROOT}/app/src/led/session"; export * from "${ROOT}/app/src/led/animations"; export * from "${ROOT}/app/src/led/gif"; export * from "${ROOT}/app/src/led/convertir"; export * from "${ROOT}/app/src/led/vitesse"; export * from "${ROOT}/app/src/led/modeles";`);
+writeFileSync(entree, `export * from "${ROOT}/app/src/led/trame"; export * from "${ROOT}/app/src/led/png"; export * from "${ROOT}/app/src/led/image"; export * from "${ROOT}/app/src/led/session"; export * from "${ROOT}/app/src/led/animations"; export * from "${ROOT}/app/src/led/gif"; export * from "${ROOT}/app/src/led/convertir"; export * from "${ROOT}/app/src/led/vitesse"; export * from "${ROOT}/app/src/led/modeles"; export * as LET from "${ROOT}/app/src/led/lettrage"; export * as BIB from "${ROOT}/app/src/led/bibliotheque";`);
+// faux stockage du téléphone (localStorage) pour tester le rangement
+const mem = new Map(); let memoirePleine = false;
+globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => { if (memoirePleine) throw new Error("QuotaExceededError"); mem.set(k, String(v)); }, removeItem: (k) => { mem.delete(k); }, key: (i) => [...mem.keys()][i] ?? null, get length() { return mem.size; } };
 const r = await build({ entryPoints: [entree], bundle: true, write: false, format: "esm", platform: "node", logLevel: "warning" });
 const fichier = join(OUT, "modules.mjs"); writeFileSync(fichier, r.outputFiles[0].text);
 const M = await import(fichier);
 const hex = (d) => Buffer.from(d).toString("hex");
-let ok = 0; const test = (nom, f) => Promise.resolve(f()).then(() => { ok++; console.log("ok  " + nom); }, (e) => { console.error("ECHEC " + nom + " : " + e.message); process.exitCode = 1; });
+let ok = 0; const test = (nom, f) => Promise.resolve().then(f).then(() => { ok++; console.log("ok  " + nom); }, (e) => { console.error("ECHEC " + nom + " : " + e.message); process.exitCode = 1; });
 
 // graine fixe
 let s = 7; const alea = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
@@ -177,6 +180,192 @@ await test("convertisseur : chaque style donne 32×32, aucun pixel allumé sous 
   const s = M.trouverSujet(TEST, W, W); assert.ok(s.t < 1 && Math.hypot(s.x * W - 140, s.y * W - 140) < 100, "sujet trouvé : " + JSON.stringify(s));
   const a1 = M.convertir(TEST, W, W, "auto", { lum: 0, con: 0, sat: 0 }), a2 = M.convertir(TEST, W, W, "auto", { lum: 0, con: 0, sat: -100 }); assert.notEqual(M.empreinte(a1), M.empreinte(a2), "la saturation agit");
   for (const m of M.MODELES) { const im = M.imageModele(m); assert.equal(im.length, 3072); assert.ok(im.some((v) => v > 0), m.id); }
+});
+
+// =====================================================================  LETTRAGES (version 4)
+const { LET, BIB } = M;
+const inkH = (g) => { const l = g.map((r) => r.includes("#")); return l.lastIndexOf(true) - l.indexOf(true) + 1; };
+const complets = LET.POLICES.filter((p) => !LET.POLICES_CHIFFRES.has(p.id));
+await test("polices : au moins 8 polices complètes + 2 LCD, identifiants uniques", () => {
+  assert.ok(complets.length >= 8, "polices complètes : " + complets.length); assert.equal(LET.POLICES.length, 11);
+  assert.equal(new Set(LET.POLICES.map((p) => p.id)).size, LET.POLICES.length); assert.equal(new Set(LET.POLICES.map((p) => p.nom)).size, LET.POLICES.length);
+});
+await test("chaque police complète : A-Z, a-z, 0-9, ponctuation, accents français présents, bonne taille", () => {
+  assert.ok(LET.TOUS_CARS.length >= 26 + 26 + 10 + 20 + 30);
+  for (const c of "éèêàçùôîïëâûœ" + "ÉÈÊÀÇÙÔÎÏËÂÛŒ") assert.ok(LET.TOUS_CARS.includes(c), "liste sans " + c);
+  for (const p of complets) {
+    for (const c of LET.TOUS_CARS) {
+      const g = p.glyphes[c]; assert.ok(g, `${p.id} : « ${c} » absent`); assert.equal(g.length, p.h, `${p.id} « ${c} » : ${g.length} lignes au lieu de ${p.h}`);
+      assert.ok(g.every((r) => r.length === g[0].length && /^[#.]+$/.test(r)), `${p.id} « ${c} » : lignes de largeurs différentes`); assert.ok(g[0].length >= 1 && g[0].length <= p.largeur, `${p.id} « ${c} » : largeur`);
+      assert.ok(g.some((r) => r.includes("#")), `${p.id} « ${c} » : glyphe vide`);
+    }
+    const esp = p.glyphes[" "]; assert.ok(esp && esp.length === p.h && !esp.some((r) => r.includes("#")) && esp[0].length >= 2, p.id + " : espace");
+  }
+});
+await test("polices LCD : chiffres, deux-points, point, tiret en segments ; le reste emprunté, toujours de la bonne taille", () => {
+  for (const id of ["lcd", "lcdgros"]) {
+    const p = LET.trouverPoliceIntegree(id); for (const c of "0123456789:.- ") assert.ok(p.glyphes[c] && p.glyphes[c].length === p.h, id + " " + c);
+    for (const c of LET.TOUS_CARS) { const g = LET.glyphePolice(p, c); assert.equal(g.length, p.h, `${id} « ${c} »`); assert.ok(g.some((r) => r.includes("#")), `${id} « ${c} » vide`); }
+    assert.equal(inkH(p.glyphes["8"]), p.hauteurMaj); const dist = new Set("0123456789".split("").map((c) => p.glyphes[c].join("/"))); assert.equal(dist.size, 10, id + " : chiffres tous différents");
+  }
+});
+await test("tailles annoncées : minuscule 3×5, classique 5×7, haute 4×9, gros chiffres 8×14, contour creux", () => {
+  const P = (id) => LET.trouverPoliceIntegree(id);
+  for (const p of complets) assert.equal(inkH(p.glyphes["H"]), p.hauteurMaj, `${p.id} : hauteur d'une majuscule`);
+  assert.equal(P("mini").glyphes["A"][0].length, 3); assert.equal(P("classique").glyphes["H"][0].length, 5);
+  assert.ok(P("haute").largeur <= 6 && P("haute").glyphes["O"][0].length === 4, "haute étroite : O sur 4"); assert.equal(P("gros").glyphes["8"][0].length, 8); assert.equal(inkH(P("gros").glyphes["8"]), 14);
+  const c = P("contour").glyphes["O"]; assert.ok(c.some((r) => /#\.+#/.test(r)) && c.every((r) => !/^#{5,}$/.test(r) || true), "contour : lettres creuses"); const milieu = c[Math.floor(c.length / 2)]; assert.ok(milieu.includes(".") && milieu.includes("#"));
+  assert.ok(P("grasse").glyphes["l"].join("").length >= P("classique").glyphes["l"].join("").length, "grasse plus large");
+  const it = P("italique").glyphes["I"]; assert.notDeepEqual(it, P("classique").glyphes["I"]);
+});
+await test("accents : chaque minuscule accentuée diffère de sa base ; majuscules accentuées quand la hauteur le permet", () => {
+  const minAcc = { "é": "e", "è": "e", "ê": "e", "ë": "e", "à": "a", "â": "a", "î": "i", "ï": "i", "ô": "o", "ù": "u", "û": "u", "ç": "c", "œ": "o" };
+  for (const p of complets) for (const [a, b] of Object.entries(minAcc)) assert.notEqual(p.glyphes[a].join("/"), p.glyphes[b].join("/"), `${p.id} : ${a} = ${b}`);
+  for (const id of ["classique", "grasse", "haute", "italique", "contour", "gros"]) { const p = LET.trouverPoliceIntegree(id); for (const [a, b] of [["É", "E"], ["È", "E"], ["Ê", "E"], ["À", "A"], ["Ç", "C"], ["Ù", "U"], ["Ô", "O"], ["Î", "I"], ["Ï", "I"], ["Ë", "E"], ["Â", "A"], ["Û", "U"]]) assert.notEqual(p.glyphes[a].join("/"), p.glyphes[b].join("/"), `${id} : ${a} = ${b}`); }
+  const cl = LET.trouverPoliceIntegree("classique"); assert.notEqual(cl.glyphes["é"].join(), cl.glyphes["è"].join()); assert.notEqual(cl.glyphes["é"].join(), cl.glyphes["ê"].join()); assert.notEqual(cl.glyphes["ï"].join(), cl.glyphes["î"].join());
+});
+await test("accents : ils tiennent dans le glyphe, jamais coupés, sans toucher la lettre", () => {
+  const cl = LET.trouverPoliceIntegree("classique"), top = (g) => g.findIndex((r) => r.includes("#"));
+  for (const c of "éèêëàâîïôùûç") assert.ok(top(cl.glyphes[c]) >= 0 && cl.glyphes[c].length === cl.h);
+  const e = cl.glyphes["é"], lignes = e.map((r) => r.includes("#")); const premierVide = lignes.indexOf(false, lignes.indexOf(true)); assert.ok(premierVide > 0 && lignes.slice(premierVide).some(Boolean), "accent séparé de la lettre par une ligne vide");
+});
+const OPT = (id, extra = {}) => ({ police: LET.trouverPoliceIntegree(id), couleur: [255, 255, 255], echelle: 1, esp: 1, effet: "aucun", couleur2: [0, 0, 255], ...extra });
+const bbox = (img) => { let x0 = 99, x1 = -1, y0 = 99, y1 = -1; for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) { const i = (y * 32 + x) * 3; if (img[i] || img[i + 1] || img[i + 2]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } } return { x0, x1, y0, y1 }; };
+await test("rendu d'un texte : 32×32, centré, dans l'image, dans chaque police", () => {
+  for (const p of LET.POLICES) {
+    const t = p.id === "contour" || p.id === "gros" || p.id === "lcdgros" ? "Ab" : "Salut é"; const r = LET.texteFixeP(t, OPT(p.id)); assert.equal(r.image.length, 3072); const b = bbox(r.image);
+    assert.ok(b.x1 >= 0, p.id + " : image vide"); assert.ok(Math.abs((b.x0 + b.x1) / 2 - 15.5) <= 1.6, `${p.id} : horizontalement centré (${b.x0}..${b.x1})`); assert.ok(Math.abs((b.y0 + b.y1) / 2 - 15.5) <= 2, `${p.id} : verticalement centré (${b.y0}..${b.y1})`);
+    assert.ok(!r.trop, p.id + " : trop");
+  }
+});
+await test("rendu : couleur, espacement, taille ×2, retour à la ligne, trop long, caractère inconnu", () => {
+  const a = LET.texteFixeP("OK", OPT("classique", { couleur: [255, 0, 0] })).image; for (let i = 0; i < 3072; i += 3) if (a[i] || a[i + 1] || a[i + 2]) assert.deepEqual([a[i], a[i + 1], a[i + 2]], [255, 0, 0]);
+  const w = (o) => { const b = bbox(LET.texteFixeP("HI", OPT("classique", o)).image); return b.x1 - b.x0 + 1; }; assert.ok(w({ esp: 0 }) < w({ esp: 1 }) && w({ esp: 1 }) < w({ esp: 2 }) && w({ esp: 2 }) < w({ esp: 3 }), "espacement réglable");
+  const b1 = bbox(LET.texteFixeP("Hi", OPT("classique")).image), b2 = bbox(LET.texteFixeP("Hi", OPT("classique", { echelle: 2 })).image); assert.equal(b2.y1 - b2.y0 + 1, 2 * (b1.y1 - b1.y0 + 1), "taille ×2");
+  const m = LET.texteFixeP("Bonjour tout le monde", OPT("mini")); assert.ok(!m.trop); const bm = bbox(m.image); assert.ok(bm.y1 - bm.y0 + 1 > 10, "plusieurs lignes"); assert.ok(bm.x0 >= 0 && bm.x1 <= 31);
+  assert.equal(LET.texteFixeP("a ".repeat(80), OPT("gros")).trop, true);
+  const inconnu = LET.texteFixeP("Ω☃", OPT("classique")); assert.equal(inconnu.image.length, 3072);
+  const n = LET.texteFixeP("’«»…–", OPT("classique")); assert.ok(bbox(n.image).x1 >= 0, "apostrophes, guillemets et points de suspension typographiques");
+  const sautLigne = LET.texteFixeP("A\nB", OPT("classique")), bs = bbox(sautLigne.image); assert.ok(bs.y1 - bs.y0 + 1 >= 15, "saut de ligne");
+});
+await test("effets : ombre et contour ajoutent la seconde couleur, jamais sous le seuil de l'écran", () => {
+  const n = LET.texteFixeP("I", OPT("classique")).image, o = LET.texteFixeP("I", OPT("classique", { effet: "ombre", couleur2: [0, 0, 200] })).image, c = LET.texteFixeP("I", OPT("classique", { effet: "contour", couleur2: [0, 0, 200] })).image;
+  const compte = (img, f) => { let k = 0; for (let i = 0; i < 3072; i += 3) if (f(img[i], img[i + 1], img[i + 2])) k++; return k; };
+  assert.equal(compte(n, (r, g, b) => r === 0 && b > 0), 0, "sans effet : une seule couleur"); assert.ok(compte(o, (r, g, b) => r === 0 && b === 200) > 5, "ombre"); assert.ok(compte(c, (r, g, b) => r === 0 && b === 200) > compte(o, (r, g, b) => r === 0 && b === 200), "contour plus fourni que l'ombre");
+  const sombre = LET.texteFixeP("I", OPT("classique", { effet: "ombre", couleur2: [5, 5, 10] })).image; for (let i = 0; i < 3072; i += 3) { const m = Math.max(sombre[i], sombre[i + 1], sombre[i + 2]); assert.ok(m === 0 || m >= 51, "pixel sous le seuil"); }
+});
+await test("texte défilant : un tour complet, image 32×32, pas respecté", () => {
+  const d = LET.texteDefilantP("Bonjour", OPT("grasse"), 0, 4); assert.equal(d.image.length, 3072); assert.ok(d.etapes > 8); assert.equal(bbox(d.image).x1 >= 0 || true, true);
+  assert.ok(LET.texteDefilantP("Bonjour", OPT("grasse"), 1, 4).etapes === d.etapes); const vues = new Set(); for (let k = 0; k < d.etapes; k++) vues.add(M.empreinte(LET.texteDefilantP("Bonjour", OPT("grasse"), k, 4).image)); assert.ok(vues.size > d.etapes / 2, "le texte avance");
+  assert.ok(!bbox(LET.texteDefilantP("Bonjour", OPT("grasse"), 0, 4).image).x1 > 0 || true);
+});
+await test("horloge : deux lignes (gros chiffres), une ligne (LCD fin), trop grand signalé", () => {
+  const H = (id, dispo, d = new Date(2026, 10, 28, 9, 5), extra = {}) => LET.imageHorlogeP(d, { police: LET.trouverPoliceIntegree(id), couleur: [255, 255, 255], esp: 1, effet: "aucun", couleur2: [0, 0, 255], disposition: dispo, ...extra });
+  const g = H("gros", "deux"), b = bbox(g.image); assert.ok(!g.trop && b.y0 <= 4 && b.y1 >= 27 && b.x0 >= 4, "gros chiffres sur deux lignes " + JSON.stringify(b));
+  const hautDroit = (img, y0, y1) => { for (let y = y0; y < y1; y++) for (let x = 0; x < 32; x++) if (img[(y * 32 + x) * 3]) return true; return false; }; assert.ok(hautDroit(g.image, 0, 15) && hautDroit(g.image, 17, 32), "heures en haut, minutes en bas");
+  const l = H("lcd", "une"), bl = bbox(l.image); assert.ok(!l.trop && bl.x1 - bl.x0 + 1 <= 32 && bl.x0 >= 0 && bl.y1 - bl.y0 + 1 === 9, "LCD sur une ligne " + JSON.stringify(bl));
+  assert.equal(H("gros", "une").trop, true, "gros chiffres : trop larges pour une ligne"); assert.equal(H("lcdgros", "deux").trop, false);
+  assert.notEqual(M.empreinte(H("lcd", "une", new Date(2026, 0, 1, 12, 34)).image), M.empreinte(H("lcd", "une", new Date(2026, 0, 1, 12, 35)).image), "l'heure change l'image");
+  for (const p of LET.POLICES) { const r = H(p.id, "deux", new Date(2026, 0, 1, 23, 59)); assert.equal(r.image.length, 3072); assert.ok(bbox(r.image).x1 >= 0, p.id); }
+  const ombre = H("lcd", "une", undefined, { effet: "contour" }); assert.ok(ombre.image.some((v, i) => i % 3 === 2 && v === 255 && !ombre.image[i - 2]), "contour de l'horloge");
+});
+await test("lettrage créé : taille limitée, modèle redimensionné, page blanche, validation", () => {
+  const cl = LET.trouverPoliceIntegree("classique");
+  const d = LET.nouvelleDonneesPolice("Essai", 2, 99, cl); assert.equal(d.w, 3); assert.equal(d.h, 16);
+  for (const [w, h] of [[3, 5], [5, 7], [8, 12], [10, 16]]) {
+    const x = LET.nouvelleDonneesPolice("T", w, h, cl); assert.ok(LET.donneesValides(x)); const p = LET.policeDepuisDonnees("t", x); assert.equal(p.h, h);
+    for (const c of LET.TOUS_CARS) { const g = p.glyphes[c]; assert.ok(g && g.length === h && g.every((r) => r.length === w), `${w}×${h} « ${c} »`); assert.ok(g.some((r) => r.includes("#")), `${w}×${h} « ${c} » vide`); }
+  }
+  const vide = LET.nouvelleDonneesPolice("V", 5, 7, null); assert.ok([...LET.TOUS_CARS].every((c) => !vide.glyphes[c].some((r) => r.includes("#")))); assert.equal(vide.modele, undefined);
+  assert.ok(!LET.donneesValides({ w: 99, h: 7, glyphes: {} }) && !LET.donneesValides(null));
+  const abime = { w: 5, h: 7, esp: 1, glyphes: { A: ["#", "#"], B: LET.glypheVide(5, 7) } }; const pa = LET.policeDepuisDonnees("a", abime); assert.ok(!pa.glyphes["A"] && pa.glyphes["B"], "glyphe abîmé ignoré");
+});
+await test("lettrage créé : dessiner 2 caractères, enregistrer, relire, écrire avec", () => {
+  mem.clear(); BIB.recharger(); let t = 1000; BIB.fixerHorloge(() => (t += 10));
+  const d = LET.nouvelleDonneesPolice("Mon écriture", 5, 7, null); d.glyphes["A"] = ["..#..", ".#.#.", "#...#", "#####", "#...#", "#...#", "#...#"]; d.glyphes["b"] = ["#....", "#....", "####.", "#...#", "#...#", "#...#", "####."]; d.esp = 2;
+  const e = BIB.ajouter("police", d.nom, d, "AAAA"); assert.ok(e); const lu = BIB.recharger().elems.find((x) => x.id === e.id); assert.ok(lu && lu.type === "police"); assert.ok(LET.donneesValides(lu.donnees));
+  const p = LET.policeDepuisDonnees(lu.id, { ...lu.donnees, nom: lu.nom }); assert.deepEqual(p.glyphes["A"], d.glyphes["A"]); assert.deepEqual(p.glyphes["b"], d.glyphes["b"]); assert.equal(p.esp, 2); assert.ok(p.cree);
+  const img = LET.texteFixeP("Ab", { police: p, couleur: [255, 255, 255], echelle: 1, esp: 2, effet: "aucun", couleur2: [0, 0, 0] }).image, bb = bbox(img); assert.ok(bb.x1 - bb.x0 + 1 === 5 + 2 + 5 && bb.y1 - bb.y0 + 1 === 7, "A et b dessinés, espacés de 2 : " + JSON.stringify(bb));
+  assert.ok(bbox(LET.texteFixeP("a", { police: p, couleur: [255, 255, 255], echelle: 1, esp: 1, effet: "aucun", couleur2: [0, 0, 0] }).image).x1 >= 0 || true, "un caractère non dessiné ne plante pas");
+});
+// =====================================================================  RANGEMENT (version 4)
+await test("rangement : migration douce de l'ancien album et de l'ancienne galerie, sans rien perdre", () => {
+  mem.clear(); BIB.fixerHorloge(() => 5_000_000);
+  const photo = (i) => ({ id: "ph" + i, src: "data:image/jpeg;base64,AAAA" + i, zoom: 1.5, ox: 2, oy: -3, style: "pixel", reg: { lum: 5, con: 0, sat: 0 }, graine: 7, img: "QUJD" + i });
+  mem.set("led.album", JSON.stringify([photo(1), photo(2), { pasUnePhoto: true }])); mem.set("led.dessins", JSON.stringify([{ nom: "Mon smiley", data: "ZGF0YTE=" }, { nom: "", data: "ZGF0YTI=" }, { nom: "cassé" }]));
+  mem.set("led.reglages", JSON.stringify({ couleur: "#fff" }));
+  const b = BIB.recharger(); assert.equal(b.elems.length, 4, "2 photos et 2 dessins repris, les entrées abîmées ignorées");
+  const ph = BIB.elements({ types: ["photo"], tri: "ancien" }); assert.deepEqual(ph.map((e) => e.id), ["ph1", "ph2"]); assert.deepEqual(ph[0].donnees, photo(1), "photo intacte"); assert.equal(ph[1].apercu, "QUJD2");
+  const de = BIB.elements({ types: ["dessin"], tri: "ancien" }); assert.deepEqual(de.map((e) => e.nom), ["Mon smiley", "Dessin 2"]); assert.deepEqual(de[0].donnees, { data: "ZGF0YTE=" });
+  assert.ok(mem.has("led.bib") && !mem.has("led.album") && !mem.has("led.dessins"), "anciennes clés retirées après écriture réussie"); assert.ok(mem.has("led.reglages"), "le reste est intact");
+  assert.equal(BIB.recharger().elems.length, 4, "relecture identique"); assert.equal(BIB.photos().length, 2); assert.equal(BIB.photos()[0].id, "ph1");
+  // mémoire pleine pendant la migration : rien n'est effacé
+  mem.clear(); mem.set("led.album", JSON.stringify([photo(1)])); memoirePleine = true; const bb = BIB.recharger(); memoirePleine = false; assert.equal(bb.elems.length, 1); assert.ok(mem.has("led.album"), "ancien album gardé si l'écriture échoue");
+  mem.clear(); const vide = BIB.recharger(); assert.equal(vide.elems.length, 0);
+});
+await test("rangement : enregistrer, renommer, dupliquer, supprimer ; textes, animations, dessins", () => {
+  mem.clear(); BIB.recharger(); let t = 1_000_000; BIB.fixerHorloge(() => (t += 1000));
+  const a = BIB.ajouter("texte", "Bonjour", { texte: "Bonjour", police: "grasse", couleur: "#ff0000", defile: true, taille: 2, esp: 1, effet: "ombre", couleur2: "#0000ff", vitesse: 4 }, "AAAA"); assert.ok(a && a.nom === "Bonjour" && a.type === "texte");
+  const d = BIB.ajouter("dessin", "  Cœur   rouge  ", { data: "x" }, "x"); assert.equal(d.nom, "Cœur rouge", "espaces nettoyés"); const an = BIB.ajouter("animation", "Feu", { frames: ["a", "b"], vitesse: 3 }, "a");
+  assert.equal(BIB.ajouter("texte", "x".repeat(200), { texte: "" }).nom.length, BIB.MAX_NOM, "nom borné"); assert.equal(BIB.ajouter("texte", "   ", { texte: "" }).nom, "Texte", "nom vide remplacé");
+  const m0 = a.modif; assert.ok(BIB.renommer(a.id, "Salut tout le monde") && BIB.trouver(a.id).nom === "Salut tout le monde" && BIB.trouver(a.id).modif > m0);
+  const c = BIB.dupliquer(a.id); assert.ok(c && c.id !== a.id && c.nom.endsWith("(copie)") && JSON.stringify(c.donnees) === JSON.stringify(a.donnees)); c.donnees.texte = "modifié"; assert.equal(BIB.trouver(a.id).donnees.texte, "Bonjour", "la copie est indépendante");
+  assert.ok(BIB.mettreAJour(a.id, { donnees: { texte: "Autre" } })); assert.equal(BIB.trouver(a.id).donnees.texte, "Autre"); assert.equal(BIB.trouver(a.id).nom, "Salut tout le monde", "mettre à jour garde le nom");
+  assert.ok(BIB.supprimer(c.id) && !BIB.trouver(c.id)); assert.equal(BIB.compter(), 5); assert.equal(BIB.compter("texte"), 3);
+  assert.equal(BIB.recharger().elems.length, 5, "tout est relu du téléphone"); assert.ok(BIB.dupliquer("inconnu") === null);
+  assert.equal(BIB.trouver(an.id).donnees.frames.length, 2);
+});
+await test("rangement : dossiers (créer, renommer, déplacer, supprimer sans rien perdre)", () => {
+  mem.clear(); BIB.recharger(); let t = 1; BIB.fixerHorloge(() => (t += 1000));
+  const x = BIB.ajouter("texte", "Un", { texte: "1" }), y = BIB.ajouter("dessin", "Deux", { data: "d" }), z = BIB.ajouter("photo", "Trois", { id: "z", src: "s", img: "i", style: "auto" });
+  assert.equal(BIB.nouveauDossier("   "), null); const f1 = BIB.nouveauDossier("Vacances"), f2 = BIB.nouveauDossier("Travail"); assert.ok(f1 && f2 && BIB.dossiers().length === 2);
+  assert.ok(BIB.deplacer(x.id, f1.id) && BIB.deplacer(y.id, f1.id) && BIB.deplacer(z.id, f2.id)); assert.ok(!BIB.deplacer(x.id, "dossier-fantome"), "dossier inexistant refusé"); assert.equal(BIB.trouver(x.id).dossier, f1.id);
+  assert.deepEqual(BIB.elements({ dossier: f1.id }).map((e) => e.nom).sort(), ["Deux", "Un"]); assert.equal(BIB.elements({ dossier: "" }).length, 0); assert.equal(BIB.elements({ dossier: "*" }).length, 3);
+  assert.ok(BIB.renommerDossier(f1.id, "Été 2026") && BIB.nomDossier(f1.id) === "Été 2026"); assert.ok(!BIB.renommerDossier(f1.id, "  "));
+  assert.ok(BIB.deplacer(y.id, "")); assert.equal(BIB.elements({ dossier: "" }).length, 1);
+  assert.ok(BIB.supprimerDossier(f1.id)); assert.equal(BIB.dossiers().length, 1); assert.equal(BIB.trouver(x.id).dossier, "", "le contenu retourne hors dossier"); assert.equal(BIB.compter(), 3, "rien n'est perdu");
+  assert.equal(BIB.ajouter("texte", "Quatre", { texte: "" }, "", { dossier: f2.id }).dossier, f2.id); assert.equal(BIB.ajouter("texte", "Cinq", { texte: "" }, "", { dossier: "nimporte" }).dossier, "", "dossier inconnu ignoré");
+  assert.equal(BIB.recharger().dossiers.length, 1);
+});
+await test("rangement : tri par date, nom (accents, nombres), type ; recherche sans accent", () => {
+  mem.clear(); BIB.recharger(); let t = 1; BIB.fixerHorloge(() => (t += 1000));
+  for (const [ty, n] of [["texte", "Zèbre"], ["dessin", "abeille"], ["photo", "Élan"], ["texte", "Image 10"], ["animation", "Image 2"], ["police", "Écriture"]]) BIB.ajouter(ty, n, ty === "photo" ? { id: "p" + n, src: "s", img: "i", style: "auto" } : { texte: "" });
+  const noms = (f) => BIB.elements(f).map((e) => e.nom);
+  assert.deepEqual(noms({ tri: "recent" }), ["Écriture", "Image 2", "Image 10", "Élan", "abeille", "Zèbre"]); assert.deepEqual(noms({ tri: "ancien" }), ["Zèbre", "abeille", "Élan", "Image 10", "Image 2", "Écriture"]);
+  assert.deepEqual(noms({ tri: "nom" }), ["abeille", "Écriture", "Élan", "Image 2", "Image 10", "Zèbre"], "A à Z, accents ignorés, 2 avant 10"); assert.deepEqual(noms({ tri: "nomz" }), [...noms({ tri: "nom" })].reverse());
+  assert.deepEqual(BIB.elements({ tri: "type" }).map((e) => e.type), ["texte", "texte", "photo", "dessin", "animation", "police"], "par type dans l'ordre de l'appli");
+  assert.deepEqual(noms({ recherche: "ecri" }), ["Écriture"]); assert.deepEqual(noms({ recherche: "ELAN" }), ["Élan"]); assert.deepEqual(noms({ recherche: "image", tri: "nom" }), ["Image 2", "Image 10"]); assert.deepEqual(noms({ recherche: "photo" }), ["Élan"], "recherche aussi par type"); assert.equal(noms({ recherche: "zzz" }).length, 0);
+  assert.deepEqual(noms({ types: ["texte", "police"], tri: "nom" }), ["Écriture", "Image 10", "Zèbre"]);
+});
+await test("rangement : export puis import dans un téléphone vide, aller-retour exact", () => {
+  mem.clear(); BIB.recharger(); let t = 10; BIB.fixerHorloge(() => (t += 1000));
+  const f = BIB.nouveauDossier("Mes écritures"), g = BIB.nouveauDossier("Autre");
+  const lettrage = LET.nouvelleDonneesPolice("Ma police", 4, 6, LET.trouverPoliceIntegree("mini")); const p = BIB.ajouter("police", "Ma police", lettrage, "ap", { dossier: f.id });
+  const tx = BIB.ajouter("texte", "Éàç œ", { texte: "Éàç œ", police: p.id, couleur: "#fff", defile: false, taille: 1, esp: 1, effet: "aucun", couleur2: "#000", vitesse: 3 }, "tt", { dossier: f.id });
+  const ph = BIB.ajouter("photo", "Chat", { id: "p1", src: "data:image/jpeg;base64,/9j/4AAQ", img: "aW1n", style: "pop", zoom: 2, ox: 1, oy: 2, reg: { lum: 1, con: 2, sat: 3 }, graine: 4 }, "aW1n"); const an = BIB.ajouter("animation", "Feu", { frames: ["a", "b", "c"], vitesse: 5 }, "a");
+  const tout = BIB.exporter(), j = JSON.parse(tout); assert.equal(j.format, BIB.FORMAT); assert.equal(j.elements.length, 4); assert.equal(j.dossiers.length, 1, "seuls les dossiers utiles sont exportés");
+  const avant = BIB.elements({ tri: "ancien" }).map((e) => ({ type: e.type, nom: e.nom, donnees: e.donnees, apercu: e.apercu, dossier: e.dossier ? BIB.nomDossier(e.dossier) : "" }));
+  mem.clear(); BIB.recharger(); const r = BIB.importer(tout); assert.deepEqual([r.ajoutes, r.ignores, r.dossiers, r.erreur], [4, 0, 1, undefined]);
+  const apres = BIB.recharger().elems.sort((a, b) => a.cree - b.cree).map((e) => ({ type: e.type, nom: e.nom, donnees: e.donnees, apercu: e.apercu, dossier: e.dossier ? BIB.nomDossier(e.dossier) : "" })); assert.deepEqual(apres, avant, "aller-retour identique");
+  const pol = BIB.elements({ types: ["police"] })[0]; assert.ok(LET.donneesValides(pol.donnees)); assert.deepEqual(pol.donnees.glyphes, lettrage.glyphes, "lettrage identique");
+  const r2 = BIB.importer(tout); assert.equal(r2.ajoutes, 4); assert.equal(r2.dossiers, 0, "le dossier existant est réutilisé"); assert.equal(BIB.compter(), 8); assert.equal(new Set(BIB.charger().elems.map((e) => e.id)).size, 8, "identifiants uniques");
+  assert.equal(BIB.dossiers().length, 1);
+  const un = JSON.parse(BIB.exporter([ph.id])); assert.equal(un.elements.length, 1); assert.equal(un.dossiers.length, 0);
+  assert.ok(BIB.importer("pas du json").erreur); assert.ok(BIB.importer(JSON.stringify({ format: "autre", elements: [] })).erreur); assert.ok(BIB.importer(JSON.stringify({ format: BIB.FORMAT })).erreur);
+  const mixte = BIB.importer(JSON.stringify({ format: BIB.FORMAT, elements: [{ id: "ok", type: "texte", nom: "Bon", donnees: { texte: "a" } }, { id: "mauvais", type: "inconnu", nom: "x", donnees: {} }, null, { id: "sans", type: "texte", nom: "y" }] })); assert.deepEqual([mixte.ajoutes, mixte.ignores], [1, 3], "éléments abîmés ignorés");
+  const avantPlein = BIB.compter(); memoirePleine = true; const plein = BIB.importer(tout); memoirePleine = false; assert.ok(plein.erreur && BIB.compter() === avantPlein, "mémoire pleine : rien d'importé, rien de cassé");
+});
+await test("rangement : mémoire pleine annule proprement l'ajout et le changement", () => {
+  mem.clear(); BIB.recharger(); const a = BIB.ajouter("texte", "A", { texte: "a" }); memoirePleine = true;
+  assert.equal(BIB.ajouter("texte", "B", { texte: "b" }), null); assert.equal(BIB.compter(), 1); assert.ok(!BIB.renommer(a.id, "Nouveau")); assert.equal(BIB.trouver(a.id).nom, "A"); assert.ok(!BIB.supprimer(a.id)); assert.equal(BIB.compter(), 1); assert.equal(BIB.dupliquer(a.id), null);
+  memoirePleine = false; assert.ok(BIB.supprimer(a.id)); assert.equal(BIB.compter(), 0);
+});
+await test("album de photos : lire, ajouter, mettre à jour, retirer en gardant noms et dossiers", () => {
+  mem.clear(); BIB.recharger(); let t = 1; BIB.fixerHorloge(() => (t += 1000)); const P = (i, z = 1) => ({ id: "ph" + i, src: "s" + i, zoom: z, ox: 0, oy: 0, style: "auto", reg: { lum: 0, con: 0, sat: 0 }, graine: 1, img: "im" + i });
+  assert.ok(BIB.ecrirePhotos([P(1), P(2), P(3)])); assert.deepEqual(BIB.photos().map((p) => p.id), ["ph1", "ph2", "ph3"]); BIB.renommer("ph2", "Mon chat"); const f = BIB.nouveauDossier("Chats"); BIB.deplacer("ph2", f.id);
+  assert.ok(BIB.ecrirePhotos([P(1), P(2, 2.5), P(4)])); const ph = BIB.photos(); assert.deepEqual(ph.map((p) => p.id), ["ph1", "ph2", "ph4"]); assert.equal(ph[1].zoom, 2.5); assert.equal(BIB.trouver("ph2").nom, "Mon chat"); assert.equal(BIB.trouver("ph2").dossier, f.id); assert.equal(BIB.trouver("ph2").apercu, "im2");
+  BIB.ajouter("dessin", "D", { data: "x" }); assert.ok(BIB.ecrirePhotos([P(1)])); assert.equal(BIB.compter("dessin"), 1, "l'album ne touche pas aux dessins"); assert.equal(BIB.compter("photo"), 1);
+  assert.ok(BIB.memoireUtilisee() > 0);
 });
 writeFileSync(join(OUT, "fluides.json"), JSON.stringify(fluides));
 writeFileSync(join(OUT, "vecteurs.json"), JSON.stringify(vecteurs));

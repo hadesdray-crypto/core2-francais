@@ -9,7 +9,7 @@ export type Ecran = { nom: string; el: HTMLElement; detruire?: () => void };
 const racine = () => document.getElementById("root")!;
 const pile: Ecran[] = [];
 export const ecranCourant = () => pile[pile.length - 1]?.nom ?? "Accueil";
-export const crochets: { connexion?: () => Ecran; surChangement?: (nom: string) => void } = {};
+export const crochets: { connexion?: () => Ecran; surChangement?: (nom: string) => void; bibliotheque?: (types?: ("texte" | "photo" | "dessin" | "animation" | "police")[]) => Ecran } = {};
 
 function monter(e: Ecran) { racine().replaceChildren(e.el); crochets.surChangement?.(e.nom); }
 export function ouvrir(e: Ecran) { pile.push(e); history.pushState({ n: pile.length }, ""); monter(e); }

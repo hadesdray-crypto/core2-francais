@@ -1,4 +1,5 @@
 import { h, lire, ecrire, ecrireSur } from "../util";
+import { compter as listeCompte } from "../led/bibliotheque";
 import { afficher, etat } from "../led/lien";
 import { depuisBase64, hexVersRgb, nouvelleImage, pixel, remplir, versBase64, type Couleur } from "../led/image";
 import { L, type Rgb } from "../led/png";
@@ -6,15 +7,20 @@ import { MODELES, imageModele } from "../led/modeles";
 import { jouerFluide } from "../led/fluide";
 import { curseurVitesse, delaiGif, intervalleDirect } from "../led/vitesse";
 import { modifier, reglages } from "../reglages";
+import type { Elem } from "../led/bibliotheque";
+import { fenetreEnregistrer, listeEnregistrements } from "../biblio-ui";
 import { apercu, avisLocal, fenetre, page, type Ecran } from "../ui";
 
-type Dessin = { nom: string; data: string };
+type DonneesDessin = { data: string };
+type DonneesAnim = { frames: string[]; vitesse?: number };
+const valideDessin = (d: unknown): d is DonneesDessin => typeof (d as DonneesDessin)?.data === "string";
+const valideAnim = (d: unknown): d is DonneesAnim => Array.isArray((d as DonneesAnim)?.frames) && (d as DonneesAnim).frames.length > 0 && (d as DonneesAnim).frames.every((f) => typeof f === "string");
 type Outil = "crayon" | "gomme" | "ligne" | "rect" | "cercle" | "pot" | "pipette" | "deplacer";
 type Miroir = "aucun" | "gd" | "hb" | "quatre";
 const COULEURS: [string, string][] = [["#ff2020", "Rouge"], ["#ff5a4a", "Corail"], ["#ff8000", "Orange"], ["#ffb000", "Ambre"], ["#ffe000", "Jaune"], ["#d8ff00", "Citron"], ["#80ff20", "Vert clair"], ["#20e040", "Vert"], ["#00f090", "Vert menthe"], ["#00e0c0", "Turquoise"], ["#00d0ff", "Cyan"], ["#20a0ff", "Bleu ciel"],
   ["#2060ff", "Bleu"], ["#4040ff", "Bleu roi"], ["#7030ff", "Indigo"], ["#b030ff", "Violet"], ["#d060ff", "Mauve"], ["#ff30e0", "Magenta"], ["#ff40a0", "Rose vif"], ["#ff80b0", "Rose"], ["#ffffff", "Blanc"], ["#c0c0c0", "Gris clair"], ["#808080", "Gris"], ["#b06a30", "Marron"]];
 const NOIR: Couleur = [0, 0, 0];
-export function ecranDessin(): Ecran {
+export function ecranDessin(opt: { elem?: Elem } = {}): Ecran {
   let couleur = reglages().couleur, outil: Outil = "crayon", taille = 1, plein = false, miroir: Miroir = "aucun", live = true, onion = false;
   let frames: Rgb[] = lire<string[]>("dessinImages", []).map(depuisBase64); if (!frames.length) frames = [nouvelleImage()];
   let cur = 0, img: Rgb = frames[0], histo: Rgb[] = [], refaire: Rgb[] = [], recentes = lire<string[]>("couleursRecentes", []);
@@ -98,25 +104,8 @@ export function ecranDessin(): Ecran {
   function majPalette() { boitePal.querySelectorAll("button").forEach((b) => b.classList.toggle("is-on", (b as HTMLElement).dataset.c === couleur)); boiteRec.querySelectorAll("button").forEach((b) => b.classList.toggle("is-on", (b as HTMLElement).dataset.c === couleur)); }
   function majRecentes() { boiteRec.replaceChildren(...recentes.map((c) => h("button", { type: "button", class: "teinte teinte--petite", "data-c": c, style: { background: c }, "aria-label": "Couleur récente " + c, onclick: () => choisirCouleur(c) }))); majPalette(); }
   majRecentes();
-  // ------------------------------------------------ galerie
-  const liste = (): Dessin[] => lire<Dessin[]>("dessins", []);
-  const galerie = h("div", { class: "grille-album" });
+  // ------------------------------------------------ rangement (Mes enregistrements)
   const mini = (data: string) => { const c = h("canvas", { class: "vignette", width: L, height: L }) as HTMLCanvasElement, gg = c.getContext("2d")!, im = depuisBase64(data), d = gg.createImageData(L, L); for (let i = 0, j = 0; i < im.length; i += 3, j += 4) { d.data[j] = im[i]; d.data[j + 1] = im[i + 1]; d.data[j + 2] = im[i + 2]; d.data[j + 3] = 255; } gg.putImageData(d, 0, 0); return c; };
-  const majGalerie = () => {
-    const l = liste(); galerie.replaceChildren(); if (!l.length) { galerie.append(h("p", { class: "note" }, "Tu n'as encore enregistré aucun dessin.")); return; }
-    l.forEach((d, i) => galerie.append(h("div", { class: "album-cell" },
-      h("button", { class: "vignette-btn", type: "button", "aria-label": "Afficher « " + d.nom + " » sur l'écran", onclick: () => { afficher(depuisBase64(d.data)); avisLocal("« " + d.nom + " » est affiché sur l'écran."); } }, mini(d.data)),
-      h("p", { class: "note centre" }, d.nom),
-      h("button", { class: "btn btn--petit", type: "button", onclick: () => { sauverEtat(); img = depuisBase64(d.data); frames[cur] = img; rendre(); finGeste(); avisLocal("Dessin ouvert : tu peux le modifier."); } }, "Modifier"),
-      h("button", { class: "btn btn--petit", type: "button", onclick: () => renommer(i) }, "Renommer"),
-      h("button", { class: "btn btn--petit", type: "button", onclick: () => supprimer(i) }, "Supprimer"))));
-  };
-  const renommer = (i: number) => { const l = liste(), nom = h("input", { type: "text", value: l[i].nom, maxlength: 30, "aria-label": "Nouveau nom" }) as HTMLInputElement; fenetre("Renommer le dessin", h("label", { class: "champ" }, h("span", {}, "Nouveau nom"), nom), [["Annuler", () => {}], ["Renommer", () => { const n = nom.value.trim() || l[i].nom; l[i] = { ...l[i], nom: n }; ecrire("dessins", l); majGalerie(); }]]); };
-  const supprimer = (i: number) => { const l = liste(); fenetre("Supprimer ce dessin ?", h("p", {}, "« " + l[i].nom + " » sera retiré de ta galerie."), [["Garder", () => {}], ["Supprimer", () => { ecrire("dessins", l.filter((_, k) => k !== i)); majGalerie(); avisLocal("Dessin supprimé."); }]]); };
-  const enregistrer = () => {
-    const l = liste(), nom = h("input", { type: "text", value: "Dessin " + (l.length + 1), maxlength: 30, "aria-label": "Nom du dessin" }) as HTMLInputElement;
-    fenetre("Enregistrer le dessin", h("label", { class: "champ" }, h("span", {}, "Nom du dessin"), nom), [["Annuler", () => {}], ["Enregistrer", () => { const n = nom.value.trim() || "Dessin " + (l.length + 1); if (ecrireSur("dessins", [...l, { nom: n, data: versBase64(img) }])) { majGalerie(); avisLocal("Dessin enregistré : " + n); } else avisLocal("La mémoire du téléphone est pleine : supprime des dessins."); }]]);
-  };
   // ------------------------------------------------ animation image par image
   const bande = h("div", { class: "bande", role: "group", "aria-label": "Images de l'animation" }), apAnim = apercu(), msgAnim = h("p", { class: "note" }, "Ajoute des images, dessine sur chacune, puis joue l'animation sur l'écran.");
   function majBande() {
@@ -144,7 +133,23 @@ export function ecranDessin(): Ecran {
   const btnJouer = h("button", { class: "btn btn--or btn--grand", type: "button", onclick: () => { if (enLecture) { const fl = enFluide; arretLecture(); if (fl) afficher(img); msgAnim.textContent = "Animation arrêtée."; } else jouer(); } }, "Jouer sur l'écran");
   const caseOnion = h("input", { type: "checkbox", id: "pelure", "aria-label": "Pelure d'oignon" }) as HTMLInputElement; caseOnion.onchange = () => { onion = caseOnion.checked; rendre(); };
   const caseLive = h("input", { type: "checkbox", id: "auto-dessin", checked: true }) as HTMLInputElement; caseLive.onchange = () => { live = caseLive.checked; if (live) enDirect(); };
-  rendre(); majBande(); majGalerie();
+  rendre(); majBande();
+  let elemDessin: string | null = null, elemAnim: string | null = null;
+  const chargerDessin = (e: Elem) => { if (!valideDessin(e.donnees)) { avisLocal("Ce dessin enregistré est abîmé."); return; } sauverEtat(); img = depuisBase64(e.donnees.data); frames[cur] = img; rendre(); finGeste(); elemDessin = e.id; avisLocal("Dessin « " + e.nom + " » ouvert : tu peux le modifier."); };
+  const chargerAnim = (e: Elem) => {
+    if (!valideAnim(e.donnees)) { avisLocal("Cette animation enregistrée est abîmée."); return; }
+    const d = e.donnees; arretLecture(); frames = d.frames.slice(0, 40).map(depuisBase64); cur = 0; img = frames[0]; histo = []; refaire = []; elemAnim = e.id; if (Number.isFinite(d.vitesse)) vit.fixer(d.vitesse as number);
+    rendre(); majBande(); ecrireSur("dessinImages", frames.map(versBase64)); enDirect(); avisLocal("Animation « " + e.nom + " » ouverte : " + frames.length + " images.");
+  };
+  const ouvrirElem = (e: Elem, confirmer: boolean) => {
+    if (e.type === "dessin") { chargerDessin(e); return; }
+    if (!confirmer) { chargerAnim(e); return; }
+    fenetre("Ouvrir cette animation ?", h("p", {}, "Les images de ton animation en cours seront remplacées par celles de « " + e.nom + " ». Enregistre-la d'abord si tu veux la garder."), [["Garder la mienne", () => {}], ["Ouvrir", () => chargerAnim(e)]]);
+  };
+  const liste = listeEnregistrements({ types: ["dessin", "animation"], vide: "Tu n'as encore enregistré aucun dessin ni aucune animation.", ouvrir: (e) => ouvrirElem(e, true), libelleOuvrir: "Modifier" });
+  const enregistrer = () => fenetreEnregistrer({ type: "dessin", nomDefaut: "Dessin " + (listeCompte("dessin") + 1), donnees: () => ({ data: versBase64(img) }), apercu: () => versBase64(img), existant: elemDessin ? { id: elemDessin } as Elem : null, apres: (e) => { elemDessin = e.id; liste.rafraichir(); }, titre: "Enregistrer le dessin" });
+  const enregistrerAnim = () => { frames[cur] = img; fenetreEnregistrer({ type: "animation", nomDefaut: "Animation " + (listeCompte("animation") + 1), donnees: () => ({ frames: frames.map(versBase64), vitesse: vit.valeur() }), apercu: () => versBase64(frames[0]), existant: elemAnim ? { id: elemAnim } as Elem : null, apres: (e) => { elemAnim = e.id; liste.rafraichir(); }, titre: "Enregistrer l'animation" }); };
+  if (opt.elem) ouvrirElem(opt.elem, false);
   const modeles = h("div", { class: "grille-outils" }, ...MODELES.map((m) => h("button", { type: "button", class: "btn", onclick: () => { sauverEtat(); img = imageModele(m); frames[cur] = img; rendre(); finGeste(); avisLocal("Modèle « " + m.titre + " » posé : à toi de le modifier."); } }, m.titre)));
   return page("Dessin", [
     h("div", { class: "carte" }, h("div", { class: "grille-boite grille-large" }, cv), h("p", { class: "note" }, "Dessine avec le doigt sur la grille : chaque carré est un point de l'écran.")),
@@ -157,9 +162,9 @@ export function ecranDessin(): Ecran {
     h("div", { class: "carte" }, h("label", { class: "case", for: "auto-dessin" }, caseLive, " En direct : l'écran suit mon dessin"), h("p", { class: "note" }, "Deux images par seconde au plus.")),
     h("div", { class: "actions" }, h("button", { class: "btn btn--or btn--grand", type: "button", onclick: envoyer }, "Envoyer à l'écran"), bout("Enregistrer dans ma galerie", enregistrer, "btn--grand")),
     h("div", { class: "carte" }, h("h2", {}, "Modèles de départ"), modeles),
-    h("div", { class: "carte" }, h("h2", {}, "Ma galerie"), h("p", { class: "note" }, "Touche un dessin pour l'afficher sur l'écran."), galerie),
+    h("div", { class: "carte" }, h("h2", {}, "Ma galerie"), h("p", { class: "note" }, "Touche un dessin pour l'afficher sur l'écran."), liste.el),
     h("div", { class: "carte" }, h("h2", {}, "Petite animation"), compteur, bande,
       h("div", { class: "rangee" }, bout("Ajouter une image", ajouterImage), bout("Dupliquer l'image", dupliquerImage), bout("Supprimer l'image", supprimerImage)),
-      h("label", { class: "case", for: "pelure" }, caseOnion, " Pelure d'oignon (image d'avant en transparence)"), vit.el, apAnim.el, msgAnim, btnJouer),
+      h("label", { class: "case", for: "pelure" }, caseOnion, " Pelure d'oignon (image d'avant en transparence)"), vit.el, apAnim.el, msgAnim, btnJouer, bout("Enregistrer l'animation", enregistrerAnim, "btn--grand")),
   ], { detruire: () => { arretLecture(); if (tEnvoi) clearTimeout(tEnvoi); } });
 }

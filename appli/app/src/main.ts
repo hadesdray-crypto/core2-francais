@@ -7,10 +7,12 @@ import * as ble from "./led/ble";
 import { ecranAccueil } from "./pages/accueil";
 import { ecranConnexion } from "./pages/connexion";
 import { surveillerMaj } from "./pages/majui";
+import { ecranEnregistrements } from "./pages/enregistrements";
 
 // ------------------------------------------------------------------ petit bouton « ? » : signaler une erreur sur la page où l'on est
 let pilule: HTMLElement | undefined;
 crochets.connexion = ecranConnexion;
+crochets.bibliotheque = ecranEnregistrements;
 crochets.surChangement = () => {
   if (pilule) return;
   pilule = h("button", { class: "pilule", type: "button", "aria-label": "Signaler une erreur sur cette page", onclick: () => signaler() }, "?");

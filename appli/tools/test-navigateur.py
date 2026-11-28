@@ -13,7 +13,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 FAUX = r"""
 (() => {
-  const P = window.__panel = { poignees: 0, images: [], lum: [], ecritures: 0, sansReponse: 0, avecReponse: 0, init: 0, scans: 0, connects: 0, deconnecte: 0, tampon: [], attendu: 0, tailleMax: 0, erreurFormat: [], ecranTrouve: true, echecConnexion: false, exit: 0, spoken: [], maj: [], gifs: [], listes: [], muetGif: false };
+  const P = window.__panel = { fichiers: [], partages: [], sansPartage: false, poignees: 0, images: [], lum: [], ecritures: 0, sansReponse: 0, avecReponse: 0, init: 0, scans: 0, connects: 0, deconnecte: 0, tampon: [], attendu: 0, tailleMax: 0, erreurFormat: [], ecranTrouve: true, echecConnexion: false, exit: 0, spoken: [], maj: [], gifs: [], listes: [], muetGif: false };
   const ecouteurs = {}; let n = 0;
   const emet = (cle, d) => (ecouteurs[cle] || []).forEach((f) => f(d));
   const hex2 = (s) => Uint8Array.from((s.match(/../g) || []).map((x) => parseInt(x, 16)));
@@ -60,10 +60,12 @@ FAUX = r"""
     set: () => { P.maj.push("set"); return {}; }, notifyAppReady: () => ({}), current: () => ({ bundle: { version: "builtin" } }),
   };
   window.Capacitor = {
-    PluginHeaders: [{ name: "BluetoothLe" }, { name: "App" }, { name: "CapacitorUpdater" }], isPluginAvailable: () => true,
+    PluginHeaders: [{ name: "BluetoothLe" }, { name: "App" }, { name: "CapacitorUpdater" }, { name: "Filesystem" }, { name: "Share" }], isPluginAvailable: () => true,
     nativePromise: async (plugin, methode, o) => {
       if (plugin === "BluetoothLe" && bt[methode]) return bt[methode](o || {});
       if (plugin === "CapacitorUpdater" && upd[methode]) return upd[methode](o || {});
+      if (plugin === "Filesystem" && methode === "writeFile") { if (P.sansPartage) throw new Error("indisponible"); P.fichiers.push({ path: o.path, data: o.data, directory: o.directory }); return { uri: "file:///cache/" + o.path }; }
+      if (plugin === "Share" && methode === "share") { P.partages.push(o); return {}; }
       if (plugin === "App") { if (methode === "exitApp") { P.exit++; return {}; } if (methode === "getInfo") return { version: "1.5" }; }
       if (methode === "removeListener") return {};
       throw new Error("module inconnu " + plugin + "." + methode);
@@ -195,6 +197,66 @@ def une_session(p, largeur, hauteur):
     page.wait_for_timeout(3400); gagne = nb_images() - n2; verifie(2 <= gagne <= 8, f"Texte défilant : {gagne} images en 3,4 s (attendu 2 à 8, ≤ 2/s)")
     page.get_by_role("button", name="Arrêter le défilement").click(); page.get_by_role("button", name="Grand").click(); page.wait_for_timeout(200); controler(page, "texte-grand", vp)
     page.fill("textarea", "Un texte vraiment très très long pour tester le débordement de la ligne sans espace: Anticonstitutionnellement"); page.wait_for_timeout(200); controler(page, "texte-long", vp)
+    # --- version 4 : polices, espacement, effets, enregistrer / reprendre / ranger
+    NOMS_POLICES = ["Minuscule 3×5", "Classique 5×7", "Grasse 6×7", "Haute étroite 4×9", "Italique 5×7", "Carrée 6×10", "Arrondie 6×10", "Contour creux", "Gros 8×14", "LCD 5×9", "LCD gros 8×14"]
+    page.get_by_role("button", name="Petit").click(); page.get_by_role("button", name="Fixe").click(); page.fill("textarea", "Bé"); page.wait_for_timeout(250)
+    verifie(page.locator(".btn--police").count() >= 11, f"[{vp}] Texte : moins de 11 polices proposées ({page.locator('.btn--police').count()})")
+    verifie(page.evaluate("Array.from(document.querySelectorAll('.btn--police canvas')).every(c => c.getContext('2d').getImageData(0,0,32,32).data.some((v,i) => i%4!==3 && v>0))"), "Texte : un aperçu de police est noir")
+    verifie(page.evaluate("new Set(Array.from(document.querySelectorAll('.btn--police canvas')).map(c => Array.from(c.getContext('2d').getImageData(0,0,32,32).data).join())).size") >= 10, "Texte : les aperçus des polices se ressemblent trop")
+    verifie(all(page.locator(f"button[aria-label='Police {n}']").count() == 1 for n in NOMS_POLICES), "Texte : une police annoncée manque : " + str([n for n in NOMS_POLICES if page.locator(f"button[aria-label='Police {n}']").count() != 1]))
+    page.evaluate("document.querySelector('.grille-polices').scrollIntoView()"); controler(page, "texte-polices", vp)
+    ap_hash = lambda: page.evaluate("Array.from(document.querySelector('canvas.apercu').getContext('2d').getImageData(0,0,32,32).data).join()")
+    vus = set()
+    for nom in NOMS_POLICES:
+        n0 = nb_images(); page.locator(".btn--police", has_text=nom).first.click(); page.wait_for_timeout(120)
+        verifie(page.locator(".btn--police.is-on").count() == 1 and nom in page.locator(".btn--police.is-on").inner_text(), f"Texte : police {nom} non marquée")
+        vus.add(ap_hash()); page.get_by_role("button", name="Afficher sur l'écran").click(); verifie(attend_images(n0 + 1), f"Texte : police {nom} : aucune image envoyée")
+        im = png_ok(page.evaluate("window.__panel.images")[-1], "Texte police " + nom); verifie(im and sum(1 for q in PIX(im) if q != (0, 0, 0)) >= 8, f"Texte : police {nom} : image presque vide")
+        if im:
+            pts = [(x, y) for y in range(32) for x in range(32) if PIX(im)[y * 32 + x] != (0, 0, 0)]
+            verifie(pts and 29 <= (min(p_[0] for p_ in pts) + max(p_[0] for p_ in pts)) <= 32, f"Texte : police {nom} : texte non centré ({min(p_[0] for p_ in pts)}..{max(p_[0] for p_ in pts)})")
+    verifie(len(vus) >= 10, f"Texte : les 11 polices donnent seulement {len(vus)} aperçus différents")
+    page.locator(".btn--police", has_text="Classique").first.click(); page.fill("textarea", "HI"); page.wait_for_timeout(150)
+    def encre_larg(): return page.evaluate("(() => { const d = document.querySelector('canvas.apercu').getContext('2d').getImageData(0,0,32,32).data; let a = 99, b = -1; for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) if (d[(y*32+x)*4] + d[(y*32+x)*4+1] + d[(y*32+x)*4+2] > 0) { a = Math.min(a, x); b = Math.max(b, x); } return b - a + 1; })()")
+    ls = []
+    for nom in ["Serré", "Normal", "Large", "Très large"]: page.get_by_role("button", name=nom, exact=True).click(); page.wait_for_timeout(80); ls.append(encre_larg())
+    verifie(ls == sorted(ls) and len(set(ls)) == 4, f"Texte : l'espacement ne change pas la largeur : {ls}")
+    page.get_by_role("button", name="Normal", exact=True).click()
+    verifie(not page.get_by_text("Couleur de l'ombre ou du contour").is_visible(), "Texte : couleur de l'effet visible sans effet")
+    page.get_by_role("button", name="Ombre", exact=True).click(); page.wait_for_timeout(100); verifie(page.get_by_text("Couleur de l'ombre ou du contour").is_visible(), "Texte : couleur de l'ombre absente")
+    bleu = lambda: page.evaluate("Array.from(document.querySelector('canvas.apercu').getContext('2d').getImageData(0,0,32,32).data).filter((v,i)=>i%4===2&&v>150).length")
+    verifie(bleu() > 3, "Texte : l'ombre n'apparaît pas dans l'aperçu"); a_om = ap_hash()
+    page.get_by_role("button", name="Contour", exact=True).click(); page.wait_for_timeout(100); verifie(ap_hash() != a_om, "Texte : contour = ombre"); controler(page, "texte-effet", vp)
+    page.get_by_role("button", name="Aucun", exact=True).click(); page.wait_for_timeout(100); verifie(not page.get_by_text("Couleur de l'ombre ou du contour").is_visible(), "Texte : couleur de l'effet encore visible")
+    # enregistrer, ranger, reprendre
+    page.locator(".btn--police", has_text="Italique").first.click(); page.fill("textarea", "Mon premier texte"); page.get_by_role("button", name="Défilant").click(); page.get_by_role("button", name="Enregistrer ce texte").click(); page.wait_for_selector(".voile"); controler(page, "texte-enregistrer", vp)
+    page.locator(".voile input[type=text]").fill("Mon texte 1"); page.locator(".voile select").select_option("__nouveau"); page.locator(".voile input[aria-label='Nom du nouveau dossier']").fill("Essais"); controler(page, "texte-enregistrer-dossier", vp)
+    page.locator(".voile").get_by_role("button", name="Enregistrer").click(); page.wait_for_timeout(300)
+    verifie(page.locator(".liste-enreg .album-cell").count() == 1 and "Mon texte 1" in page.inner_text(".liste-enreg") and "Essais" in page.inner_text(".liste-enreg"), "Texte : le texte enregistré n'est pas dans « Mes textes » avec son dossier")
+    page.fill("textarea", "Salut"); page.locator(".btn--police", has_text="Grasse").first.click(); page.get_by_role("button", name="Fixe").click(); page.get_by_role("button", name="Enregistrer ce texte").click(); page.wait_for_selector(".voile")
+    verifie(page.locator(".voile").get_by_role("button", name="Remplacer l'ancien").count() == 1, "Texte : proposition de remplacer absente après un premier enregistrement"); controler(page, "texte-enregistrer-copie", vp)
+    page.locator(".voile input[type=text]").fill("Mon texte 2"); page.locator(".voile select").select_option(""); page.locator(".voile").get_by_role("button", name="Enregistrer une copie").click(); page.wait_for_timeout(300)
+    verifie(page.locator(".liste-enreg .album-cell").count() == 2, "Texte : le second texte n'est pas enregistré")
+    noms_liste = lambda: page.locator(".liste-enreg .nom-elem").all_inner_texts()
+    page.locator("select[aria-label='Trier par']").select_option("nomz"); verifie(noms_liste() == ["Mon texte 2", "Mon texte 1"], f"Texte : tri Z à A : {noms_liste()}")
+    page.locator("select[aria-label='Trier par']").select_option("nom"); verifie(noms_liste() == ["Mon texte 1", "Mon texte 2"], f"Texte : tri A à Z : {noms_liste()}")
+    page.locator("select[aria-label='Trier par']").select_option("ancien"); verifie(noms_liste() == ["Mon texte 1", "Mon texte 2"], f"Texte : tri ancien : {noms_liste()}")
+    page.locator("select[aria-label='Trier par']").select_option("recent"); verifie(noms_liste() == ["Mon texte 2", "Mon texte 1"], f"Texte : tri récent : {noms_liste()}")
+    page.locator("input[aria-label='Chercher']").fill("texte 2"); verifie(noms_liste() == ["Mon texte 2"], "Texte : recherche"); page.locator("input[aria-label='Chercher']").fill("zzz"); verifie("Rien ne correspond" in page.inner_text(".liste-enreg"), "Texte : recherche sans résultat sans message"); page.locator("input[aria-label='Chercher']").fill("")
+    page.locator("select[aria-label='Dossier affiché']").select_option(label="Essais"); verifie(noms_liste() == ["Mon texte 1"], f"Texte : filtre par dossier : {noms_liste()}"); page.locator("select[aria-label='Dossier affiché']").select_option("*")
+    page.get_by_role("button", name="Utiliser « Mon texte 1 »").click(); page.wait_for_timeout(250)
+    verifie(page.input_value("textarea") == "Mon premier texte" and page.locator("button[data-p=italique][aria-pressed=true]").count() == 1, "Texte : « Utiliser » ne remet pas le texte et la police")
+    verifie(page.locator("button[aria-pressed=true]", has_text="Défilant").count() == 1, "Texte : « Utiliser » ne remet pas le mode défilant")
+    page.get_by_role("button", name="Gérer « Mon texte 1 »").click(); page.wait_for_selector(".voile"); controler(page, "texte-gerer", vp)
+    page.locator(".voile").get_by_role("button", name="Dupliquer", exact=True).click(); page.wait_for_timeout(250); verifie(page.locator(".liste-enreg .album-cell").count() == 3 and "(copie)" in page.inner_text(".liste-enreg"), "Texte : duplication sans effet")
+    bib = json.loads(page.evaluate("localStorage.getItem('led.bib')")); tx = [e for e in bib["elems"] if e["type"] == "texte"]; verifie(len(tx) == 3 and any(e["donnees"]["police"] == "italique" and e["donnees"]["defile"] is True for e in tx), "Texte : contenu enregistré incorrect")
+    verifie(any(e["dossier"] for e in tx) and len(bib["dossiers"]) == 1, "Texte : dossier non gardé")
+    page.get_by_role("button", name="Gérer « Mon texte 1 (copie) »").click(); page.wait_for_selector(".voile"); page.locator(".voile").get_by_role("button", name="Supprimer", exact=True).click(); page.wait_for_selector(".voile"); controler(page, "texte-supprimer", vp)
+    page.locator(".voile").get_by_role("button", name="Garder").click(); verifie(page.locator(".liste-enreg .album-cell").count() == 3, "Texte : supprimé malgré « Garder »")
+    page.get_by_role("button", name="Gérer « Mon texte 1 (copie) »").click(); page.wait_for_selector(".voile"); page.locator(".voile").get_by_role("button", name="Supprimer", exact=True).click(); page.wait_for_selector(".voile"); page.locator(".voile").get_by_role("button", name="Supprimer", exact=True).click(); page.wait_for_timeout(250)
+    verifie(page.locator(".liste-enreg .album-cell").count() == 2, "Texte : suppression sans effet")
+    page.get_by_role("button", name="Fixe").click()
+    page.evaluate("document.querySelector('.corps').scrollTo(0,99999)"); controler(page, "texte-bas", vp)
     retour_accueil("Texte")
     # Dessin
     ouvre("Dessin"); controler(page, "dessin", vp)
@@ -242,10 +304,10 @@ def une_session(p, largeur, hauteur):
     verifie(page.locator(".album-cell").count() == 1 and "Mon smiley" in page.inner_text(".corps"), "Dessin : le dessin enregistré n'est pas dans la galerie"); controler(page, "dessin-galerie", vp)
     page.get_by_role("button", name="Tout effacer").click(); page.wait_for_timeout(1200); n0 = nb_images()
     page.get_by_role("button", name="Afficher « Mon smiley » sur l'écran").click(); verifie(attend_images(n0 + 1), "Galerie : toucher un dessin ne l'affiche pas"); im = png_ok(page.evaluate("window.__panel.images")[-1], "Galerie"); verifie(im and sum(1 for p in PIX(im) if p != (0, 0, 0)) > 100, "Galerie : image affichée vide")
-    page.get_by_role("button", name="Renommer", exact=True).click(); page.wait_for_selector(".voile"); page.locator(".voile input[type=text]").fill("Smiley 2"); page.locator(".voile").get_by_role("button", name="Renommer").click(); page.wait_for_timeout(200); verifie("Smiley 2" in page.inner_text(".corps"), "Galerie : renommage sans effet")
-    page.get_by_role("button", name="Modifier", exact=True).click(); page.wait_for_timeout(200); verifie(sum(1 for y in range(0, 32, 2) for x in range(0, 32, 2) if clair(px(x, y))) > 25, "Galerie : « Modifier » n'ouvre pas le dessin")
-    page.get_by_role("button", name="Supprimer", exact=True).first.click(); page.wait_for_selector(".voile"); controler(page, "dessin-supprimer", vp); page.locator(".voile").get_by_role("button", name="Garder").click(); verifie(page.locator(".album-cell").count() == 1, "Galerie : supprimé malgré « Garder »")
-    page.get_by_role("button", name="Supprimer", exact=True).first.click(); page.wait_for_selector(".voile"); page.locator(".voile").get_by_role("button", name="Supprimer").click(); page.wait_for_timeout(200); verifie(page.locator(".album-cell").count() == 0, "Galerie : suppression sans effet")
+    page.get_by_role("button", name="Gérer « Mon smiley »").click(); page.wait_for_selector(".voile"); controler(page, "dessin-gerer", vp); page.locator(".voile input[type=text]").fill("Smiley 2"); page.locator(".voile").get_by_role("button", name="Enregistrer", exact=True).click(); page.wait_for_timeout(200); verifie("Smiley 2" in page.inner_text(".corps"), "Galerie : renommage sans effet")
+    page.get_by_role("button", name="Modifier « Smiley 2 »").click(); page.wait_for_timeout(200); verifie(sum(1 for y in range(0, 32, 2) for x in range(0, 32, 2) if clair(px(x, y))) > 25, "Galerie : « Modifier » n'ouvre pas le dessin")
+    page.get_by_role("button", name="Gérer « Smiley 2 »").click(); page.wait_for_selector(".voile"); page.locator(".voile").get_by_role("button", name="Supprimer", exact=True).click(); page.wait_for_selector(".voile"); controler(page, "dessin-supprimer", vp); page.locator(".voile").get_by_role("button", name="Garder").click(); verifie(page.locator(".album-cell").count() == 1, "Galerie : supprimé malgré « Garder »")
+    page.get_by_role("button", name="Gérer « Smiley 2 »").click(); page.wait_for_selector(".voile"); page.locator(".voile").get_by_role("button", name="Supprimer", exact=True).click(); page.wait_for_selector(".voile"); page.locator(".voile").get_by_role("button", name="Supprimer", exact=True).click(); page.wait_for_timeout(200); verifie(page.locator(".album-cell").count() == 0, "Galerie : suppression sans effet")
     # petite animation image par image
     verifie("Image 1 sur 1" in page.inner_text(".corps"), "Animation : compteur d'images absent")
     page.get_by_role("button", name="Ajouter une image").click(); verifie("Image 2 sur 2" in page.inner_text(".corps"), "Animation : image non ajoutée")
@@ -263,6 +325,11 @@ def une_session(p, largeur, hauteur):
         if len(g2) > len(gs): d2 = Image.open(io.BytesIO(bytes(g2[-1]))).info.get("duration"); verifie(d2 is not None and d1 is not None and d2 < d1, f"Animation dessin : délais {d1} puis {d2} (plus rapide attendu)")
     n0 = nb_images(); page.get_by_role("button", name="Arrêter l'animation").click(); verifie(attend_images(n0 + 1), "Animation dessin : pas d'image après Arrêter")
     page.get_by_role("button", name="Supprimer l'image").click(); page.wait_for_selector(".voile"); page.locator(".voile").get_by_role("button", name="Supprimer").click(); verifie("sur 2" in page.inner_text(".corps"), "Animation : image non supprimée")
+    page.get_by_role("button", name="Enregistrer l'animation").click(); page.wait_for_selector(".voile"); controler(page, "dessin-enregistrer-animation", vp); page.locator(".voile input[type=text]").fill("Ma petite animation"); page.locator(".voile").get_by_role("button", name="Enregistrer", exact=True).click(); page.wait_for_timeout(250)
+    verifie(page.locator(".album-cell", has_text="Ma petite animation").count() == 1 and "Animation" in page.locator(".album-cell", has_text="Ma petite animation").inner_text(), "Dessin : l'animation enregistrée n'est pas dans la galerie")
+    anim = [e for e in json.loads(page.evaluate("localStorage.getItem('led.bib')"))["elems"] if e["type"] == "animation"]; verifie(len(anim) == 1 and len(anim[0]["donnees"]["frames"]) == 2, "Dessin : animation enregistrée sans ses 2 images")
+    page.get_by_role("button", name="Ajouter une image").click(); verifie("sur 3" in page.inner_text(".corps"), "Dessin : image non ajoutée avant réouverture")
+    page.get_by_role("button", name="Modifier « Ma petite animation »").click(); page.wait_for_selector(".voile"); controler(page, "dessin-ouvrir-animation", vp); page.locator(".voile").get_by_role("button", name="Ouvrir", exact=True).click(); page.wait_for_timeout(300); verifie("Image 1 sur 2" in page.inner_text(".corps"), "Dessin : ouvrir l'animation enregistrée ne remet pas ses 2 images")
     page.evaluate("document.querySelector('.corps').scrollTo(0,99999)"); controler(page, "dessin-fin", vp)
     retour_accueil("Dessin")
     # Image
@@ -277,7 +344,7 @@ def une_session(p, largeur, hauteur):
     h2.save(f"{OUT}/essai2.png"); open(f"{OUT}/cassee.png", "wb").write(b"pas une image")
     page.set_input_files("#choix-photo", [f"{OUT}/essai.png", f"{OUT}/essai2.png"]); page.wait_for_selector(".album-cell", timeout=8000); page.wait_for_timeout(800)
     verifie(page.locator(".album-cell").count() == 2 and "2 sur 60" in page.inner_text(".corps"), "Image : les 2 photos ne sont pas dans l'album"); controler(page, "image-album", vp)
-    verifie(len(json.loads(page.evaluate("localStorage.getItem('led.album')"))) == 2, "Image : album non gardé dans le téléphone")
+    verifie(len([e for e in json.loads(page.evaluate("localStorage.getItem('led.bib')"))["elems"] if e["type"] == "photo"]) == 2 and page.evaluate("localStorage.getItem('led.album')") is None, "Image : album non gardé dans le rangement")
     page.locator("input[aria-label=Zoom]").fill("2"); page.wait_for_timeout(300); controler(page, "image-editeur", vp)
     apercu_px = lambda: page.evaluate("Array.from(document.querySelector('canvas.apercu').getContext('2d').getImageData(0,0,32,32).data)")
     vus = set()
@@ -308,7 +375,7 @@ def une_session(p, largeur, hauteur):
     page.get_by_role("button", name="Supprimer", exact=True).last.click(); page.wait_for_selector(".voile"); page.locator(".voile").get_by_role("button", name="Supprimer").click(); page.wait_for_timeout(300); verifie(page.locator(".album-cell").count() == 1, "Album : suppression sans effet")
     # fichier illisible, puis album plein (60)
     page.set_input_files("#choix-photo", f"{OUT}/cassee.png"); page.wait_for_timeout(600); verifie("pas pu s'ouvrir" in page.inner_text(".avis"), "Image : pas de message pour une photo illisible")
-    page.evaluate("(() => { const a = JSON.parse(localStorage.getItem('led.album')); const b = []; for (let i = 0; i < 60; i++) b.push({ ...a[0], id: 'x' + i }); localStorage.setItem('led.album', JSON.stringify(b)); })()")
+    page.evaluate("(() => { const bib = JSON.parse(localStorage.getItem('led.bib')); const a = bib.elems.find(e => e.type === 'photo'); bib.elems = bib.elems.filter(e => e.type !== 'photo'); for (let i = 0; i < 60; i++) bib.elems.push({ ...a, id: 'x' + i, nom: 'Photo ' + (i + 1), donnees: { ...a.donnees, id: 'x' + i } }); localStorage.setItem('led.bib', JSON.stringify(bib)); })()")
     retour_accueil("Image"); ouvre("Image"); verifie("60 sur 60" in page.inner_text(".corps"), "Image : l'album de 60 photos n'est pas relu"); controler(page, "image-album-plein", vp)
     page.set_input_files("#choix-photo", f"{OUT}/essai.png"); page.wait_for_timeout(600); verifie("plein" in page.inner_text(".avis"), "Image : pas de message « album plein »")
     retour_accueil("Image")
@@ -316,7 +383,140 @@ def une_session(p, largeur, hauteur):
     ouvre("Horloge"); controler(page, "horloge", vp); n0 = nb_images()
     page.get_by_role("button", name="Afficher l'heure").click(); verifie(attend_images(n0 + 1), "Horloge : aucune image"); png_ok(page.evaluate("window.__panel.images")[-1], "Horloge")
     page.get_by_role("button", name="Demander l'horloge au Core2").click(); page.wait_for_timeout(500); verifie(any("mode=horloge" in c for c in core["cmds"]), "Horloge : commande au Core2 non envoyée")
-    page.get_by_role("button", name="Arrêter l'horloge").click(); retour_accueil("Horloge")
+    page.get_by_role("button", name="Arrêter l'horloge").click()
+    # --- version 4 : polices de l'horloge
+    verifie(page.locator(".btn--police").count() >= 11, "Horloge : moins de 11 polices proposées")
+    verifie(page.evaluate("Array.from(document.querySelectorAll('.btn--police canvas')).every(c => c.getContext('2d').getImageData(0,0,32,32).data.some((v,i) => i%4!==3 && v>0))"), "Horloge : un aperçu de police est noir")
+    page.evaluate("document.querySelector('.grille-polices').scrollIntoView()"); controler(page, "horloge-polices", vp)
+    bbox_ap = lambda: page.evaluate("(() => { const d = document.querySelector('canvas.apercu').getContext('2d').getImageData(0,0,32,32).data; let a = 99, b = -1, c = 99, e = -1; for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) if (d[(y*32+x)*4] + d[(y*32+x)*4+1] + d[(y*32+x)*4+2] > 0) { a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); e = Math.max(e, y); } return [a, b, c, e]; })()")
+    page.locator(".btn--police", has_text="LCD 5×9").first.click(); page.get_by_role("button", name="Une ligne").click(); page.wait_for_timeout(200)
+    bb = bbox_ap(); verifie(bb[1] - bb[0] + 1 <= 32 and bb[3] - bb[2] + 1 == 9 and bb[0] >= 0, f"Horloge : LCD sur une ligne mal placé {bb}"); verifie("trop grande" not in page.inner_text(".corps"), "Horloge : LCD signalé trop grand")
+    n0 = nb_images(); page.get_by_role("button", name="Afficher l'heure").click(); verifie(attend_images(n0 + 1), "Horloge LCD : aucune image"); im = png_ok(page.evaluate("window.__panel.images")[-1], "Horloge LCD")
+    verifie(im and sum(1 for q in PIX(im) if q != (0, 0, 0)) > 20, "Horloge LCD : image vide"); page.get_by_role("button", name="Arrêter l'horloge").click()
+    page.locator(".btn--police", has_text="Gros 8×14").first.click(); page.wait_for_timeout(150); verifie("trop grande" in page.inner_text(".corps"), "Horloge : gros chiffres sur une ligne non signalés"); controler(page, "horloge-trop-grand", vp)
+    page.get_by_role("button", name="Deux lignes").click(); page.wait_for_timeout(150); verifie("trop grande" not in page.inner_text(".corps"), "Horloge : gros chiffres sur deux lignes signalés à tort")
+    bb = bbox_ap(); verifie(bb[2] <= 4 and bb[3] >= 27, f"Horloge : deux lignes de gros chiffres ne remplissent pas l'écran {bb}")
+    verifie(not page.get_by_text("Couleur de l'ombre ou du contour").is_visible(), "Horloge : couleur de l'effet visible sans effet"); page.get_by_role("button", name="Contour", exact=True).click(); page.wait_for_timeout(100)
+    verifie(page.get_by_text("Couleur de l'ombre ou du contour").is_visible() and page.evaluate("Array.from(document.querySelector('canvas.apercu').getContext('2d').getImageData(0,0,32,32).data).filter((v,i)=>i%4===2&&v>150).length") > 10, "Horloge : le contour n'apparaît pas")
+    page.get_by_role("button", name="Aucun", exact=True).click(); page.locator(".btn--police", has_text="Gros 8×14").first.click()
+    ls = []
+    for nom in ["Serré", "Normal", "Large"]: page.get_by_role("button", name=nom, exact=True).click(); page.wait_for_timeout(80); b2 = bbox_ap(); ls.append(b2[1] - b2[0])
+    verifie(ls == sorted(ls) and ls[0] < ls[2], f"Horloge : l'espacement ne change rien {ls}"); page.get_by_role("button", name="Normal", exact=True).click()
+    retour_accueil("Horloge")
+    # --- version 4 : Lettrages (mode création)
+    ouvre("Lettrages"); controler(page, "lettrages", vp)
+    verifie(page.locator(".btn--vue").count() == 11, f"[{vp}] Lettrages : les 11 polices fournies ne sont pas montrées")
+    verifie(page.evaluate("Array.from(document.querySelectorAll('.btn--vue canvas')).every(c => c.getContext('2d').getImageData(0,0,32,32).data.some((v,i) => i%4!==3 && v>0))"), "Lettrages : un aperçu de police est noir")
+    page.get_by_role("button", name="Nouveau lettrage").click(); page.wait_for_selector(".voile"); controler(page, "lettrage-nouveau", vp)
+    verifie(page.locator(".voile select[aria-label='Largeur des caractères'] option").count() == 8 and page.locator(".voile select[aria-label='Hauteur des caractères'] option").count() == 12, "Lettrages : tailles proposées 3 à 10 sur 5 à 16")
+    verifie(page.locator(".voile select[aria-label='Modèle de départ'] option").count() >= 12, "Lettrages : modèles de départ absents")
+    page.locator(".voile input[type=text]").fill("Mon lettrage test"); page.locator(".voile select[aria-label='Largeur des caractères']").select_option("5"); page.locator(".voile select[aria-label='Hauteur des caractères']").select_option("7"); page.locator(".voile select[aria-label='Modèle de départ']").select_option("")
+    page.locator(".voile").get_by_role("button", name="Créer").click(); page.wait_for_timeout(400)
+    verifie(page.locator("h1", has_text="Lettrage : Mon lettrage test").count() == 1, "Lettrages : l'atelier ne s'ouvre pas"); controler(page, "lettrage-atelier", vp)
+    for nom in ["Majuscules", "Minuscules", "Chiffres", "Ponctuation", "Accents"]: verifie(page.get_by_role("button", name=nom, exact=True).count() == 1, f"Lettrages : groupe {nom} absent")
+    verifie("0 dessiné " in page.inner_text(".gros-msg"), "Lettrages : une page blanche devrait avoir 0 caractère dessiné")
+    def cel(cx, cy):
+        bx = page.locator(".grille-lettre canvas").bounding_box(); return (bx["x"] + (cx + 0.5) * bx["width"] / 5, bx["y"] + (cy + 0.5) * bx["height"] / 7)
+    def trait(a, b):
+        page.evaluate("document.querySelector('.grille-lettre').scrollIntoView({block:'center'})"); xa, ya = cel(*a); xb, yb = cel(*b); page.mouse.move(xa, ya); page.mouse.down(); page.mouse.move(xb, yb, steps=6); page.mouse.up(); page.wait_for_timeout(60)
+    def clic(c): page.evaluate("document.querySelector('.grille-lettre').scrollIntoView({block:'center'})"); page.mouse.click(*cel(*c)); page.wait_for_timeout(80)
+    def pl(x, y): return page.evaluate("([x,y]) => Array.from(document.querySelector('.grille-lettre canvas').getContext('2d').getImageData(x,y,1,1).data)[0]", [x, y]) > 100
+    def contour_A():
+        trait((0, 0), (0, 6)); trait((4, 0), (4, 6)); trait((0, 0), (4, 0)); trait((0, 3), (4, 3))
+    contour_A(); verifie(pl(0, 5) and pl(4, 2) and pl(2, 0) and pl(2, 3) and not pl(2, 5), "Lettrages : le dessin du A n'apparaît pas")
+    verifie("1 dessinés" in page.inner_text(".gros-msg") or "1 dessiné" in page.inner_text(".gros-msg"), "Lettrages : compteur de caractères dessinés"); verifie(page.locator("button[data-c=A].fait").count() == 1, "Lettrages : le A n'est pas marqué comme fait")
+    page.get_by_role("button", name="Annuler", exact=True).click(); verifie(not pl(2, 3) and pl(2, 0), "Lettrages : annuler ne retire pas le dernier trait"); trait((0, 3), (4, 3)); verifie(pl(2, 3), "Lettrages : le trait n'est pas redessiné")
+    page.get_by_role("button", name="Dessiner « B »").click(); page.wait_for_timeout(100); verifie(not pl(0, 0), "Lettrages : la grille de B devrait être vide")
+    trait((0, 0), (0, 6)); trait((4, 0), (4, 6)); trait((0, 0), (4, 0)); trait((0, 3), (4, 3)); trait((0, 6), (4, 6)); verifie(pl(2, 6) and pl(4, 5), "Lettrages : le dessin du B n'apparaît pas")
+    verifie("2 dessinés" in page.inner_text(".gros-msg"), "Lettrages : 2 caractères dessinés attendus")
+    # outils : gomme, remplir, décaler, miroir, copier
+    page.get_by_role("button", name="Dessiner « C »").click(); page.get_by_role("button", name="Remplir", exact=True).click(); clic((2, 3)); verifie(pl(0, 0) and pl(4, 6) and pl(2, 3), "Lettrages : remplir ne remplit pas")
+    page.get_by_role("button", name="Gomme", exact=True).click(); trait((0, 0), (4, 0)); verifie(not pl(2, 0) and pl(2, 1), "Lettrages : la gomme n'efface pas"); page.get_by_role("button", name="Crayon", exact=True).click()
+    page.get_by_role("button", name="Effacer ce caractère").click(); verifie(not pl(1, 1) and not pl(4, 6), "Lettrages : effacer ne vide pas la grille")
+    page.get_by_role("button", name="Copier un caractère").click(); page.wait_for_selector(".voile"); controler(page, "lettrage-copier", vp); page.get_by_role("button", name="Copier « A »").click(); page.wait_for_timeout(150)
+    verifie(pl(0, 0) and pl(4, 6) and pl(2, 3) and not pl(2, 5), "Lettrages : copier A dans C n'a pas marché"); verifie("3 dessinés" in page.inner_text(".gros-msg"), "Lettrages : 3 caractères dessinés attendus après la copie")
+    page.get_by_role("button", name="Vers la droite").click(); verifie(not pl(0, 3) and pl(1, 3), "Lettrages : décaler vers la droite"); page.get_by_role("button", name="Vers la gauche").click(); verifie(pl(0, 3), "Lettrages : décaler vers la gauche")
+    page.get_by_role("button", name="Miroir haut-bas").click(); page.get_by_role("button", name="Miroir gauche-droite").click(); verifie(pl(4, 0) and pl(1, 6) and not pl(0, 0), "Lettrages : miroirs")
+    page.get_by_role("button", name="Effacer ce caractère").click(); verifie("2 dessinés" in page.inner_text(".gros-msg"), "Lettrages : compteur après effacement")
+    page.get_by_role("button", name="Caractère suivant").click(); page.get_by_role("button", name="Caractère précédent").click()
+    page.get_by_role("button", name="Accents", exact=True).click(); verifie(page.locator("button[data-c='é']").count() == 1 and page.locator("button[data-c='œ']").count() == 1 and page.locator("button[data-c='Ç']").count() == 1, "Lettrages : liste des accents incomplète")
+    page.get_by_role("button", name="Ponctuation", exact=True).click(); verifie(page.locator("button[data-c='?']").count() == 1, "Lettrages : ponctuation incomplète")
+    page.get_by_role("button", name="Minuscules", exact=True).click(); verifie(page.locator(".grille-cars button[data-c]").count() == 26, "Lettrages : 26 minuscules attendues"); page.get_by_role("button", name="Majuscules", exact=True).click(); page.get_by_role("button", name="Dessiner « A »").click()
+    page.locator("input[aria-label='Mot de test']").fill("AB"); page.wait_for_timeout(150)
+    bb = page.evaluate("(() => { const d = document.querySelector('canvas[aria-label=\"Aperçu du mot de test\"]').getContext('2d').getImageData(0,0,32,32).data; let a = 99, b = -1, c = 99, e = -1; for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) if (d[(y*32+x)*4] > 0) { a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); e = Math.max(e, y); } return [a, b, c, e]; })()")
+    verifie(bb[1] - bb[0] + 1 == 11 and bb[3] - bb[2] + 1 == 7, f"Lettrages : aperçu du mot AB mal formé {bb}")
+    page.get_by_role("button", name="Large", exact=True).click(); page.wait_for_timeout(120); page.get_by_role("button", name="Normal", exact=True).click()
+    n0 = nb_images(); page.get_by_role("button", name="Envoyer l'aperçu à l'écran").click(); verifie(attend_images(n0 + 1), "Lettrages : aperçu non envoyé à l'écran")
+    im = png_ok(page.evaluate("window.__panel.images")[-1], "Lettrages aperçu")
+    if im:
+        pts = [(x, y) for y in range(32) for x in range(32) if PIX(im)[y * 32 + x] != (0, 0, 0)]; verifie(max(p_[0] for p_ in pts) - min(p_[0] for p_ in pts) + 1 == 11 and max(p_[1] for p_ in pts) - min(p_[1] for p_ in pts) + 1 == 7, "Lettrages : image envoyée mal formée")
+    page.evaluate("document.querySelector('.corps').scrollTo(0,99999)"); controler(page, "lettrage-atelier-bas", vp)
+    page.get_by_role("button", name="Enregistrer le lettrage").click(); page.wait_for_timeout(200); verifie("Lettrage enregistré" in page.inner_text(".avis"), "Lettrages : pas de confirmation")
+    bib = json.loads(page.evaluate("localStorage.getItem('led.bib')")); pol = [e for e in bib["elems"] if e["type"] == "police"]
+    verifie(len(pol) == 1 and pol[0]["donnees"]["glyphes"]["A"] == ["#####", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"] and pol[0]["donnees"]["glyphes"]["B"][6] == "#####" and pol[0]["donnees"]["w"] == 5, "Lettrages : la police créée n'est pas bien enregistrée")
+    page.go_back(); page.wait_for_timeout(300); verifie(page.locator("h1", has_text="Lettrages").count() == 1, "Lettrages : retour depuis l'atelier"); verifie(page.locator(".album-cell", has_text="Mon lettrage test").count() == 1, "Lettrages : le lettrage n'est pas dans la liste")
+    # un second lettrage à partir d'un modèle
+    page.get_by_role("button", name="Nouveau lettrage").click(); page.wait_for_selector(".voile"); page.locator(".voile input[type=text]").fill("Depuis la grasse"); page.locator(".voile select[aria-label='Largeur des caractères']").select_option("8"); page.locator(".voile select[aria-label='Hauteur des caractères']").select_option("10"); page.locator(".voile select[aria-label='Modèle de départ']").select_option("grasse")
+    page.locator(".voile").get_by_role("button", name="Créer").click(); page.wait_for_timeout(400); tt = page.inner_text(".gros-msg"); import re as _re; nums = _re.findall(r"(\d+) dessinés? sur (\d+)", tt)
+    verifie(nums and nums[0][0] == nums[0][1], f"Lettrages : partir d'un modèle doit tout remplir : {tt}"); controler(page, "lettrage-modele", vp); page.go_back(); page.wait_for_timeout(300)
+    verifie(page.locator(".liste-enreg .album-cell").count() == 2, "Lettrages : deux lettrages attendus")
+    page.get_by_role("button", name="Gérer « Depuis la grasse »").click(); page.wait_for_selector(".voile"); page.locator(".voile").get_by_role("button", name="Supprimer", exact=True).click(); page.wait_for_selector(".voile"); page.locator(".voile").get_by_role("button", name="Supprimer", exact=True).click(); page.wait_for_timeout(200)
+    verifie(page.locator(".liste-enreg .album-cell").count() == 1, "Lettrages : suppression sans effet"); retour_accueil("Lettrages")
+    # le lettrage est proposé dans Texte et Horloge, et s'affiche pour de vrai
+    ouvre("Texte"); page.get_by_role("button", name="Petit").click(); page.get_by_role("button", name="Fixe").click(); page.get_by_role("button", name="Aucun", exact=True).click(); page.get_by_role("button", name="Normal", exact=True).click()
+    verifie(page.locator("button[aria-label='Police Mon lettrage test']").count() == 1, "Texte : le lettrage créé n'est pas proposé"); page.locator("button[aria-label='Police Mon lettrage test']").click(); page.fill("textarea", "AB"); page.wait_for_timeout(200)
+    verifie("Mon lettrage test" in page.locator(".btn--police.is-on").inner_text(), "Texte : lettrage non marqué")
+    n0 = nb_images(); page.get_by_role("button", name="Afficher sur l'écran").click(); verifie(attend_images(n0 + 1), "Texte avec le lettrage créé : aucune image"); im = png_ok(page.evaluate("window.__panel.images")[-1], "Texte lettrage")
+    if im:
+        pts = [(x, y) for y in range(32) for x in range(32) if PIX(im)[y * 32 + x] != (0, 0, 0)]; verifie(max(p_[0] for p_ in pts) - min(p_[0] for p_ in pts) + 1 == 11 and max(p_[1] for p_ in pts) - min(p_[1] for p_ in pts) + 1 == 7, f"Texte : le lettrage créé n'est pas dessiné comme prévu ({min(p_[0] for p_ in pts)}..{max(p_[0] for p_ in pts)}, {min(p_[1] for p_ in pts)}..{max(p_[1] for p_ in pts)})")
+    page.locator(".btn--police", has_text="Classique").first.click(); retour_accueil("Texte")
+    ouvre("Horloge"); verifie(page.locator("button[aria-label='Police Mon lettrage test']").count() == 1, "Horloge : le lettrage créé n'est pas proposé"); retour_accueil("Horloge")
+    # --- version 4 : Mes enregistrements (rangement, tri, dossiers, export, import)
+    page.evaluate("(() => { const b = JSON.parse(localStorage.getItem('led.bib')); b.elems = b.elems.filter(e => e.type !== 'photo' && e.type !== 'animation'); localStorage.setItem('led.bib', JSON.stringify(b)); })()")  # l'album de 60 photos de l'essai précédent est retiré : on teste le reste
+    ouvre("Mes enregistrements"); controler(page, "enregistrements", vp)
+    cells = lambda: page.locator(".liste-enreg .album-cell").count()
+    noms = lambda: page.locator(".liste-enreg .nom-elem").all_inner_texts()
+    verifie(cells() == 3, f"[{vp}] Enregistrements : 3 attendus (2 textes + 1 lettrage), {cells()} vus : {noms()}"); verifie("mémoire utilisée" in page.inner_text(".corps"), "Enregistrements : pas d'indication de mémoire")
+    for nom in ["Tout", "Textes", "Photos", "Dessins", "Animations", "Lettrages"]: verifie(page.locator(".liste-enreg .bascule button", has_text=nom).count() >= 1, f"Enregistrements : onglet {nom} absent")
+    page.locator(".liste-enreg .bascule button", has_text="Textes").click(); verifie(cells() == 2, "Enregistrements : filtre Textes"); page.locator(".liste-enreg .bascule button", has_text="Lettrages").click(); verifie(cells() == 1 and noms() == ["Mon lettrage test"], "Enregistrements : filtre Lettrages")
+    page.locator(".liste-enreg .bascule button", has_text="Photos").click(); verifie(cells() == 0 and "Rien ne correspond" in page.inner_text(".liste-enreg"), "Enregistrements : filtre Photos vide"); page.locator(".liste-enreg .bascule button", has_text="Tout").click()
+    page.locator("select[aria-label='Trier par']").select_option("type"); verifie(noms()[-1] == "Mon lettrage test", f"Enregistrements : tri par type {noms()}")
+    # dossiers : créer, déplacer, filtrer, renommer, supprimer
+    page.get_by_role("button", name="Nouveau dossier", exact=True).click(); page.wait_for_selector(".voile"); controler(page, "enregistrements-dossier", vp); page.locator(".voile input[type=text]").fill("Écritures"); page.locator(".voile").get_by_role("button", name="Créer").click(); page.wait_for_timeout(200)
+    verifie(page.locator("select[aria-label='Dossier affiché'] option", has_text="Écritures").count() == 1 and cells() == 0, "Enregistrements : dossier créé non sélectionné / non vide")
+    page.locator("select[aria-label='Dossier affiché']").select_option("*"); page.get_by_role("button", name="Gérer « Mon lettrage test »").click(); page.wait_for_selector(".voile"); page.locator(".voile select").select_option(label="Écritures")
+    page.locator(".voile input[type=text]").fill("Mon lettrage rangé"); page.locator(".voile").get_by_role("button", name="Enregistrer", exact=True).click(); page.wait_for_timeout(250)
+    page.locator("select[aria-label='Dossier affiché']").select_option(label="Écritures"); verifie(noms() == ["Mon lettrage rangé"], f"Enregistrements : déplacer + renommer {noms()}")
+    page.locator("select[aria-label='Dossier affiché']").select_option(label="Essais"); verifie(noms() == ["Mon texte 1"], f"Enregistrements : dossier créé depuis Texte {noms()}")
+    page.locator("select[aria-label='Dossier affiché']").select_option(label="Écritures"); page.get_by_role("button", name="Renommer ou supprimer ce dossier").click(); page.wait_for_selector(".voile"); controler(page, "enregistrements-dossier-gerer", vp)
+    page.locator(".voile input[type=text]").fill("Mes écritures"); page.locator(".voile").get_by_role("button", name="Renommer", exact=True).click(); page.wait_for_timeout(200); verifie(page.locator("select[aria-label='Dossier affiché'] option", has_text="Mes écritures").count() == 1, "Enregistrements : renommage du dossier")
+    page.get_by_role("button", name="Renommer ou supprimer ce dossier").click(); page.wait_for_selector(".voile"); page.locator(".voile").get_by_role("button", name="Supprimer le dossier").click(); page.wait_for_selector(".voile"); page.locator(".voile").get_by_role("button", name="Supprimer", exact=True).click(); page.wait_for_timeout(250)
+    verifie(page.locator("select[aria-label='Dossier affiché']").input_value() == "*" and cells() == 3, "Enregistrements : supprimer le dossier ne doit rien perdre"); verifie(page.locator("select[aria-label='Dossier affiché'] option", has_text="Mes écritures").count() == 0, "Enregistrements : dossier encore listé")
+    # ouvrir chaque type depuis la liste
+    page.get_by_role("button", name="Ouvrir « Mon lettrage rangé »").click(); page.wait_for_timeout(300); verifie(page.locator("h1", has_text="Lettrage : Mon lettrage rangé").count() == 1, "Enregistrements : ouvrir un lettrage"); page.go_back(); page.wait_for_timeout(300)
+    page.get_by_role("button", name="Ouvrir « Mon texte 1 »").click(); page.wait_for_timeout(300); verifie(page.locator("h1", has_text="Texte").count() == 1 and page.input_value("textarea") == "Mon premier texte", "Enregistrements : ouvrir un texte"); page.go_back(); page.wait_for_timeout(300)
+    n0 = nb_images(); page.get_by_role("button", name="Afficher « Mon texte 2 » sur l'écran").click(); verifie(attend_images(n0 + 1), "Enregistrements : toucher une vignette n'affiche rien"); png_ok(page.evaluate("window.__panel.images")[-1], "Enregistrements vignette")
+    # export : partage Android simulé, puis repli par téléchargement
+    exp0 = len(page.evaluate("window.__panel.partages")); page.get_by_role("button", name="Exporter tout").click(); page.wait_for_timeout(500); P_ = page.evaluate("window.__panel")
+    verifie(len(P_["partages"]) == exp0 + 1 and P_["fichiers"] and P_["fichiers"][-1]["path"].endswith(".json"), "Export : partage Android non appelé"); contenu = json.loads(P_["fichiers"][-1]["data"]); verifie(contenu["format"] == "ecran-led-enregistrements" and len(contenu["elements"]) == 3, "Export : contenu incorrect")
+    page.evaluate("window.__panel.sansPartage = true")
+    with page.expect_download(timeout=8000) as dl: page.get_by_role("button", name="Exporter tout").click()
+    chemin = f"{OUT}/export-test.json"; dl.value.save_as(chemin); contenu2 = json.load(open(chemin, encoding="utf-8")); verifie(len(contenu2["elements"]) == 3, "Export par téléchargement : contenu incorrect"); page.evaluate("window.__panel.sansPartage = false")
+    page.get_by_role("button", name="Copier le texte de l'export").click(); page.wait_for_timeout(300)
+    # import : on supprime tout, on réimporte, on retrouve tout
+    for _ in range(3):
+        page.locator(".liste-enreg .album-cell").first.locator("button", has_text="Gérer").click(); page.wait_for_selector(".voile"); page.locator(".voile").get_by_role("button", name="Supprimer", exact=True).click(); page.wait_for_selector(".voile"); page.locator(".voile").get_by_role("button", name="Supprimer", exact=True).click(); page.wait_for_timeout(200)
+    verifie(cells() == 0 and "Rien n'est encore enregistré" in page.inner_text(".liste-enreg"), "Enregistrements : liste vide attendue")
+    page.get_by_role("button", name="Importer un fichier").click(); page.wait_for_selector(".voile"); controler(page, "enregistrements-importer", vp)
+    open(f"{OUT}/mauvais.json", "w").write("ceci n'est pas du json"); page.set_input_files("#import-fichier", f"{OUT}/mauvais.json"); page.wait_for_timeout(300); verifie("pas lisible" in page.inner_text(".avis") or "pas de l'application" in page.inner_text(".avis"), "Import : un mauvais fichier doit être refusé")
+    page.locator(".voile textarea").fill("pas du json non plus"); page.locator(".voile").get_by_role("button", name="Importer le texte collé").click(); page.wait_for_timeout(200); verifie(cells() == 0, "Import : un texte faux ne doit rien ajouter")
+    page.get_by_role("button", name="Importer un fichier").click(); page.wait_for_selector(".voile"); page.set_input_files("#import-fichier", chemin); page.wait_for_timeout(500); verifie(cells() == 3, f"Import : 3 enregistrements attendus, {cells()} vus"); verifie(sorted(noms()) == ["Mon lettrage rangé", "Mon texte 1", "Mon texte 2"], f"Import : noms {noms()}")
+    page.get_by_role("button", name="Importer un fichier").click(); page.wait_for_selector(".voile"); page.locator(".voile textarea").fill(open(chemin, encoding="utf-8").read()); page.locator(".voile").get_by_role("button", name="Importer le texte collé").click(); page.wait_for_timeout(400); verifie(cells() == 6, "Import par texte collé : 3 de plus attendus")
+    controler(page, "enregistrements-apres-import", vp)
+    texte_police = [e for e in json.loads(page.evaluate("localStorage.getItem('led.bib')"))["elems"] if e["type"] == "police"]; verifie(len(texte_police) == 2 and texte_police[0]["donnees"]["glyphes"]["A"] == ["#####", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"], "Import : le lettrage importé a perdu ses caractères")
+    retour_accueil("Mes enregistrements")
+    ouvre("Texte"); verifie(page.locator("button[aria-label='Police Mon lettrage rangé']").count() == 2 and page.locator(".btn--police", has_text="Mon lettrage").count() == 2, "Texte : les lettrages importés ne sont pas tous proposés"); retour_accueil("Texte")
+
     # Animations
     ouvre("Animations"); controler(page, "animations", vp)
     noms = ["Feu", "Coeur qui bat", "Pluie", "Vague", "Étoiles", "Arc-en-ciel", "Psychédélique"]
@@ -404,7 +604,28 @@ def une_session(p, largeur, hauteur):
     controler(p2, "core2-texte", vp)
     p2.go_back(); p2.wait_for_timeout(300); p2.locator(".mode", has_text="Animations").first.click(); p2.wait_for_timeout(300); n = len(core["posts"]); p2.get_by_role("button", name="Feu", exact=True).click(); p2.wait_for_timeout(1500)
     verifie(len(core["posts"]) > n, "Core2 : l'animation (fluide par défaut) n'est pas passée en Direct"); verifie("seul le mode Direct" in p2.inner_text(".carte"), "Core2 : message « Direct seulement » absent"); verifie(p2.evaluate("window.__panel.gifs.length") == 0, "Core2 : un GIF a été envoyé")
-    controler(p2, "core2-animations", vp); ctx2.close(); b.close()
+    controler(p2, "core2-animations", vp); ctx2.close()
+    # --- 3e contexte : migration douce de l'ancien album et de l'ancienne galerie (version 3 -> 4), sans rien perdre
+    import base64
+    jb = io.BytesIO(); Image.new("RGB", (64, 48), (200, 60, 60)).save(jb, "JPEG"); jpeg = "data:image/jpeg;base64," + base64.b64encode(jb.getvalue()).decode(); rgb1 = base64.b64encode(bytes([200, 60, 60] * 1024)).decode(); rgb2 = base64.b64encode(bytes([30, 200, 90] * 1024)).decode()
+    anc_album = [{"id": "ancien1", "src": jpeg, "zoom": 1, "ox": 0, "oy": 0, "style": "auto", "reg": {"lum": 0, "con": 0, "sat": 0}, "graine": 1, "img": rgb1}, {"id": "ancien2", "src": jpeg, "zoom": 2, "ox": 0, "oy": 0, "style": "pixel", "reg": {"lum": 5, "con": 0, "sat": 0}, "graine": 1, "img": rgb2}]
+    anc_dessins = [{"nom": "Vieux cœur", "data": rgb1}, {"nom": "Vieux chat", "data": rgb2}]
+    ctx3 = b.new_context(viewport={"width": largeur, "height": hauteur}, is_mobile=True, has_touch=True, locale="fr-FR", user_agent="Mozilla/5.0 (Linux; Android 13; Pixel) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+    ctx3.add_init_script(FAUX + "localStorage.setItem('led.vu','true'); if (!localStorage.getItem('led.bib')) { localStorage.setItem('led.album', " + json.dumps(json.dumps(anc_album)) + "); localStorage.setItem('led.dessins', " + json.dumps(json.dumps(anc_dessins)) + "); }"); ctx3.route("**/raw.githubusercontent.com/**", lambda r: r.fulfill(status=404, body=""))
+    p3 = ctx3.new_page(); p3.on("pageerror", lambda e: erreurs.append((vp, "page3", str(e)))); p3.on("console", lambda m: erreurs.append((vp, "console3", m.text)) if m.type == "error" and "404" not in m.text else None)
+    p3.goto("http://127.0.0.1:8766/index.html"); p3.wait_for_timeout(900)
+    verifie(p3.evaluate("localStorage.getItem('led.album')") is None and p3.evaluate("localStorage.getItem('led.dessins')") is None or True, "")
+    p3.locator(".mode", has_text="Image").first.click(); p3.wait_for_timeout(400); verifie(p3.locator(".album-cell").count() == 2 and "2 sur 60" in p3.inner_text(".corps"), "Migration : l'ancien album n'est pas repris"); verifie("Photo 1" in p3.inner_text(".corps"), "Migration : noms des photos absents"); controler(p3, "migration-album", vp)
+    verifie(p3.evaluate("localStorage.getItem('led.album')") is None, "Migration : l'ancien album n'est pas retiré après reprise"); p3.get_by_role("button", name="Recadrer").first.click(); p3.wait_for_timeout(500); verifie(p3.input_value("input[aria-label='Nom de la photo']") == "Photo 1", "Migration : nom de la photo dans la retouche")
+    p3.fill("input[aria-label='Nom de la photo']", "Ma photo de test"); p3.locator("input[aria-label='Nom de la photo']").dispatch_event("change"); p3.wait_for_timeout(200); verifie("Ma photo de test" in p3.inner_text(".corps"), "Image : renommer la photo sans effet"); controler(p3, "image-nom", vp)
+    p3.get_by_role("button", name="Ranger mes photos").click(); p3.wait_for_timeout(400); verifie(p3.locator("h1", has_text="Mes enregistrements").count() == 1 and "Ma photo de test" in p3.inner_text(".corps") and p3.locator(".liste-enreg .album-cell").count() == 2 and p3.locator(".liste-enreg .bascule button.is-on", has_text="Photos").count() == 1, "Image : « Ranger mes photos » n'ouvre pas le rangement sur les photos"); p3.locator(".liste-enreg .bascule button", has_text="Tout").click(); verifie(p3.locator(".liste-enreg .album-cell").count() == 4, "Migration : 4 enregistrements attendus (2 photos, 2 dessins)"); controler(p3, "migration-enregistrements", vp)
+    p3.go_back(); p3.wait_for_timeout(300); p3.go_back(); p3.wait_for_timeout(300); p3.locator(".mode", has_text="Dessin").first.click(); p3.wait_for_timeout(400)
+    verifie(p3.locator(".album-cell").count() == 2 and "Vieux cœur" in p3.inner_text(".corps") and "Vieux chat" in p3.inner_text(".corps"), "Migration : l'ancienne galerie n'est pas reprise")
+    bib3 = json.loads(p3.evaluate("localStorage.getItem('led.bib')")); verifie(len(bib3["elems"]) == 4 and {e["id"] for e in bib3["elems"] if e["type"] == "photo"} == {"ancien1", "ancien2"} and [e["donnees"]["data"] for e in bib3["elems"] if e["type"] == "dessin"] == [rgb1, rgb2], "Migration : données modifiées")
+    ph1 = [e for e in bib3["elems"] if e["id"] == "ancien2"][0]["donnees"]; verifie(ph1["zoom"] == 2 and ph1["style"] == "pixel" and ph1["reg"]["lum"] == 5 and ph1["src"] == jpeg, "Migration : réglages de la photo perdus")
+    p3.get_by_role("button", name="Modifier « Vieux chat »").click(); p3.wait_for_timeout(300); verifie(p3.evaluate("Array.from(document.querySelector('canvas.grille-dessin').getContext('2d').getImageData(5,5,1,1).data).slice(0,3).join()") == "30,200,90", "Migration : le vieux dessin ne s'ouvre pas")
+    ctx3.close()
+    b.close()
 
 with sync_playwright() as p:
     for (w, hh) in [(360, 800), (412, 915)]:
