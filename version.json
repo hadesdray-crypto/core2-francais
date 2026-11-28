@@ -1,6 +1,6 @@
 {
     "version": "3.1.50",
-    "bin": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/firmware/core2_francais.bin?v=f061845d044a",
+    "bin": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/firmware/core2_francais.bin?v=dcc0808b8e65",
     "changes": [
         "3.1.50 : HISTOIRES, PORTAIL, RENAISSANCE ET NOUVEL ENCLUME. Chaque personnage raconte maintenant sa vie par petites phrases selon son âge, et le soir ils se racontent leur journée. Un journal commun est consultable dans Perso > Journal (touchez l'aperçu), avec les relations entre personnages : cœur, éclair ou peur. Le portail du Savant reste visible en permanence, discret, et s'ouvre en grand à l'heure pile. Quand un personnage meurt, il renaît par le portail : un œuf ou un bébé apparaît chez le Savant puis rejoint sa pièce ; ses souvenirs principaux restent dans le journal. Enclume est entièrement redessiné : petit, trapu, rouge, bloc de métal en fusion aux fissures rougeoyantes, gros sourcils, bras courts et costauds. Quand il s'énerve, il tape du pied, rougit, fume, et son dos prend feu (jamais la tête). Nano est plus fin (environ 100 grains) avec un réglage Finesse de Nano (fin, normal, léger) et une baisse automatique si l'écran devient saccadé. Chaque personnage a ses petits sons, et un bouton Parler (bientôt) apparaît sur l'accueil.",
         "3.1.49 : GLISSER DE PIÈCE EN PIÈCE. Sur l'accueil, un glissement franc du doigt à gauche ou à droite (depuis le fond de la pièce ou le bord de l'écran) passe au personnage suivant ou précédent : Bulle, Enclume, Savant, Nano, puis Bulle. La nouvelle pièce entre en coulissant, et de petits points en bas montrent la pièce où l'on est. L'habitat suit le personnage (mode Auto). Chaque personnage garde sa propre vie : âge, faim, joie et énergie sont mis de côté quand on le quitte (figés) et retrouvés à son retour ; un personnage jamais visité commence par l'œuf. Caresses, tapotements, miroir, balle et caisse, objet du mur et portail du Savant fonctionnent comme avant : seul un geste long, droit et rapide sur le fond déclenche le glissement.",
@@ -167,17 +167,17 @@
         "version": "1.1",
         "html": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/app/index.html"
     },
-    "sha256": "f061845d044a608cab26b0618d8f95e1aa219040e68cb1790062f1c14740a156",
-    "size": 5513856,
+    "sha256": "dcc0808b8e652ab5eec9ad1de4d3fa86f56f2fcb91252794b76967fda11d723b",
+    "size": 5519936,
     "canal": "test",
     "notes": [
-        "3.1.49 : on glisse le doigt pour passer de pièce en pièce, chaque personnage garde sa vie",
-        "3.1.49 : GLISSER DE PIÈCE EN PIÈCE. Sur l'accueil, un glissement franc du doigt à gauche ou à droite (depuis le fond de la pièce ou le bord de l'éc...",
-        "3.1.48 : NOUVEAU PERSONNAGE « Nano » (4e choix dans Perso) : une boule de fluide fait de petits grains lumineux qui se transforme en douceur : serp..."
+        "Correction de la compilation : un nom de variable en conflit avec le processeur",
+        "3.1.50 : HISTOIRES, PORTAIL, RENAISSANCE ET NOUVEL ENCLUME. Chaque personnage raconte maintenant sa vie par petites phrases selon son âge, et le so...",
+        "3.1.49 : GLISSER DE PIÈCE EN PIÈCE. Sur l'accueil, un glissement franc du doigt à gauche ou à droite (depuis le fond de la pièce ou le bord de l'éc..."
     ],
     "build": {
-        "version": "3.1.49",
-        "run": "46201616743",
-        "commit": "433dba4f3610"
+        "version": "3.1.50",
+        "run": "46202824383",
+        "commit": "090eeac3e4c7"
     }
 }
