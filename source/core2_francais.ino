@@ -164,6 +164,7 @@ static const char* NOMS_CARACT[5] = {"Curieux", "Câlin", "Farceur", "Bougon", "
 enum Geste { G_AUCUN = 0, G_REGARDE, G_BAILLE, G_ETIRE, G_SAUT, G_CACHE, G_POINGS, G_EPAULES, G_CROISE, G_ASSIS, G_GRATTE, G_LOUPE, G_FIOLE, G_PORTAIL, G_EUREKA, G_NOTE,
   G_SERPENT, G_MAIN, G_OISEAU, G_CUBE, G_VAGUE, G_POINTES, G_NUAGE, G_COPIE };      // les 8 derniers sont les gestes de Nano (il se transforme)
 enum { FL_BOULE = 0, FL_SERPENT, FL_MAIN, FL_OISEAU, FL_CUBE, FL_VAGUE, FL_POINTES, FL_NUAGE, FL_COPIE, FL_FLAQUE, FL_NB };      // les formes de Nano (fluide.h)
+extern uint32_t prochaineMarche;      // défini plus bas (marche au sol)
 float copieX = 0, copieY = 0; int copieVar = 0;      // Nano copie un objet : sa place (mise à jour par objetsPhysique) et lequel (0 balle, 1 caisse, 2 gamelle)
 bool fluFormeOuverte(int f, bool tout = false) {      // les formes que Nano sait faire : elles se débloquent avec l'âge (bébé : boule, flaque, nuage ; enfant : + serpent, vague, pointes ; ado : + cube, oiseau ; adulte : + main, copie)
   if (tout) return true; const int ph = (int)phase();
