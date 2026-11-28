@@ -27,7 +27,7 @@
 #include "habitat.h"      // 3.1.48 : la pièce de chaque personnage (palettes, habitat automatique) ; en haut du fichier : le préprocesseur d'Arduino place les prototypes avant les types du programme
 #define NB_PERSOS 4      // personnages disponibles : Bulle, Enclume, Savant, Nano (4 emplacements en mémoire)
 
-#define VERSION_PROGRAMME "3.1.50"
+#define VERSION_PROGRAMME "3.1.51"
 #define SOURCE_MAJ "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/version.json"
 #define DEBUT_BIN "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/"
 #define SOURCE_MAJ_TEST "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/version.json"      // canal « test » (par défaut) : publié automatiquement après chaque compilation réussie de la branche corbeau
@@ -592,14 +592,7 @@ void vieDuPerso() {
   {   // son histoire de vie : de temps en temps une phrase selon son âge ; le soir (21 h) un récit croisé dans le journal
     static uint32_t prochaineHist = 0; if (!prochaineHist) prochaineHist = m + 90000;
     if (m > prochaineHist) { prochaineHist = m + 180000 + random(180000); if (phase() != OEUF && !veille && page == 0 && m > finParole && !pr::calme() && P.attitude != SOMMEIL) dire(histLigne(R.perso, (int)phase()), 4500); }
-    struct tm th;
-    if (W.heureValide && getLocalTime(&th, 0) && th.tm_hour == 21 && prefs.getInt("soir", -1) != th.tm_yday) {
-      prefs.putInt("soir", th.tm_yday);
-      const int a = th.tm_yday % NB_PERSOS, b = (a + 1 + (th.tm_yday / NB_PERSOS) % (NB_PERSOS - 1)) % NB_PERSOS;
-      noterJournal(a, String("à ") + FI[b].nom + " : " + CROISE[a]);
-      if (R.perso == a || R.perso == b) dire("Ce soir, on se raconte nos journées.", 5000);
-    }
-  }
+  }      // l'histoire du soir se raconte maintenant à la cafétéria (dîner)
   if (P.attitude != NORMALE && m > P.finAttitude) P.attitude = NORMALE;
   if (P.attitude == NORMALE) {
     if (R.actif[M_HEURE] && W.nuit && phase() != OEUF) P.attitude = SOMMEIL;
@@ -1737,6 +1730,7 @@ void renaissance(int c) {      // un personnage s'éteint : sa vie repart de zé
   noterJournal(c, String(FI[c].nom) + " s'éteint, content. Il renaît !");
   noterJournal(c, String("Dernier souvenir : ") + histLigne(c, 5));
   P.ageMin = 0; P.faim = 20; P.joie = 70; P.energie = 80; P.attitude = NORMALE; P.finAttitude = 0; sauverPerso();
+  CF[c].etat = CF_ABS; cafe = false;
   if (c != 2) changerPerso(2);      // on voit la renaissance dans le laboratoire
   page = 0; renaisPerso = c; renaisT0 = millis(); portailDebut = renaisT0; portailFin = renaisT0 + 7500; objT.actif = false;
   dire("Un œuf sort du portail !", 4500); jouer(S_RENAIS);
@@ -1752,7 +1746,10 @@ void changerPieceGlisse(int dir, int vers) {
     if (!snapTente) { snapTente = true; snapAnc.setColorDepth(cv.getColorDepth()); snapAnc.setPsram(true); snapOk = snapAnc.createSprite(320, 200); }
     if (snapOk && snapAnc.getBuffer()) { memcpy(snapAnc.getBuffer(), cv.getBuffer(), (size_t)320 * 200 * bp); copie = true; }      // l'image de la pièce qu'on quitte
   }
-  changerPerso(vers >= 0 ? vers : R.perso + dir); sauverReglages();
+  const int nb = NB_PERSOS + 1, cur = cafe ? NB_PERSOS : R.perso;      // les pièces : Bulle, Enclume, Savant, Nano, puis la cafétéria
+  int cible = (vers >= 0) ? vers : cur + dir; cible = ((cible % nb) + nb) % nb;
+  if (cible == NB_PERSOS) cafe = true; else { cafe = false; changerPerso(cible); }
+  sauverReglages();
   trDir = copie ? dir : 0; trT0 = millis(); bip(dir > 0 ? 700 : 600, 30);
 }
 static void composerGlisse() {      // la pièce suivante entre en coulissant : on assemble l'ancienne image (copie) et la nouvelle (dans cv), ligne par ligne
@@ -1774,8 +1771,247 @@ static void boutonParler() {
   if (actif) { cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(top_center); cv.setTextColor(C(255, 230, 120)); cv.drawString("Bientôt !", 296, 156); cv.setTextDatum(top_left); }
 }
 static void parlerAppui() { parlerFin = millis() + 3000; dire("Je t'écoute...", 3000); jouer(S_PARLER); }
-static void pointsPieces() {      // petits points en bas : la pièce où l'on est
-  for (int i = 0; i < NB_PERSOS; i++) { const int x = 160 + (i * 2 - (NB_PERSOS - 1)) * 7; if (i == R.perso) { cv.fillCircle(x, 195, 3, C(255, 255, 255)); cv.drawCircle(x, 195, 4, C(0, 230, 255)); } else cv.fillCircle(x, 195, 2, C(110, 120, 150)); }
+static void pointsPieces() {      // petits points en bas : la pièce où l'on est (4 personnages, puis la cafétéria)
+  const int cur = cafe ? NB_PERSOS : R.perso;
+  for (int i = 0; i <= NB_PERSOS; i++) { const int x = 160 + (i * 2 - NB_PERSOS) * 7; if (i == cur) { cv.fillCircle(x, 195, 3, C(255, 255, 255)); cv.drawCircle(x, 195, 4, C(0, 230, 255)); } else cv.fillCircle(x, 195, 2, i == NB_PERSOS ? C(230, 170, 90) : C(110, 120, 150)); }
+}
+int pageRetourRepas = 0;
+// ---------- Cafétéria (3.1.51) : pièce commune où les personnages vont manger aux heures de repas, se rencontrer et se raconter leur journée ----------
+bool cafe = false;                                      // on regarde la cafétéria (le personnage actif R.perso ne change pas)
+int repasMin[3] = {450, 720, 1140};                     // petit-déjeuner 7 h 30, déjeuner 12 h, dîner 19 h (réglables, page 38)
+static const char* const NOM_REPAS[3] = {"Petit-déjeuner", "Déjeuner", "Dîner"};
+enum { CF_ABS = 0, CF_ENTRE, CF_ATTEND, CF_MANGE, CF_PARLE, CF_PART, CF_FUIT, CF_PRET };
+struct CafeP { int8_t etat, siege; float x, y; uint32_t t0, colereFin; uint8_t bouchees, dit; };
+static CafeP CF[NMAX_PERSOS];
+static int8_t cafeSieges[6];
+static const int SG_X[6] = {46, 112, 208, 274, 80, 240}, SG_Y[6] = {112, 112, 112, 112, 152, 152};      // 3 places par table (deux au fond, une devant)
+static uint32_t repasT0 = 0, cafeProchaine = 0, cafeFinTxt = 0, cafeDerTick = 0; static int repasNo = -1, repasCle = -1, cafeQui = -1, cafeDernier = -1, cafeNbJr = 0, soirEtape = 0;
+static String cafeTxt;
+static int tableDe(int s) { return (s < 2 || s == 4) ? 0 : 1; }
+static uint32_t ageDe(int j) { return (j == R.perso) ? P.ageMin : PSL[j].ageMin; }
+static int phaseDe(int j) { const uint32_t a = ageDe(j); for (int i = 0; i < 6; i++) if (a < FIN_PHASE_MIN[i]) return i; return 5; }
+static float faimDe(int j) { return (j == R.perso) ? P.faim : PSL[j].faim; }
+static bool cafeApte(int j) { return phaseDe(j) >= 1 && renaisPerso != j; }      // ni œuf, ni personnage en renaissance
+bool cafeAbsentDeSaPiece(int j) { return repasT0 != 0 && j >= 0 && j < NMAX_PERSOS && CF[j].etat != CF_ABS; }
+static void cafeCharger() { for (int i = 0; i < 3; i++) { char k[8]; snprintf(k, sizeof(k), "rep%d", i); repasMin[i] = constrain(prefs.getInt(k, repasMin[i]), 0, 1439); } }
+static void cafeSauver() { for (int i = 0; i < 3; i++) { char k[8]; snprintf(k, sizeof(k), "rep%d", i); prefs.putInt(k, repasMin[i]); } }
+static void cafeDit(int qui, const String& t, bool journal) {      // une bulle de dialogue au-dessus de celui qui parle (et une ligne dans le journal)
+  cafeQui = qui; cafeTxt = t; cafeFinTxt = millis() + 4300; cafeDernier = qui;
+  if (journal && cafeNbJr < 7) { cafeNbJr++; noterJournal(qui, t); }
+}
+void lancerRepas(int no) {      // l'heure du repas (no = 0, 1, 2) ou « À table ! » (no = -1)
+  if (repasT0 != 0) return;
+  int ordre[NMAX_PERSOS], n = 0;
+  for (int j = 0; j < NB_PERSOS; j++) if (cafeApte(j)) ordre[n++] = j;
+  if (n == 0) return;
+  for (int a = 0; a < n; a++) for (int b = a + 1; b < n; b++) if (faimDe(ordre[b]) > faimDe(ordre[a])) { int t = ordre[a]; ordre[a] = ordre[b]; ordre[b] = t; }      // les plus affamés arrivent d'abord
+  repasT0 = millis(); repasNo = no; cafeNbJr = 0; soirEtape = 0; cafeQui = -1; cafeDernier = -1; cafeProchaine = repasT0 + 9000;
+  for (int s = 0; s < 6; s++) cafeSieges[s] = -1;
+  for (int j = 0; j < NMAX_PERSOS; j++) CF[j].etat = CF_ABS;
+  for (int k = 0; k < n; k++) { CafeP& c = CF[ordre[k]]; c.etat = CF_PRET; c.t0 = repasT0 + 800 + k * 4500; c.siege = -1; c.x = 8; c.y = 150; c.bouchees = 0; c.dit = 0; c.colereFin = 0; }
+  noterJournal(ordre[0], String(no >= 0 ? NOM_REPAS[no] : "À table") + " : " + FI[ordre[0]].nom + " arrive le premier");
+  if (!veille && cafe && page == 0) jouer(S_CAFE);
+}
+static int choisirSiege(int j, bool force) {      // le meilleur siège selon les relations ; -1 si personne n'est à l'aise (il attend)
+  int best = -1, bs = -9999;
+  for (int s = 0; s < 6; s++) { if (cafeSieges[s] >= 0) continue;
+    int sc = random(5);
+    for (int s2 = 0; s2 < 6; s2++) { const int o = cafeSieges[s2]; if (o < 0) continue;
+      const int aime = REL[j][o][RL_AMOUR] * 2 + REL[j][o][RL_AFF] / 2, hait = REL[j][o][RL_RIV] + REL[j][o][RL_PEUR] + REL[o][j][RL_RIV] / 2;
+      if (tableDe(s) == tableDe(s2)) sc += 5 + aime / 2 - hait; else sc += (hait > 20 ? hait / 3 : 0) - REL[j][o][RL_AMOUR] / 3;
+    }
+    if (sc > bs) { bs = sc; best = s; } }
+  if (!force && bs < -30) return -1;
+  return best;
+}
+static void cafeNourr(int j, int x, int y, int reste) {      // sa nourriture à lui : piles (Bulle), boulons (Enclume), fioles (Savant), poussière lumineuse (Nano)
+  const uint32_t t = millis();
+  for (int i = 0; i < reste; i++) { const int xi = x - 7 + i * 7;
+    if (j == 0) { cv.fillRect(xi, y - 8, 5, 9, C(70, 200, 90)); cv.fillRect(xi + 1, y - 10, 3, 2, C(220, 220, 220)); }
+    else if (j == 1) { cv.fillCircle(xi + 2, y - 3, 3, C(160, 165, 180)); cv.fillCircle(xi + 2, y - 3, 1, C(50, 50, 60)); }
+    else if (j == 2) { cv.fillRect(xi, y - 9, 4, 7, (i & 1) ? C(255, 120, 200) : C(120, 255, 140)); cv.fillCircle(xi + 2, y - 2, 3, (i & 1) ? C(255, 120, 200) : C(120, 255, 140)); }
+    else { cv.fillCircle(xi + 2, y - 3 - (int)(sinf(t / 200.0f + i) * 2), 2, C(120, 240, 255)); cv.drawPixel(xi + 4, y - 7, C(255, 255, 255)); } }
+}
+static void cafeBulle(int x, int y, const String& s) {      // bulle de dialogue : une à trois lignes
+  cv.setFont(&fonts::lgfxJapanGothic_12);
+  String l[3]; int nl = 0; String reste = s;
+  while (reste.length() > 0 && nl < 3) { if (reste.length() <= 26) { l[nl++] = reste; break; } int c = reste.lastIndexOf(' ', 26); if (c < 8) c = 26; l[nl++] = reste.substring(0, c); reste = reste.substring(c + (reste.charAt(c) == ' ' ? 1 : 0)); }
+  int w = 0; for (int i = 0; i < nl; i++) w = max(w, (int)cv.textWidth(l[i])); w += 10; const int h = nl * 14 + 6;
+  int bx = constrain(x - w / 2, 2, 318 - w), by = max(2, y - h);
+  cv.fillRoundRect(bx, by, w, h, 6, C(255, 255, 250)); cv.drawRoundRect(bx, by, w, h, 6, C(60, 50, 80));
+  cv.fillTriangle(x - 4, by + h - 1, x + 4, by + h - 1, x, by + h + 5, C(255, 255, 250));
+  cv.setTextColor(C(30, 25, 50)); cv.setTextDatum(top_left); for (int i = 0; i < nl; i++) cv.drawString(l[i], bx + 5, by + 3 + i * 14);
+}
+static void cafeParle() {      // celui qui parle réagit à celui d'avant selon ce qu'il ressent pour lui, ou raconte sa vie
+  int pos[NMAX_PERSOS], n = 0; for (int j = 0; j < NB_PERSOS; j++) if (CF[j].etat == CF_MANGE || CF[j].etat == CF_PARLE) pos[n++] = j;
+  if (n == 0) return;
+  struct tm th; const bool heure = W.heureValide && getLocalTime(&th, 0);
+  if (soirEtape == 0 && repasNo == 2 && heure && millis() - repasT0 > 35000 && prefs.getInt("soir", -1) != th.tm_yday && n >= 2) {      // l'histoire du soir se raconte ici
+    const int a = pos[th.tm_yday % n]; int b = pos[(th.tm_yday + 1) % n]; if (b == a) b = pos[(th.tm_yday + 1 + 1) % n];
+    prefs.putInt("soir", th.tm_yday); soirEtape = 1;
+    cafeDit(a, String("Ce soir : ") + CROISE[a] + "", false); noterJournal(a, String("à table, à ") + FI[b].nom + " : " + CROISE[a]);
+    CF[a].dit = 3; cafeDernier = a; return;
+  }
+  int sp = pos[random(n)]; if (n > 1) { for (int g = 0; g < 6 && sp == cafeDernier; g++) sp = pos[random(n)]; }
+  const int ph = phaseDe(sp); String nom = FI[sp].nom;
+  if (cafeDernier >= 0 && cafeDernier != sp && (CF[cafeDernier].etat == CF_MANGE || CF[cafeDernier].etat == CF_PARLE) && random(100) < 70) {      // réaction à celui qui vient de parler
+    const int o = cafeDernier; const String on = FI[o].nom; const int k = relDominante(sp, o);
+    if (k == RL_AFF) { cafeDit(sp, String("Ha ha, bien dit, ") + on + " !", true); relAjouter(sp, o, RL_AFF, 1); if (!veille && cafe && page == 0) jouer(S_RIRE); }
+    else if (k == RL_PEUR) { cafeDit(sp, String("O-oui... bien sûr, ") + on + "...", true); relAjouter(sp, o, RL_PEUR, -1); if (!veille && cafe && page == 0) jouer(S_PEUR); }
+    else if (k == RL_RIV) { cafeDit(sp, String("Pff, n'importe quoi, ") + on + " !", true); relAjouter(sp, o, RL_RIV, 1); CF[sp].colereFin = millis() + 3500; CF[o].colereFin = millis() + 2500; if (!veille && cafe && page == 0) jouer(S_COLERE); }
+    else if (k == RL_AMOUR) { cafeDit(sp, String("Euh... ") + on + "... c'est super !", true); relAjouter(sp, o, RL_AMOUR, 1); }
+    else cafeDit(sp, String("Ah bon ? Raconte, ") + on + ".", true);
+    return;
+  }
+  if (!(CF[sp].dit & 1)) { CF[sp].dit |= 1; cafeDit(sp, histLigne(sp, ph), true); return; }      // son histoire de vie
+  if (!(CF[sp].dit & 2)) { CF[sp].dit |= 2; cafeDit(sp, String("Aujourd'hui : ") + CROISE[sp], true); return; }      // un souvenir croisé
+  cafeDit(sp, String("Hmm, ") + NOURRITURE[sp] + ", c'est bon !", false);
+}
+static void cafeFin() {      // fin du repas : on a moins faim, un peu plus de joie, et ceux qui ont mangé ensemble se rapprochent
+  for (int j = 0; j < NB_PERSOS; j++) if (CF[j].etat != CF_ABS) { Perso& q = (j == R.perso) ? P : PSL[j]; q.faim = max(0.0f, q.faim - 60); q.joie = min(100.0f, q.joie + 8); }
+  for (int a = 0; a < NB_PERSOS; a++) for (int b = a + 1; b < NB_PERSOS; b++) if (CF[a].etat != CF_ABS && CF[b].etat != CF_ABS) { if (REL[a][b][RL_RIV] < 30) relAjouter(a, b, RL_AFF, 1); if (REL[b][a][RL_RIV] < 30) relAjouter(b, a, RL_AFF, 1); }
+  for (int j = 0; j < NMAX_PERSOS; j++) CF[j].etat = CF_ABS;
+  repasT0 = 0; cafeQui = -1; sauverPerso();
+}
+void cafetTick() {
+  const uint32_t m = millis(); float dt = (m - cafeDerTick) / 1000.0f; cafeDerTick = m; if (dt > 0.2f) dt = 0.2f;
+  if (repasT0 == 0) {
+    static uint32_t verif = 0; if (m - verif < 5000) return; verif = m;
+    struct tm th; if (!W.heureValide || !getLocalTime(&th, 0)) return;
+    const int mn = th.tm_hour * 60 + th.tm_min;
+    for (int i = 0; i < 3; i++) if (mn == repasMin[i] && repasCle != th.tm_yday * 3 + i) { repasCle = th.tm_yday * 3 + i; lancerRepas(i); break; }
+    return;
+  }
+  const uint32_t el = m - repasT0;
+  for (int j = 0; j < NB_PERSOS; j++) { CafeP& c = CF[j];
+    if (c.etat == CF_ABS) continue;
+    if (c.etat == CF_PRET && m >= c.t0) { c.etat = CF_ATTEND; c.t0 = m; c.x = 10; c.y = 150; }
+    if (c.etat == CF_ATTEND) {
+      const int s = choisirSiege(j, m - c.t0 > 12000);
+      if (s >= 0) { if (m - c.t0 > 12000 && choisirSiege(j, false) < 0) c.colereFin = m + 4000; c.siege = s; cafeSieges[s] = j; c.etat = CF_ENTRE; }
+      else if (c.colereFin < m && (m / 3000) % 4 == 0) c.colereFin = m + 700;      // il attend que l'autre parte, en grognant
+    }
+    else if (c.etat == CF_ENTRE) {
+      const float tx = SG_X[c.siege], ty = SG_Y[c.siege], dx = tx - c.x, dy = ty - c.y, d = sqrtf(dx * dx + dy * dy);
+      if (d < 3) { c.x = tx; c.y = ty; c.etat = CF_MANGE; c.t0 = m; c.bouchees = 0; }
+      else { c.x += dx / d * 70 * dt; c.y += dy / d * 70 * dt; }
+    }
+    else if (c.etat == CF_MANGE) {
+      if (m - c.t0 > 3200UL * 7) c.etat = CF_PARLE;
+      else if ((m - c.t0) / 3200 > c.bouchees) { c.bouchees++; if (!veille && cafe && page == 0 && R.actif[M_SON]) jouer(S_MANGER); }
+    }
+    if (c.etat == CF_MANGE || c.etat == CF_PARLE) {
+      for (int s2 = 0; s2 < 6; s2++) { const int o = cafeSieges[s2]; if (o < 0 || o == j || tableDe(s2) != tableDe(c.siege)) continue;
+        if (REL[j][o][RL_PEUR] >= 50 && (CF[o].etat == CF_MANGE || CF[o].etat == CF_PARLE) && el < 90000) {      // il a peur de son voisin : il s'enfuit
+          int libre = -1; for (int s = 0; s < 6; s++) if (cafeSieges[s] < 0 && tableDe(s) != tableDe(c.siege)) libre = s;
+          cafeDit(j, "Aaah ! ... Je change de place !", true); relAjouter(j, o, RL_PEUR, 1); if (!veille && cafe && page == 0) jouer(S_PEUR);
+          cafeSieges[c.siege] = -1; if (libre >= 0) { c.siege = libre; cafeSieges[libre] = j; c.etat = CF_ENTRE; c.colereFin = 0; } else { c.etat = CF_FUIT; c.siege = -1; }
+          break; }
+        if (c.colereFin < m && REL[j][o][RL_RIV] >= 40 && REL[o][j][RL_RIV] >= 40 && random(1000) < 3) { c.colereFin = m + 3000; CF[o].colereFin = m + 3000; cafeDit(j, "Grr ! Il faut qu'il soit juste là ?!", true); relAjouter(j, o, RL_RIV, 1); }
+      }
+    }
+    if ((c.etat == CF_PART || c.etat == CF_FUIT) ) {
+      const float dx = 8 - c.x, dy = 150 - c.y, d = sqrtf(dx * dx + dy * dy), v = (c.etat == CF_FUIT ? 130 : 70);
+      if (d < 4) c.etat = CF_ABS; else { c.x += dx / d * v * dt; c.y += dy / d * v * dt; }
+    }
+    if (el > 100000 && (c.etat == CF_MANGE || c.etat == CF_PARLE || c.etat == CF_ENTRE || c.etat == CF_ATTEND)) { if (c.siege >= 0) { cafeSieges[c.siege] = -1; c.siege = -1; } c.etat = CF_PART; }
+  }
+  if (cafeQui >= 0 && m > cafeFinTxt) cafeQui = -1;
+  if (m > cafeProchaine && el < 98000) { cafeProchaine = m + 5500; cafeParle(); }
+  if (el > 100000) { bool reste = false; for (int j = 0; j < NB_PERSOS; j++) if (CF[j].etat == CF_PART || CF[j].etat == CF_FUIT) reste = true; if (!reste || el > 115000) cafeFin(); }
+}
+static void cafeDessinerQui(int j, int px, int py, int att, bool marche) {      // dessine le personnage j (échange temporaire de l'état global du personnage)
+  const int sp = R.perso; const Perso sv = P; const Geste sg = geste; const bool sm = enMarche; const float rx = regardX, ry = regardY; const int sv2 = vue;
+  if (j != sp) { R.perso = j; P = PSL[j]; }
+  P.attitude = (Attitude)att; P.x = 0; P.y = 0; P.vx = 0; P.vy = 0; P.porte = false; geste = G_AUCUN; enMarche = marche; regardX = regardY = 0; vue = 0;
+  if (marche) pasPhase += 0.33f;
+  dessinerPersonnage(px, py, 0.5f);
+  R.perso = sp; P = sv; geste = sg; enMarche = sm; regardX = rx; regardY = ry; vue = sv2;
+}
+static void dessinerCafe() {
+  const bool nuit = (R.actif[M_HEURE] && W.nuit); const uint32_t t = millis();
+  const uint16_t mur = nuit ? C(112, 78, 62) : C(238, 205, 150), sol = nuit ? C(78, 52, 40) : C(168, 118, 70), bois = nuit ? C(100, 62, 40) : C(140, 90, 50), clair = nuit ? C(150, 100, 60) : C(205, 150, 90);
+  cv.fillRect(0, 0, 320, 200, mur); cv.fillRect(0, 84, 320, 116, sol);
+  for (int y = 92; y < 200; y += 14) cv.drawFastHLine(0, y, 320, nuit ? C(62, 40, 32) : C(150, 100, 58));      // lames de parquet
+  cv.drawFastHLine(0, 84, 320, bois); cv.fillRect(0, 80, 320, 4, bois);
+  cv.fillRect(118, 10, 84, 52, bois); cv.fillRect(121, 13, 78, 46, nuit ? C(14, 18, 48) : C(140, 200, 255));      // la fenêtre : jour ou nuit
+  if (nuit) { for (int i = 0; i < 9; i++) cv.drawPixel(124 + (i * 29) % 72, 16 + (i * 17) % 40, C(255, 255, 220)); cv.fillCircle(186, 26, 5, C(250, 245, 200)); }
+  else { cv.fillCircle(132, 24, 7, C(255, 235, 120)); cv.fillEllipse(170, 30, 12, 5, C(255, 255, 255)); }
+  cv.drawFastVLine(160, 13, 46, bois); cv.drawFastHLine(121, 36, 78, bois);
+  cv.fillRoundRect(16, 14, 74, 44, 4, C(40, 60, 50)); cv.drawRoundRect(16, 14, 74, 44, 4, bois);      // le menu écrit à la craie
+  cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(C(240, 240, 220)); cv.setTextDatum(top_left); cv.drawString("MENU", 38, 17); cv.drawString("piles  boulons", 21, 31); cv.drawString("fioles  poussière", 21, 44);
+  cv.fillRect(0, 60, 14, 74, C(80, 48, 30)); cv.fillCircle(10, 98, 2, C(240, 200, 90));      // la porte
+  cv.fillRect(210, 62, 108, 22, clair); cv.fillRect(210, 62, 108, 4, bois); cv.fillRect(206, 84, 112, 16, bois);      // le comptoir et ses plateaux
+  for (int i = 0; i < 4; i++) { cv.fillRoundRect(220 + i * 24, 56, 18, 6, 2, C(200, 205, 215)); cv.drawRoundRect(220 + i * 24, 56, 18, 6, 2, C(120, 125, 140)); }
+  for (int l = 0; l < 2; l++) { const int lx = l ? 250 : 80; cv.drawFastVLine(lx, 0, 12, C(60, 50, 40)); cv.fillTriangle(lx - 12, 22, lx + 12, 22, lx, 8, nuit ? C(255, 190, 90) : C(230, 170, 80));
+    if (nuit) { cv.fillEllipse(lx, 138, 48, 14, C(120, 80, 40)); cv.fillCircle(lx, 24, 4, C(255, 245, 170)); } }
+  // personnages du fond, puis les tables, puis ceux de devant
+  int ordre[NMAX_PERSOS], n = 0; for (int j = 0; j < NB_PERSOS; j++) if (CF[j].etat >= CF_ENTRE && CF[j].etat != CF_PRET) ordre[n++] = j;
+  for (int a = 0; a < n; a++) for (int b = a + 1; b < n; b++) if (CF[ordre[b]].y < CF[ordre[a]].y) { int tt = ordre[a]; ordre[a] = ordre[b]; ordre[b] = tt; }
+  auto qui = [&](int j) {
+    const CafeP& c = CF[j]; const bool marche = (c.etat == CF_ENTRE || c.etat == CF_PART || c.etat == CF_FUIT);
+    int att = NORMALE; if (c.colereFin > t) att = ENERVE; else if (c.etat == CF_FUIT) att = PEUR; else if (cafeQui == j) att = CONTENT; else if (c.etat == CF_ATTEND) att = NORMALE;
+    int py = (int)c.y; if (c.etat == CF_MANGE && ((t / 160) % 6) == 0) py += 2;
+    if (c.etat == CF_FUIT) py -= (int)(fabsf(sinf(t / 60.0f)) * 5);
+    if (c.etat == CF_PRET) return;
+    cafeDessinerQui(j, (int)c.x, py, att, marche);
+  };
+  for (int i = 0; i < n; i++) if (CF[ordre[i]].y < 128) qui(ordre[i]);
+  for (int tb = 0; tb < 2; tb++) { const int tx = tb ? 240 : 80, ty = 134; cv.fillRect(tx - 5, ty + 6, 10, 20, bois); cv.fillEllipse(tx, ty + 24, 18, 4, nuit ? C(50, 30, 24) : C(120, 80, 50));
+    cv.fillEllipse(tx, ty, 50, 14, clair); cv.drawEllipse(tx, ty, 50, 14, bois); cv.drawEllipse(tx, ty + 1, 50, 14, bois);
+    for (int s = 0; s < 6; s++) if (tableDe(s) == tb && cafeSieges[s] >= 0 && CF[cafeSieges[s]].etat >= CF_MANGE && CF[cafeSieges[s]].etat <= CF_PARLE) { const int j = cafeSieges[s], sx = (SG_X[s] + tx) / 2, sy = (s == 4 || s == 5) ? ty + 8 : ty - 4;
+      cv.fillRoundRect(sx - 12, sy - 3, 24, 9, 3, C(205, 210, 220)); cv.drawRoundRect(sx - 12, sy - 3, 24, 9, 3, C(120, 125, 140));
+      const int reste = (CF[j].etat == CF_PARLE) ? 0 : max(0, 3 - (int)CF[j].bouchees / 2); cafeNourr(j, sx, sy + 3, reste); } }
+  for (int i = 0; i < n; i++) if (CF[ordre[i]].y >= 128) qui(ordre[i]);
+  for (int a = 0; a < NB_PERSOS; a++) for (int b = a + 1; b < NB_PERSOS; b++) {      // les amoureux assis ensemble : des cœurs
+    if (CF[a].etat < CF_MANGE || CF[a].etat > CF_PARLE || CF[b].etat < CF_MANGE || CF[b].etat > CF_PARLE) continue;
+    if (tableDe(CF[a].siege) != tableDe(CF[b].siege) || (REL[a][b][RL_AMOUR] < 40 && REL[b][a][RL_AMOUR] < 40)) continue;
+    const int hx = (int)(CF[a].x + CF[b].x) / 2, hy = (int)min(CF[a].y, CF[b].y) - 34 - (int)((t / 40) % 14);
+    cv.fillCircle(hx - 2, hy, 2, C(255, 80, 120)); cv.fillCircle(hx + 2, hy, 2, C(255, 80, 120)); cv.fillTriangle(hx - 4, hy + 1, hx + 4, hy + 1, hx, hy + 6, C(255, 80, 120)); }
+  for (int j = 0; j < NB_PERSOS; j++) if (CF[j].etat == CF_ATTEND && CF[j].colereFin > t) cafeBulle((int)CF[j].x + 6, (int)CF[j].y - 38, "J'attends mon tour...");
+  if (cafeQui >= 0 && t < cafeFinTxt && CF[cafeQui].etat != CF_ABS) cafeBulle((int)CF[cafeQui].x, (int)CF[cafeQui].y - 34, cafeTxt);
+  cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(top_left); cv.setTextColor(C(60, 40, 30)); cv.drawString("Cafétéria", 4, 3);
+  { String s; if (repasT0) s = String(repasNo >= 0 ? NOM_REPAS[repasNo] : "À table") + " en cours"; else { int best = 9999; int bi = 0; struct tm th; if (W.heureValide && getLocalTime(&th, 0)) { const int mn = th.tm_hour * 60 + th.tm_min; for (int i = 0; i < 3; i++) { int d = (repasMin[i] - mn + 1440) % 1440; if (d < best) { best = d; bi = i; } } s = String(NOM_REPAS[bi]) + " dans " + (best >= 60 ? String(best / 60) + " h " : String("")) + String(best % 60) + " min"; } }
+    cv.setTextColor(C(90, 60, 40)); cv.drawString(s, 4, 17); }
+  cv.fillRoundRect(8, 174, 78, 22, 8, repasT0 ? C(90, 90, 100) : C(200, 90, 40)); cv.drawRoundRect(8, 174, 78, 22, 8, C(255, 230, 120));
+  cv.fillRoundRect(92, 174, 54, 22, 8, C(40, 60, 110)); cv.drawRoundRect(92, 174, 54, 22, 8, C(255, 230, 120));
+  cv.setTextColor(C(255, 255, 255)); cv.setTextDatum(middle_center); cv.drawString("À table !", 47, 185); cv.drawString("Repas", 119, 185); cv.setTextDatum(top_left);
+  dessinerBarre(); composerGlisse(); pointsPieces(); boutonParler();
+  pousserAccueil();
+}
+void cafeToucher(const m5::touch_detail_t& tt) {
+  static bool arme = false; static int sx = 0, sy = 0; static uint32_t st = 0;
+  const int x = tt.x, y = tt.y; const uint32_t m = millis();
+  if (tt.wasPressed()) {
+    if (y >= 204) { int b = constrain((x - 4) / 106, 0, 2); if (b == 1 && x >= 161) { pageRetourPerso = 24; page = 24; bip(700, 40); } else actionBarre(b); return; }
+    if (hypot(x - 296, y - 178) < 20) { parlerAppui(); return; }
+    if (x >= 8 && x < 86 && y >= 174 && y < 196) { if (!repasT0) { lancerRepas(-1); bip(880, 60); } return; }
+    if (x >= 92 && x < 146 && y >= 174 && y < 196) { pageRetourRepas = 0; page = 38; bip(700, 40); return; }
+    arme = true; sx = x; sy = y; st = m;
+  }
+  if (tt.isPressed() && arme) {
+    const int dx = x - sx, dy = y - sy;
+    if (abs(dx) >= 70 && abs(dy) < 35 && m - st < 450) { arme = false; changerPieceGlisse(dx < 0 ? 1 : -1); return; }
+    if (m - st >= 450) arme = false;
+  }
+}
+void dessinerRepas() {      // page 38 : heures des repas
+  cadrePage("Heures des repas");
+  cv.fillRoundRect(4, 208, 96, 26, 8, C(40, 60, 110)); cv.setFont(&fonts::lgfxJapanGothic_16); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString("Retour", 52, 221);
+  cv.setFont(&fonts::lgfxJapanGothic_16); cv.setTextDatum(middle_left);
+  for (int i = 0; i < 3; i++) { const int y = 40 + i * 44;
+    cv.setTextColor(C(255, 255, 255)); cv.drawString(NOM_REPAS[i], 14, y + 15);
+    cv.fillRoundRect(170, y, 36, 30, 6, C(40, 60, 110)); cv.fillRoundRect(262, y, 36, 30, 6, C(40, 60, 110));
+    cv.setTextDatum(middle_center); cv.drawString("-", 188, y + 14); cv.drawString("+", 280, y + 14);
+    char b[8]; snprintf(b, sizeof(b), "%02d:%02d", repasMin[i] / 60, repasMin[i] % 60); cv.setTextColor(C(255, 230, 120)); cv.drawString(b, 234, y + 15); cv.setTextDatum(middle_left); }
+  cv.fillRoundRect(90, 176, 140, 24, 8, repasT0 ? C(90, 90, 100) : C(200, 90, 40)); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString("À table !", 160, 188); cv.setTextDatum(top_left);
+}
+void toucherRepas(int x, int y) {
+  for (int i = 0; i < 3; i++) { const int yy = 40 + i * 44; if (y >= yy && y < yy + 30) {
+    if (x >= 170 && x < 206) { repasMin[i] = (repasMin[i] + 1440 - 15) % 1440; cafeSauver(); bip(600, 25); }
+    else if (x >= 262 && x < 298) { repasMin[i] = (repasMin[i] + 15) % 1440; cafeSauver(); bip(900, 25); } } }
+  if (x >= 90 && x < 230 && y >= 176 && y < 200 && !repasT0) { lancerRepas(-1); page = 0; cafe = true; bip(880, 60); }
+  if (y >= 206 && x < 104) { page = pageRetourRepas; bip(700, 40); }
 }
 static void dessinerPieceVide() {      // ABSENCE : personne dans la piece, lumiere eteinte, 4 images/s (traces de ce qui s'est passe + vie minimale)
   sonInterrupteur();
@@ -1836,11 +2072,12 @@ static void fondAccueil(bool dessus) {
   if (!dessus) boiteDessiner(1);
 }
 void dessinerAccueil() {
+  if (cafe) { dessinerCafe(); return; }
   bool sol = (FA.forme >= 1 && phase() != OEUF), dessus = (vue == 1 && rotEcran == 0);
   fondAccueil(dessus);
   int px, py; float e; positionEcran(px, py, e);
   const bool oeufP = (phase() == OEUF);      // un oeuf ne marche pas : seule la lumiere change
-  if (!oeufP && !pr::persoVisible()) { dessinerPieceVide(); return; }      // presence : personne, piece vide
+  if (!oeufP && (!pr::persoVisible() || cafeAbsentDeSaPiece(R.perso))) { dessinerPieceVide(); return; }      // presence : personne, piece vide
   if (!oeufP && (pr::enChemin() || pr::alInterrupteur())) { px = (int)pr::xScene((float)px); enMarche = pr::enChemin(); if (enMarche) pasPhase += 0.4f; }      // il entre (ou sort) en marchant jusqu'a l'interrupteur
   sonInterrupteur();
   uint32_t m = millis();
@@ -2729,7 +2966,7 @@ void dessinerMenuPerso() {
   cadrePage("Mon personnage");
   static const char* L[8] = {"Changer de personnage", "Apparence et couleurs", "Habitat", "Caractère", "Ce qu'il aime", "Corps et gravité", "Jeux et chapeaux", "Exercices du cerveau"};
   for (int i = 0; i < 8; i++) ligneRegl(26 + i * 22, L[i], i == 0 ? String(FA.nom) : (i == 2 ? String(R.habitat < 0 ? "Auto" : NOMS_HABITAT[constrain(R.habitat, 0, NB_HABITATS - 1)]) : String(">")), nullptr);
-  dessinerApercu(); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(C(255, 230, 120)); cv.setTextDatum(top_center); cv.drawString("Journal >", 258, 182); cv.setTextDatum(top_left);
+  dessinerApercu(); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(C(255, 230, 120)); cv.setTextDatum(top_center); cv.drawString("Journal >", 258, 172); cv.setTextColor(C(255, 190, 120)); cv.drawString("Repas >", 258, 188); cv.setTextDatum(top_left);
   boutonBas(4, 100, "Accueil", C(52, 56, 96)); pousser();
 }
 
@@ -2965,7 +3202,8 @@ void gererTactilePersoCerveau(const m5::touch_detail_t& t) {
   int x = t.x, y = t.y;
   if (page == 24) {
     if (y >= 206 && x < 104) { page = 0; bip(700, 40); return; }
-    if (x >= 200 && y >= 28 && y < 200) { jrDecal = 0; page = 37; bip(700, 40); return; }      // le cadre du personnage ouvre le journal
+    if (x >= 200 && y >= 182 && y < 204) { pageRetourRepas = 24; page = 38; bip(700, 40); return; }
+    if (x >= 200 && y >= 28 && y < 182) { jrDecal = 0; page = 37; bip(700, 40); return; }      // le cadre du personnage ouvre le journal
     if (x >= 200 || y < 26 || y >= 202) return;
     int l = (y - 26) / 22; bip(700, 40);
     if (l == 0) { changerPerso(R.perso + 1); sauverReglages(); return; }
@@ -3234,6 +3472,7 @@ void dessinerPage() {
     case 23: dessinerJeuPFC(); break;
     case 24: dessinerMenuPerso(); break;
     case 37: dessinerJournal(); break;
+    case 38: dessinerRepas(); break;
     case 31: dessinerMatinale(); break;
     case 32: corbeauDessiner(); break;
     case 33: dexDessiner(); break;
@@ -3252,6 +3491,7 @@ void gererTactilePages(const m5::touch_detail_t& t) {
   if (page == 32) { corbeauToucher(t); return; }
   if (page == 33) { dexToucher(t); return; }
   if (page == 36) { led::toucher(t); return; }
+  if (page == 38) { if (clic) toucherRepas(x, y); return; }
   if (page == 37) { if (clic) { if (y >= 206) { if (x < 104) { page = 24; bip(700, 40); } } else if (y < 110) jrDecal = max(0, jrDecal - 3); else jrDecal = min(max(0, jrN - 5), jrDecal + 3); } return; }
   if (page == 6) {
     if (!clic) return;
@@ -3422,12 +3662,14 @@ void gererTactile() {
   int px, py; float e; positionEcran(px, py, e);
   uint32_t m = millis();
   int x = t.x, y = t.y;
+  if (cafe) { cafeToucher(t); return; }
   if (rotEcran) { float th = rotEcran * 0.0174533f, dx = x - 160, dy = y - 120; x = 160 + (int)((dx * cosf(th) + dy * sinf(th)) / 0.75f); y = 120 + (int)((-dx * sinf(th) + dy * cosf(th)) / 0.75f); }
   bool dehors = (x < 0 || x >= 320 || y < 0 || y >= 240);
   bool sol = (FA.forme >= 1 && phase() != OEUF);
   if (t.wasPressed() && !dehors) {
     if (y >= 204) { int b = constrain((x - 4) / 106, 0, 2); if (b == 1 && x >= 161) { pageRetourPerso = 24; page = 24; bip(700, 40); } else actionBarre(b); return; }
     if (hypot(x - 296, y - 178) < 20) { parlerAppui(); return; }      // le bouton micro « Parler »
+    if (y >= 186 && y < 203 && abs(x - 160) <= 40) { for (int i = 0; i <= NB_PERSOS; i++) if (abs(x - (160 + (i * 2 - NB_PERSOS) * 7)) < 7 && i != R.perso) { changerPieceGlisse(i > R.perso ? 1 : -1, i); return; } }      // les points sont des boutons
     swOk = true; swX = x; swY = y; swT = m;      // armé ; désarmé si le doigt prend un objet, le personnage, le mur ou le portail
     int oSous = -1;
     if (R.objets) for (int i = 0; i < 2; i++) { int sx, sy; float e2; ecranSol(objs[i].x, objs[i].y, 0, sx, sy, e2); int r = max(6, (int)(objs[i].rayon * e2 * 1.15f)); int cy = (vue == 1) ? sy : sy - r; if (hypot(x - sx, y - cy) < r + 8) oSous = i; }
@@ -3750,7 +3992,7 @@ void demarrerServeur() {
 
 void demarrerReseau() {
   direct = prefs.getBool("direct", false); presenceOn = prefs.getBool("pres", true); reposNiv = prefs.getUChar("repos", 1); if (reposNiv > 2) reposNiv = 1; wifiToujours = prefs.getBool("wifitj", false); eco = !wifiToujours;      // Wi-Fi à la demande (économie) par défaut
-  fluFin = constrain(prefs.getUChar("fluf", 1), 0, 2); vueDessusOn = prefs.getBool("vdessus", false); canalTest = prefs.getBool("canalmaj", true);      // canal de mise à jour : test par défaut
+  cafeCharger(); fluFin = constrain(prefs.getUChar("fluf", 1), 0, 2); vueDessusOn = prefs.getBool("vdessus", false); canalTest = prefs.getBool("canalmaj", true);      // canal de mise à jour : test par défaut
   ecoForte = prefs.getUChar("econiv", 1) != 0; matVisible = prefs.getBool("matvis", false);
   WiFi.setHostname("core2-francais");
   WiFi.setAutoReconnect(true); WiFi.persistent(false);
@@ -3891,7 +4133,7 @@ void loop() {
   if ((dessineBoucle || veille) && corbeauQuitterEnCours() && page != 32) corbeauQuitterPas();      // la fermeture des corbeaux se fait APRES l'affichage du nouvel ecran, une etape par tour de boucle
   else if ((dessineBoucle || veille) && dexQuitterEnCours() && page != 33) dexQuitterPas();
   if (page == 31 && !matVisible) page = 6;
-  vieDuPerso();
+  vieDuPerso(); cafetTick();
   {   // reconnexion automatique : toutes les 12 s sans Wi-Fi, on cherche les réseaux et on prend le réseau connu qui capte le mieux
     static uint32_t tWifi = 0; static bool rechFond = false; static uint32_t debFond = 0;
     bool libre = !wifiCoupe && page != 32 && !(page >= 2 && page <= 4) && page != 7 && page != 8 && page != 9 && !sniffActif && !detection && !scanEnCours && !demandeMaj && nbConnus() > 0;
