@@ -167,6 +167,10 @@ enum Geste { G_AUCUN = 0, G_REGARDE, G_BAILLE, G_ETIRE, G_SAUT, G_CACHE, G_POING
 enum { FL_BOULE = 0, FL_SERPENT, FL_MAIN, FL_OISEAU, FL_CUBE, FL_VAGUE, FL_POINTES, FL_NUAGE, FL_COPIE, FL_FLAQUE, FL_NB };      // les formes de Nano (fluide.h)
 void changerPieceGlisse(int dir, int vers = -1);      // 3.1.50 : déclarée ici (appelée plus haut que sa définition)
 extern uint32_t prochaineMarche;      // défini plus bas (marche au sol)
+bool cafe = false;                                      // on regarde la cafétéria (le personnage actif R.perso ne change pas)
+enum { CF_ABS = 0, CF_ENTRE, CF_ATTEND, CF_MANGE, CF_PARLE, CF_PART, CF_FUIT, CF_PRET };
+struct CafeP { int8_t etat, siege; float x, y; uint32_t t0, colereFin; uint8_t bouchees, dit; };
+static CafeP CF[NMAX_PERSOS];
 int renaisPerso = -1; uint32_t renaisT0 = 0;      // renaissance : le personnage mort revient par le portail du Savant (qui) et depuis quand
 #define AGE_MORT 73440UL      // minutes d'éveil : l'ancien s'éteint au bout de 21 jours d'éveil de plus, puis renaît
 void renaissance(int c);
@@ -1777,12 +1781,8 @@ static void pointsPieces() {      // petits points en bas : la pièce où l'on e
 }
 int pageRetourRepas = 0;
 // ---------- Cafétéria (3.1.51) : pièce commune où les personnages vont manger aux heures de repas, se rencontrer et se raconter leur journée ----------
-bool cafe = false;                                      // on regarde la cafétéria (le personnage actif R.perso ne change pas)
 int repasMin[3] = {450, 720, 1140};                     // petit-déjeuner 7 h 30, déjeuner 12 h, dîner 19 h (réglables, page 38)
 static const char* const NOM_REPAS[3] = {"Petit-déjeuner", "Déjeuner", "Dîner"};
-enum { CF_ABS = 0, CF_ENTRE, CF_ATTEND, CF_MANGE, CF_PARLE, CF_PART, CF_FUIT, CF_PRET };
-struct CafeP { int8_t etat, siege; float x, y; uint32_t t0, colereFin; uint8_t bouchees, dit; };
-static CafeP CF[NMAX_PERSOS];
 static int8_t cafeSieges[6];
 static const int SG_X[6] = {46, 112, 208, 274, 80, 240}, SG_Y[6] = {112, 112, 112, 112, 152, 152};      // 3 places par table (deux au fond, une devant)
 static uint32_t repasT0 = 0, cafeProchaine = 0, cafeFinTxt = 0, cafeDerTick = 0; static int repasNo = -1, repasCle = -1, cafeQui = -1, cafeDernier = -1, cafeNbJr = 0, soirEtape = 0;
