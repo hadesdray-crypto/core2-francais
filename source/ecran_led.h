@@ -546,22 +546,77 @@ inline size_t blocPng(uint8_t* o, const char* type, const uint8_t* d, uint32_t n
   ecrire32(o, n); memcpy(o + 4, type, 4); if (n) memcpy(o + 8, d, n);
   ecrire32(o + 8 + n, crc32(o + 4, 4 + n)); return 12 + (size_t)n;
 }
-#define LED_PNG_TAILLE 3172      // 8 + (12+13) + (12+3115) + 12
-// rvb : 3072 octets (32x32) ; sortie : au moins 3200 octets ; rend la taille du PNG
-inline size_t pngDepuis(const uint8_t* rvb, uint8_t* out) {
+#define LED_PNG_TAILLE 4000      // taille du tampon de sortie (compressé : au plus ~3560 octets ; brut : 3172)
+// compression deflate « Huffman fixe » avec recherche de répétitions (LZ77) : c'est ce que fait aussi le téléphone (zlib)
+struct SortieBits { uint8_t* o; size_t pos; uint32_t acc; int nb; };
+inline void bitsEcrire(SortieBits& b, uint32_t v, int n) { b.acc |= v << b.nb; b.nb += n; while (b.nb >= 8) { b.o[b.pos++] = (uint8_t)(b.acc & 255); b.acc >>= 8; b.nb -= 8; } }
+inline void codeHuff(SortieBits& b, uint32_t code, int n) { uint32_t r = 0; for (int i = 0; i < n; i++) r |= ((code >> i) & 1u) << (n - 1 - i); bitsEcrire(b, r, n); }
+inline void symboleFixe(SortieBits& b, int s) {
+  if (s < 144) codeHuff(b, 0x30 + s, 8); else if (s < 256) codeHuff(b, 0x190 + (s - 144), 9);
+  else if (s < 280) codeHuff(b, s - 256, 7); else codeHuff(b, 0xC0 + (s - 280), 8);
+}
+inline size_t deflateFixe(const uint8_t* d, size_t n, uint8_t* out) {
+  static const uint16_t LB[29] = {3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258};
+  static const uint8_t LE[29] = {0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0};
+  static const uint16_t DB[30] = {1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577};
+  static const uint8_t DE[30] = {0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13};
+  static int16_t tete[4096]; static int16_t prec[4096];      // n <= 4096 (ici 3104)
+  for (int i = 0; i < 4096; i++) tete[i] = -1;
+  SortieBits b = {out, 0, 0, 0};
+  bitsEcrire(b, 1, 1); bitsEcrire(b, 1, 2);      // dernier bloc, Huffman fixe
+  size_t i = 0;
+  while (i < n) {
+    int lg = 0, dist = 0;
+    if (i + 3 <= n) {
+      const uint32_t h = ((d[i] << 8) ^ (d[i + 1] << 4) ^ d[i + 2]) & 4095;
+      int c = tete[h], essais = 24;
+      while (c >= 0 && essais--) {
+        int l = 0; const size_t max = (n - i < 258) ? n - i : 258;
+        while ((size_t)l < max && d[c + l] == d[i + l]) l++;
+        if (l > lg) { lg = l; dist = (int)i - c; if (l >= 258) break; }
+        c = prec[c];
+      }
+      prec[i] = tete[h]; tete[h] = (int16_t)i;
+    }
+    if (lg >= 3) {
+      int k = 28; while (LB[k] > lg) k--;
+      symboleFixe(b, 257 + k); if (LE[k]) bitsEcrire(b, (uint32_t)(lg - LB[k]), LE[k]);
+      int q = 29; while (DB[q] > dist) q--;
+      codeHuff(b, (uint32_t)q, 5); if (DE[q]) bitsEcrire(b, (uint32_t)(dist - DB[q]), DE[q]);
+      for (int j = 1; j < lg; j++) {      // les positions couvertes entrent aussi dans la recherche
+        const size_t t = i + j;
+        if (t + 3 <= n) { const uint32_t h = ((d[t] << 8) ^ (d[t + 1] << 4) ^ d[t + 2]) & 4095; prec[t] = tete[h]; tete[h] = (int16_t)t; }
+      }
+      i += lg;
+    } else { symboleFixe(b, d[i]); i++; }
+  }
+  symboleFixe(b, 256);
+  if (b.nb > 0) { b.o[b.pos++] = (uint8_t)(b.acc & 255); }
+  return b.pos;
+}
+// rvb : 3072 octets (32x32) ; sortie : au moins LED_PNG_TAILLE octets ; rend la taille du PNG
+// compresse = vrai : zlib compressé (comme un PNG de téléphone) ; faux : zlib « stocké » (sans compression)
+inline size_t pngDepuis(const uint8_t* rvb, uint8_t* out, bool compresse = true) {
   static const uint8_t sig[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
   memcpy(out, sig, 8); size_t o = 8;
   uint8_t ih[13]; ecrire32(ih, 32); ecrire32(ih + 4, 32); ih[8] = 8; ih[9] = 2; ih[10] = 0; ih[11] = 0; ih[12] = 0;
   o += blocPng(out + o, "IHDR", ih, 13);
-  // données : 32 lignes de (filtre 0 + 96 octets) = 3104 octets, dans un seul bloc non compressé
-  const uint32_t brut = 32u * 97u, nz = 2 + 5 + brut + 4;
-  ecrire32(out + o, nz); memcpy(out + o + 4, "IDAT", 4);
+  // données : 32 lignes de (filtre 0 + 96 octets) = 3104 octets
+  static uint8_t brutD[32 * 97];
+  for (int y = 0; y < 32; y++) { brutD[y * 97] = 0; memcpy(brutD + y * 97 + 1, rvb + y * 96, 96); }
+  const uint32_t brut = 32u * 97u;
   uint8_t* z = out + o + 8; size_t q = 0;
   z[q++] = 0x78; z[q++] = 0x01;
-  z[q++] = 0x01; z[q++] = (uint8_t)(brut & 255); z[q++] = (uint8_t)(brut >> 8); z[q++] = (uint8_t)(~brut & 255); z[q++] = (uint8_t)((~brut >> 8) & 255);
-  uint8_t* d = z + q;
-  for (int y = 0; y < 32; y++) { d[y * 97] = 0; memcpy(d + y * 97 + 1, rvb + y * 96, 96); }
-  q += brut; ecrire32(z + q, adler32(d, brut)); q += 4;
+  size_t dn = 0;
+  if (compresse) { dn = deflateFixe(brutD, brut, z + q); if (dn >= brut + 5) dn = 0; }
+  if (dn) q += dn;
+  else {
+    z[q++] = 0x01; z[q++] = (uint8_t)(brut & 255); z[q++] = (uint8_t)(brut >> 8); z[q++] = (uint8_t)(~brut & 255); z[q++] = (uint8_t)((~brut >> 8) & 255);
+    memcpy(z + q, brutD, brut); q += brut;
+  }
+  ecrire32(z + q, adler32(brutD, brut)); q += 4;
+  const uint32_t nz = (uint32_t)q;
+  ecrire32(out + o, nz); memcpy(out + o + 4, "IDAT", 4);
   ecrire32(out + o + 8 + nz, crc32(out + o + 4, 4 + nz)); o += 12 + nz;
   o += blocPng(out + o, "IEND", nullptr, 0);
   return o;
@@ -628,7 +683,12 @@ inline volatile bool voulu = false;            // reconnexion automatique demand
 inline volatile bool renvoyer = true;          // la tâche demande que l'image courante soit renvoyée (connexion, échec)
 inline volatile bool adresseNouvelle = false;  // la tâche a trouvé un écran : la boucle garde son adresse
 inline volatile bool oubliFait = false;        // « Oublier » : la boucle efface l'adresse gardée
-inline volatile uint32_t nbImages = 0, nbErreurs = 0;
+inline volatile uint32_t nbImages = 0, nbErreurs = 0;      // nbImages : images CONFIRMÉES par l'écran (05 00 02 00 03) ; nbErreurs : images non confirmées
+inline volatile uint32_t nbEnvoyees = 0, tConfirme = 0;    // nbEnvoyees : images écrites ; tConfirme : instant de la dernière confirmation (0 = jamais)
+inline volatile uint8_t derNotif[8] = {0}; inline volatile uint8_t derNotifN = 0; inline volatile uint32_t nbNotifs = 0;      // dernière notification reçue de l'écran (diagnostic)
+inline volatile uint8_t methEnvoi = 0;         // 0 PNG compressé (comme le téléphone) ; 1 PNG brut (ancien) ; 2 compressé + commande de sortie du texte/animation à la poignée de main
+inline volatile bool reMain = false;           // la tâche refait la poignée de main (changement de méthode)
+inline volatile bool listeConfirmee = false;
 inline volatile int lumVoulue = 80;            // 0..100
 inline volatile bool lumAEnvoyer = false;
 inline char nomEcran[24] = "", adrEcran[20] = "", erreurTxt[48] = "";
@@ -655,18 +715,21 @@ enum { C_CHERCHER = 1, C_CONNECTER, C_DECO, C_OUBLIER };
 struct Cmd { uint8_t t; int16_t v; };
 
 // ---------------------------------------------------------------- Bluetooth : tout se passe dans la tâche
-enum { EV_HS1 = 1, EV_HS2 = 2, EV_IMG = 4, EV_LUM = 8 };
+enum { EV_HS1 = 1, EV_HS2 = 2, EV_IMG = 4, EV_LUM = 8, EV_LISTE = 16 };
 inline NimBLEClient* cli = nullptr;
 inline NimBLERemoteCharacteristic *chW = nullptr, *chN = nullptr;
 inline bool avecReponse = false;      // repli : morceaux écrits avec réponse, si l'écran rate des images
 inline uint16_t taille = 20;          // taille d'un morceau
 
 inline void surNotif(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) {
-  if (!evt || n < 4) return;
+  if (!evt || n < 1) return;
+  { const size_t k = n < 8 ? n : 8; for (size_t i = 0; i < k; i++) derNotif[i] = d[i]; derNotifN = (uint8_t)k; nbNotifs = nbNotifs + 1; }
+  if (n < 4) return;
   if ((d[0] == 0x0C || d[0] == 0x0B) && d[1] == 0 && d[2] == 0x01 && d[3] == 0x80) xEventGroupSetBits(evt, EV_HS1);
   else if (d[0] == 0x08 && d[1] == 0 && d[2] == 0x05 && d[3] == 0x80) xEventGroupSetBits(evt, EV_HS2);
   else if (n == 5 && d[0] == 0x05 && d[1] == 0 && (d[2] == 0x02 || d[2] == 0x03) && d[3] == 0 && d[4] == 0x03) xEventGroupSetBits(evt, EV_IMG);
   else if (n == 5 && d[0] == 0x05 && d[1] == 0 && d[2] == 0x04 && d[3] == 0x80 && d[4] == 0x01) xEventGroupSetBits(evt, EV_LUM);
+  else if (n == 5 && d[0] == 0x05 && d[1] == 0 && d[2] == 0x08 && d[3] == 0x80 && d[4] == 0x01) xEventGroupSetBits(evt, EV_LISTE);
 }
 inline bool ecrireBle(const uint8_t* d, size_t n, bool rep) { return chW && cli && cli->isConnected() && chW->writeValue(d, n, rep); }
 inline bool attendre(EventBits_t b, uint32_t ms) { return (xEventGroupWaitBits(evt, b, pdTRUE, pdFALSE, pdMS_TO_TICKS(ms)) & b) != 0; }
@@ -680,16 +743,24 @@ inline bool poigneeDeMain() {
   if (!ecrireBle(b, 4, false)) return false;
   attendre(EV_HS2, 5000);      // facultatif : certains écrans ne répondent pas
   vTaskDelay(pdMS_TO_TICKS(200));
+  if (methEnvoi == 2) {      // essai : liste de lecture « emplacement 101 » (l'image directe) pour quitter le texte ou l'animation gardés dans l'écran
+    static const uint8_t l[7] = {0x07, 0x00, 0x08, 0x80, 0x01, 0x00, 0x65};
+    xEventGroupClearBits(evt, EV_LISTE);
+    if (ecrireBle(l, 7, false)) { listeConfirmee = attendre(EV_LISTE, 3000); vTaskDelay(pdMS_TO_TICKS(200)); }
+  }
   return true;
 }
 inline bool envoyerTrame(const uint8_t* t, size_t n) {
   xEventGroupClearBits(evt, EV_IMG);
+  nbEnvoyees = nbEnvoyees + 1;
   for (size_t o = 0; o < n; o += taille) {
     size_t k = n - o < taille ? n - o : taille;
     if (!ecrireBle(t + o, k, avecReponse)) return false;
     if (o + k < n) vTaskDelay(pdMS_TO_TICKS(20));
   }
-  return attendre(EV_IMG, 5000);
+  const bool ok = attendre(EV_IMG, 5000);
+  if (ok) { uint32_t m = millis(); tConfirme = m ? m : 1; }
+  return ok;
 }
 inline void envoyerLum() {
   int v = lumVoulue; if (v < 0) v = 0; if (v > 100) v = 100;
@@ -815,6 +886,7 @@ inline void tacheBle(void*) {
       pause(attente); if (attente < 300000u) attente *= 2; if (attente > 300000u) attente = 300000u;      // pauses croissantes : 2 s, 4 s ... 5 min
       continue;
     }
+    if (reMain) { reMain = false; poigneeDeMain(); }
     if (lumAEnvoyer) envoyerLum();
     if (slotNouveau && millis() - dernierImg >= 450) {
       size_t n = 0;
@@ -878,8 +950,8 @@ inline void majApercu() {      // recopie l'image courante dans le petit écran 
 inline void publier() {
   majApercu();
   if (!slot || etat != LE_CONNECTE) return;
-  static uint8_t png[3300];
-  size_t n = pngDepuis(fb, png); uint32_t c = crc32(png, n);
+  static uint8_t png[LED_PNG_TAILLE];
+  size_t n = pngDepuis(fb, png, methEnvoi != 1); uint32_t c = crc32(png, n);
   if (c == crcDepose && !renvoyer) return;
   renvoyer = false; crcDepose = c;
   if (xSemaphoreTake(mtx, 0) != pdTRUE) { crcDepose = 0; renvoyer = true; return; }      // la tâche copie : on réessaiera au prochain tour
@@ -889,6 +961,7 @@ inline void fixerMode(int m) {
   if (m < 0 || m >= MO_NB) return;
   mode = (uint8_t)m; rafraichir = true; decal = 0; cleMinute = -1; cleMeteo = -1000; dessinSale = true; sauveLe = millis() + 2000; if (!sauveLe) sauveLe = 1;
 }
+inline void fixerMethode(int m) { methEnvoi = (uint8_t)(((m % 3) + 3) % 3); prefs.putUChar("ledme", methEnvoi); renvoyer = true; crcDepose = 0; reMain = true; }
 inline void fixerLum(int v) { if (v < 0) v = 0; if (v > 100) v = 100; lumVoulue = v; lumAEnvoyer = true; sauveLe = millis() + 2000; if (!sauveLe) sauveLe = 1; }
 inline void evenement(int e) { evType = e; evFin = millis() + 3000; if (mode == MO_COMPAGNON) rafraichir = true; }
 inline int humeurActuelle() {
@@ -980,9 +1053,11 @@ inline void tick() {
 
 // ---------------------------------------------------------------- commandes (USB série et Wi-Fi)
 inline void jsonEtat(char* o, size_t n) {
+  char hexNotif[28]; hexNotif[0] = 0; { const uint8_t k = derNotifN; for (uint8_t i = 0; i < k && i < 8; i++) snprintf(hexNotif + strlen(hexNotif), sizeof(hexNotif) - strlen(hexNotif), "%s%02x", i ? " " : "", (unsigned)derNotif[i]); }
   const char* e = etat == LE_CONNECTE ? "connecte" : (etat == LE_ARRET ? "arret" : (etat == LE_INTROUVABLE ? "introuvable" : "cherche"));
-  snprintf(o, n, "{\"connecte\":%s,\"etat\":\"%s\",\"nom\":\"%s\",\"adresse\":\"%s\",\"taille\":\"32x32\",\"mode\":\"%s\",\"lum\":%d,\"images\":%u,\"erreurs\":%u,\"version\":\"2\"}",
-           etat == LE_CONNECTE ? "true" : "false", e, nomEcran, adrEcran, NOMS_MODES[mode], (int)lumVoulue, (unsigned)nbImages, (unsigned)nbErreurs);
+  snprintf(o, n, "{\"connecte\":%s,\"etat\":\"%s\",\"nom\":\"%s\",\"adresse\":\"%s\",\"taille\":\"32x32\",\"mode\":\"%s\",\"lum\":%d,\"images\":%u,\"envoyees\":%u,\"erreurs\":%u,\"confirme_il_y_a_ms\":%ld,\"methode\":%d,\"liste_confirmee\":%s,\"derniere_notif\":\"%s\",\"version\":\"3\"}",
+           etat == LE_CONNECTE ? "true" : "false", e, nomEcran, adrEcran, NOMS_MODES[mode], (int)lumVoulue, (unsigned)nbImages, (unsigned)nbEnvoyees, (unsigned)nbErreurs,
+           tConfirme ? (long)(millis() - tConfirme) : -1L, (int)methEnvoi, listeConfirmee ? "true" : "false", hexNotif);
 }
 inline int indexMode(const char* s) {
   char b[16]; size_t i = 0; for (; s[i] && s[i] != ' ' && i < 15; i++) b[i] = (char)tolower((unsigned char)s[i]); b[i] = 0;
@@ -1112,6 +1187,7 @@ inline void init() {
   voulu = prefs.getBool("ledon", false);
   mode = prefs.getUChar("ledmo", MO_HORLOGE); if (mode >= MO_NB) mode = MO_HORLOGE;
   lumVoulue = prefs.getUChar("ledlu", 80); if (lumVoulue > 100) lumVoulue = 100;
+  methEnvoi = prefs.getUChar("ledme", 0); if (methEnvoi > 2) methEnvoi = 0;
   String a = prefs.getString("ledad", ""), n = prefs.getString("ledno", "");
   strncpy(adrEcran, a.c_str(), sizeof(adrEcran) - 1); strncpy(nomEcran, n.c_str(), sizeof(nomEcran) - 1); typeAdr = prefs.getUChar("ledat", 0);
   Serial.end(); Serial.setRxBufferSize(8192); Serial.begin(115200);      // la liaison série reçoit jusqu'à 8 Ko par ligne : tampon agrandi
@@ -1181,10 +1257,16 @@ inline void pageModes() {
   if (apercu) { cv.fillRect(4, 48, 98, 98, C(20, 22, 40)); apercu->pushRotateZoom(&cv, 53, 97, 0.0f, 3.0f, 3.0f); }
   cv.drawRect(4, 48, 98, 98, C(0, 230, 255));
   bouton(4, 150, 30, 28, "-", C(52, 56, 96), false, &fonts::lgfxJapanGothic_24); bouton(72, 150, 30, 28, "+", C(52, 56, 96), false, &fonts::lgfxJapanGothic_24);
-  char b[24]; snprintf(b, sizeof(b), "%d %%", (int)lumVoulue); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString(b, 53, 164); cv.setTextDatum(top_left);
-  cv.setTextColor(gris); cv.drawString("Luminosité", 22, 181);
-  if (etat == LE_CONNECTE) { cv.setTextColor(C(120, 255, 150)); cv.drawString("Sur l'écran LED", 6, 199); snprintf(b, sizeof(b), "%u images", (unsigned)nbImages); cv.setTextColor(gris); cv.drawString(b, 6, 215); }
-  else { cv.setTextColor(C(255, 150, 120)); cv.drawString("Pas connecté :", 6, 199); cv.drawString("onglet Liaison", 6, 215); }
+  char b[40]; snprintf(b, sizeof(b), "Lum. %d %%", (int)lumVoulue); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString(b, 53, 164); cv.setTextDatum(top_left);
+  { static const char* const LM[3] = {"Envoi compressé", "Envoi brut", "Envoi + sortie"}; bouton(4, 181, 98, 20, LM[methEnvoi > 2 ? 0 : methEnvoi], C(80, 60, 120), false, &fonts::lgfxJapanGothic_12); }
+  cv.setFont(&fonts::lgfxJapanGothic_12);
+  if (etat == LE_CONNECTE) {
+    snprintf(b, sizeof(b), "Confirmées %u / %u", (unsigned)nbImages, (unsigned)nbEnvoyees); cv.setTextColor(gris); cv.drawString(b, 6, 205);
+    const uint32_t tc = tConfirme;
+    if (tc) { const uint32_t s = (millis() - tc) / 1000; if (s < 100) snprintf(b, sizeof(b), "Dernière : il y a %u s", (unsigned)s); else snprintf(b, sizeof(b), "Dernière : il y a %u min", (unsigned)(s / 60)); cv.setTextColor(C(120, 255, 150)); }
+    else { snprintf(b, sizeof(b), "AUCUNE confirmation"); cv.setTextColor(C(255, 130, 110)); }
+    cv.drawString(b, 6, 220);
+  } else { cv.setTextColor(C(255, 150, 120)); cv.drawString("Pas connecté :", 6, 205); cv.drawString("onglet Liaison", 6, 220); }
   for (int k = 0; k < MO_NB; k++) {
     const int md = ORDRE_MODES[k], x = 106 + (k % 3) * 70, y = 48 + (k / 3) * 31;
     const char* lib = (md == MO_TEXTE && mode == MO_TEXTE) ? "Texte >" : LIB_MODES[md];
@@ -1255,6 +1337,7 @@ inline void toucher(const m5::touch_detail_t& t) {
     else if (x >= 72 && x < 102) { fixerLum(lumVoulue + 10); bip(800, 30); }
     if (x < 104) return;
   }
+  if (x < 104 && y >= 181 && y < 202) { fixerMethode(methEnvoi + 1); bip(900, 40); return; }
   if (x >= 106 && y >= 48) {
     int k = ((x - 106) / 70) + ((y - 48) / 31) * 3; if (k < 0 || k >= MO_NB || (x - 106) % 70 > 66) return;
     const int md = ORDRE_MODES[k];
