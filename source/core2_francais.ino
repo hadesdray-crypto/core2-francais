@@ -27,45 +27,6 @@
 #include "types.h"
 #include "presence.h"      // presence / absence des personnages et des univers (3.1.6)
 #include "habitat.h"      // 3.1.48 : la pièce de chaque personnage (palettes, habitat automatique) ; en haut du fichier : le préprocesseur d'Arduino place les prototypes avant les types du programme
-// 3.1.66 : la police des écrans (IPAGothic) n'a ni œ Œ, ni ō ū Ō, ni µ • ≈, ni les tirets longs : ils s'affichaient en carrés.
-// Toute la toile d'affichage (M5Canvas) les remplace maintenant au moment de dessiner (œ -> oe, – -> -, etc.) ; les accents français, « », …, ’ et → existent dans la police.
-static bool texteASubstituer(const char* s) { for (; *s; s++) { const uint8_t c = (uint8_t)*s; if (c == 0xC5 || c == 0xE2 || c == 0xC2 || c == 0xEF) return true; } return false; }
-static String texteSansCarres(const char* s) {
-  String o; o.reserve(strlen(s) + 4);
-  while (*s) {
-    const uint8_t c = (uint8_t)*s; uint32_t cp = c; int n = 1;
-    if (c >= 0xF0) n = 4; else if (c >= 0xE0) n = 3; else if (c >= 0xC0) n = 2;
-    if (n > 1) { cp = c & (0xFFu >> (n + 1)); for (int i = 1; i < n; i++) { if (((uint8_t)s[i] & 0xC0) != 0x80) { n = i; break; } cp = (cp << 6) | ((uint8_t)s[i] & 0x3F); } }
-    const char* r = nullptr;
-    switch (cp) {
-      case 0x152: r = "OE"; break; case 0x153: r = "oe"; break;
-      case 0x14C: case 0x14D: r = (cp == 0x14C) ? "O" : "o"; break;
-      case 0x16A: case 0x16B: r = (cp == 0x16A) ? "U" : "u"; break;
-      case 0xB5: r = "u"; break;
-      case 0x2022: r = "\xC2\xB7"; break;
-      case 0x2248: r = "~"; break;
-      case 0x2010: case 0x2011: case 0x2012: case 0x2013: case 0x2014: case 0x2015: case 0x2212: r = "-"; break;
-      case 0xA0: case 0x202F: case 0x2007: case 0x2008: case 0x2009: case 0x200A: r = " "; break;
-      case 0x200B: case 0xFEFF: r = ""; break;
-      default: break;
-    }
-    if (r) o += r; else for (int i = 0; i < n; i++) o += s[i];
-    s += n;
-  }
-  return o;
-}
-class Toile : public M5Canvas {
- public:
-  Toile() : M5Canvas() {}
-  template <class P> Toile(P* parent) : M5Canvas(parent) {}
-  using M5Canvas::drawString;
-  using M5Canvas::textWidth;
-  size_t drawString(const char* s, int32_t x, int32_t y) { if (!texteASubstituer(s)) return M5Canvas::drawString(s, x, y); const String t = texteSansCarres(s); return M5Canvas::drawString(t.c_str(), x, y); }
-  size_t drawString(const String& s, int32_t x, int32_t y) { return drawString(s.c_str(), x, y); }
-  int32_t textWidth(const char* s) const { if (!texteASubstituer(s)) return M5Canvas::textWidth(s); const String t = texteSansCarres(s); return M5Canvas::textWidth(t.c_str()); }
-  int32_t textWidth(const String& s) const { return textWidth(s.c_str()); }
-};
-#define M5Canvas Toile      // tous les canevas du programme passent par ce filtre
 #define NB_PERSOS 4      // personnages disponibles : Bulle, Enclume, Savant, Nano (4 emplacements en mémoire)
 
 #define VERSION_PROGRAMME "3.1.66"
@@ -273,6 +234,45 @@ struct Monde {
 WebServer serveur(80);
 static int cacheCourantMa = 0, cacheTensionMv = 0;      // lus une fois toutes les 2 s dans la boucle (jamais pendant le dessin d'un ecran)
 bool modeAcces = false;     // le Core2 crée son propre Wi-Fi quand aucun réseau n'est réglé
+// 3.1.66 : la police des écrans (IPAGothic) n'a ni œ Œ, ni ō ū Ō, ni µ • ≈, ni les tirets longs : ils s'affichaient en carrés.
+// Toute la toile d'affichage (M5Canvas) les remplace maintenant au moment de dessiner (œ -> oe, – -> -, etc.) ; les accents français, « », …, ’ et → existent dans la police.
+class Toile : public M5Canvas {
+ public:
+  static bool texteASubstituer(const char* s) { for (; *s; s++) { const uint8_t c = (uint8_t)*s; if (c == 0xC5 || c == 0xE2 || c == 0xC2 || c == 0xEF) return true; } return false; }
+  static String texteSansCarres(const char* s) {
+    String o; o.reserve(strlen(s) + 4);
+    while (*s) {
+      const uint8_t c = (uint8_t)*s; uint32_t cp = c; int n = 1;
+      if (c >= 0xF0) n = 4; else if (c >= 0xE0) n = 3; else if (c >= 0xC0) n = 2;
+      if (n > 1) { cp = c & (0xFFu >> (n + 1)); for (int i = 1; i < n; i++) { if (((uint8_t)s[i] & 0xC0) != 0x80) { n = i; break; } cp = (cp << 6) | ((uint8_t)s[i] & 0x3F); } }
+      const char* r = nullptr;
+      switch (cp) {
+        case 0x152: r = "OE"; break; case 0x153: r = "oe"; break;
+        case 0x14C: case 0x14D: r = (cp == 0x14C) ? "O" : "o"; break;
+        case 0x16A: case 0x16B: r = (cp == 0x16A) ? "U" : "u"; break;
+        case 0xB5: r = "u"; break;
+        case 0x2022: r = "\xC2\xB7"; break;
+        case 0x2248: r = "~"; break;
+        case 0x2010: case 0x2011: case 0x2012: case 0x2013: case 0x2014: case 0x2015: case 0x2212: r = "-"; break;
+        case 0xA0: case 0x202F: case 0x2007: case 0x2008: case 0x2009: case 0x200A: r = " "; break;
+        case 0x200B: case 0xFEFF: r = ""; break;
+        default: break;
+      }
+      if (r) o += r; else for (int i = 0; i < n; i++) o += s[i];
+      s += n;
+    }
+    return o;
+  }
+  Toile() : M5Canvas() {}
+  template <class P> Toile(P* parent) : M5Canvas(parent) {}
+  using M5Canvas::drawString;
+  using M5Canvas::textWidth;
+  size_t drawString(const char* s, int32_t x, int32_t y) { if (!texteASubstituer(s)) return M5Canvas::drawString(s, x, y); const String t = texteSansCarres(s); return M5Canvas::drawString(t.c_str(), x, y); }
+  size_t drawString(const String& s, int32_t x, int32_t y) { return drawString(s.c_str(), x, y); }
+  int32_t textWidth(const char* s) { if (!texteASubstituer(s)) return M5Canvas::textWidth(s); const String t = texteSansCarres(s); return M5Canvas::textWidth(t.c_str()); }
+  int32_t textWidth(const String& s) { return textWidth(s.c_str()); }
+};
+#define M5Canvas Toile      // tous les canevas du programme passent par ce filtre
 M5Canvas cv(&M5.Display);
 String infoDemarrage;       // message affiché au démarrage (module désactivé après plantage, retour arrière...)
 uint32_t debutDemarrage, tPage = 0;
