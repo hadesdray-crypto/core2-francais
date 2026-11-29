@@ -21,9 +21,13 @@ static const uint8_t FD_FH[FD_TNB] = {1, 1, 2, 2, 1, 1, 1, 2, 2, 2, 1, 1, 3};
 struct FdB { uint8_t x, y, t, lv, pg, par, rp; };      // un bâtiment : case, type, niveau, avancement du chantier (255 = fini), parent (route), route tracée (255 = finie)
 struct FdV { float x, y, tx, ty; uint32_t t; uint8_t st, job, tgt, carry, n; };
 enum { J_WANDER, J_PICK, J_DELIV, J_FARM, J_CHOP, J_STORE, J_SLEEP };
-static FdB fb[FD_BMAX]; static int fbN = 0; static uint8_t fbOrd[FD_BMAX];
-static uint8_t fdTer[FD_W * FD_H];      // bits 0-1 : 0 herbe, 1 eau, 2 forêt, 3 colline ; bit 2 : forêt coupée ; bit 3 : arbre planté
-static FdV fv[FD_NV];
+static FdB* fb = nullptr; static int fbN = 0; static uint8_t fbOrd[FD_BMAX];
+static uint8_t* fdTer = nullptr;      // bits 0-1 : 0 herbe, 1 eau, 2 forêt, 3 colline ; bit 2 : forêt coupée ; bit 3 : arbre planté
+static FdV* fv = nullptr;
+static bool fdAlloc() {      // la carte vit en PSRAM : la mémoire rapide est trop juste
+  if (fdTer && fb && fv) return true; const size_t a = FD_W * FD_H, b = sizeof(FdB) * FD_BMAX, c = sizeof(FdV) * FD_NV; uint8_t* p = (uint8_t*)ps_malloc(a + b + c); if (!p) p = (uint8_t*)malloc(a + b + c); if (!p) return false;
+  memset(p, 0, a + b + c); fdTer = p; fb = (FdB*)(p + a); fv = (FdV*)(p + a + b); return true;
+}
 static const uint8_t FD_ZP[4] = {8, 5, 3, 2};      // pixels par case : proche, moyen, large, tout
 static int fdZi = 0, fdCamX = 0, fdCamY = 0, fdZ = 8;
 static bool fdSale = false, fdRattrape = false, fdInit = false, fdNouv = false, fdCatch = false, fdFoc = false, fdVueSale = false;
@@ -127,8 +131,9 @@ static void fdSim() {      // une fois par seconde : nouveaux chantiers, amélio
   for (int i = 0; i < fbN; i++) if (fb[i].pg < 255) fdAddPg(i, creep);
 }
 static void fdSauverMonde() {
-  static uint8_t buf[2 + FD_BMAX * 7]; buf[0] = (uint8_t)(FD.civ & 0xFF); buf[1] = (uint8_t)fbN; memcpy(buf + 2, fb, (size_t)fbN * 7); prefs.putBytes("fondb", buf, 2 + fbN * 7);
-  static uint8_t cl[(FD_W * FD_H + 7) / 8]; memset(cl, 0, sizeof(cl)); for (int i = 0; i < FD_W * FD_H; i++) if (fdTer[i] & 12) cl[i >> 3] |= (uint8_t)(1 << (i & 7)); prefs.putBytes("fondc", cl, sizeof(cl));
+  if (!fdTer) return;
+  { uint8_t buf[2 + FD_BMAX * 7]; buf[0] = (uint8_t)(FD.civ & 0xFF); buf[1] = (uint8_t)fbN; memcpy(buf + 2, fb, (size_t)fbN * 7); prefs.putBytes("fondb", buf, 2 + fbN * 7); }
+  { uint8_t cl[(FD_W * FD_H + 7) / 8]; memset(cl, 0, sizeof(cl)); for (int i = 0; i < FD_W * FD_H; i++) if (fdTer[i] & 12) cl[i >> 3] |= (uint8_t)(1 << (i & 7)); prefs.putBytes("fondc", cl, sizeof(cl)); }
   const int z = FD_ZP[fdZi]; uint8_t v[5] = {1, (uint8_t)fdZi, 0, 0, 0}; const int cx = (fdCamX + 160) / z, cy = (fdCamY + 89) / z; v[2] = (uint8_t)constrain(cx, 0, 255); v[3] = (uint8_t)constrain(cy, 0, 255); prefs.putBytes("fondv", v, 4);
 }
 static void fondSauver() { prefs.putBytes("fond", &FD, sizeof(FD)); fdSauverMonde(); fdSale = false; fdVueSale = false; fdLastSave = millis(); }
@@ -143,10 +148,11 @@ static void fdNouveauMonde() {
   fbN = 0; fdGenTer(); fdV_init(); fdIncB = -1; fdEv = 0; fdZi = 0; fdCenter(FD_CX + 0.5f, FD_CY + 0.5f); fdSale = true; fdFoc = false;
 }
 static void fdChargerMonde() {
+  if (!fdAlloc()) return;
   fdGenTer(); fbN = 0;
-  static uint8_t cl[(FD_W * FD_H + 7) / 8]; if (prefs.getBytesLength("fondc") == sizeof(cl)) { prefs.getBytes("fondc", cl, sizeof(cl)); for (int i = 0; i < FD_W * FD_H; i++) if (cl[i >> 3] & (1 << (i & 7))) { uint8_t& c = fdTer[i]; if ((c & 3) == 2) c |= 4; else if ((c & 3) == 0) c = 2 | 8; } }
-  static uint8_t buf[2 + FD_BMAX * 7]; const size_t L = prefs.getBytesLength("fondb");
-  if (L >= 2 && L <= sizeof(buf)) { prefs.getBytes("fondb", buf, L); const int n = buf[1]; if (buf[0] == (uint8_t)(FD.civ & 0xFF) && n <= FD_BMAX && L == (size_t)(2 + n * 7)) { memcpy(fb, buf + 2, (size_t)n * 7); fbN = n; for (int i = 0; i < fbN; i++) { if (fb[i].t >= FD_TNB || fb[i].x >= FD_W || fb[i].y >= FD_H) { fbN = 0; break; } if (fb[i].par != 255 && fb[i].par >= fbN) fb[i].par = 255; } } }
+  { uint8_t cl[(FD_W * FD_H + 7) / 8]; if (prefs.getBytesLength("fondc") == sizeof(cl)) { prefs.getBytes("fondc", cl, sizeof(cl)); for (int i = 0; i < FD_W * FD_H; i++) if (cl[i >> 3] & (1 << (i & 7))) { uint8_t& c = fdTer[i]; if ((c & 3) == 2) c |= 4; else if ((c & 3) == 0) c = 2 | 8; } } }
+  { uint8_t buf[2 + FD_BMAX * 7]; const size_t L = prefs.getBytesLength("fondb");
+  if (L >= 2 && L <= sizeof(buf)) { prefs.getBytes("fondb", buf, L); const int n = buf[1]; if (buf[0] == (uint8_t)(FD.civ & 0xFF) && n <= FD_BMAX && L == (size_t)(2 + n * 7)) { memcpy(fb, buf + 2, (size_t)n * 7); fbN = n; for (int i = 0; i < fbN; i++) { if (fb[i].t >= FD_TNB || fb[i].x >= FD_W || fb[i].y >= FD_H) { fbN = 0; break; } if (fb[i].par != 255 && fb[i].par >= fbN) fb[i].par = 255; } } } }
   fdV_init(); fdZi = 0; fdCenter(FD_CX + 0.5f, FD_CY + 0.5f);
   uint8_t v[5]; if (prefs.getBytesLength("fondv") == 4) { prefs.getBytes("fondv", v, 4); if (v[0] == 1 && v[1] < 4) { fdZi = v[1]; fdCenter(v[2] + 0.5f, v[3] + 0.5f); } }
 }
@@ -178,6 +184,7 @@ static void fondSeisme() {
   fondNote(FD.mem == 1 ? "Un séisme ! Ils te vénèrent." : "Un séisme ! Ils ont peur de toi."); vibrer(250); if (!veille) bip(100, 300); fdSale = true;
 }
 static void fondDieu(float wx, float wy) {      // toucher la carte : premier feu, éteindre un incendie, pluie sur l'eau ou la forêt, ou planter un arbre
+  if (!fdTer) return;
   const uint32_t m = millis();
   if (FD.age == 0) { FD.age = 1; FD.t = 0; FD.hist |= 2; fondNote("Le premier feu est allumé !"); bip(700, 80); fdSale = true; return; }
   if (fdIncB >= 0 && fdIncB < fbN && m < fdIncFin) { const FdB& b = fb[fdIncB]; if (hypotf(wx - (b.x * 8 + FD_FW[b.t] * 4), wy - (b.y * 8 + FD_FH[b.t] * 4)) < 22) { fdIncFin = 0; fdIncB = -1; fondNote("Tu as éteint l'incendie."); bip(500, 60); return; } }
@@ -189,8 +196,8 @@ static void fondDieu(float wx, float wy) {      // toucher la carte : premier fe
 void fondTick() {
   const uint32_t m = millis();
   { static float pa = 1, pb = 0, pc = 0; if (fonde && cafe && page == 0) { const float d = fabsf(ax - pa) + fabsf(ay - pb) + fabsf(az - pc); if (d > 1.5f && m > fdSeismeFin + 4000) fondSeisme(); } pa = ax; pb = ay; pc = az; }      // secouer : tremblement de terre
-  if (m - fdLastTick < 1000) return; fdLastTick = m;
-  if (!fdInit) { fdInit = true; fondCharger(); if (FD.age == 0 && FD.hist == 0) FD.hist = 1; fdEvT = m + 1000UL * fondInterv(); fdChargerMonde(); fdCatch = true; }
+  if (m - fdLastTick < 1000) return; fdLastTick = m; if (fdInit && !fdTer) return;
+  if (!fdInit) { fdInit = true; fdAlloc(); fondCharger(); if (FD.age == 0 && FD.hist == 0) FD.hist = 1; fdEvT = m + 1000UL * fondInterv(); fdChargerMonde(); fdCatch = true; }
   const uint32_t now = fondAnneeSec(); const uint32_t capRat = FD.vit == 4 ? 7200UL : 31536000UL;
   if (now && !fdRattrape) { fdRattrape = true; if (FD.last && now > FD.last) fondAvance((now - FD.last) > capRat ? capRat : (uint32_t)(now - FD.last), false); }
   if (now) { if (FD.last && now > FD.last && fdRattrape) fondAvance(now - FD.last > 5 ? 1 : now - FD.last, true); FD.last = now; } else fondAvance(1, true);
@@ -371,6 +378,7 @@ static void fdRoutePos(const FdB& b, float u, float& cx, float& cy, bool& horiz)
 }
 static void fdBtn(int x, int y, int w, int h, const char* s, uint16_t f) { cv.fillRoundRect(x, y, w, h, 6, f); cv.drawRoundRect(x, y, w, h, 6, C(255, 230, 120)); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString(s, x + w / 2, y + h / 2); cv.setTextDatum(top_left); }
 void dessinerFond() {
+  if (!fdTer) { cv.fillRect(0, 0, 320, 200, C(8, 8, 24)); dessinerBarre(); composerGlisse(); pointsPieces(); pousserAccueil(); return; }
   const uint32_t m = millis(); float dt = (m - fdLastDraw) / 1000.0f; if (dt > 0.1f || dt < 0.0f) dt = 0.033f; fdLastDraw = m;
   const bool lancement = (fdLancT && m - fdLancT < 7000); const int A = lancement ? 9 : FD.age; fdZ = FD_ZP[fdZi]; const int z = fdZ;
   const float ph = (m % 40000) / 40000.0f, lum = constrain(0.5f + 0.9f * sinf(ph * 6.2832f), 0.0f, 1.0f); const int nk = (int)(255 * (1 - lum)); const int sea = (m % 160000) / 40000; const bool nuit = lum < 0.25f;
