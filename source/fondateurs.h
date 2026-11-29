@@ -436,6 +436,10 @@ void dessinerFond() {
   // la vitre du Savant : parfois ils l'aperçoivent
   { const uint32_t bk = m / 90000; const uint32_t ps = m % 90000; if (bk != fdSavBucket && ps < 400) { fdSavBucket = bk; fdSavTxt = (FD.mem == 1) ? 0 : (FD.mem == 2 ? 1 : random(2)); fondNote(fdSavTxt == 0 ? "Ils ont aperçu le Savant : un dieu !" : "Ils ont aperçu le Savant : un monstre !"); }
     if (ps < 6000) { cv.fillRect(224, 28, 44, 44, C(70, 50, 40)); cv.fillRect(227, 31, 38, 38, C(150, 200, 230)); cv.fillCircle(246, 52, 10, C(250, 215, 190)); cv.fillCircle(246, 46, 11, C(240, 240, 250)); cv.fillCircle(242, 52, 3, C(255, 255, 255)); cv.fillCircle(250, 52, 3, C(255, 255, 255)); cv.drawCircle(242, 52, 3, C(30, 30, 40)); cv.drawCircle(250, 52, 3, C(30, 30, 40)); if (fdSavTxt == 0) cv.drawCircle(246, 40, 14, C(255, 235, 120)); else cv.fillRect(241, 51, 3, 2, C(220, 30, 30)); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(top_center); cv.setTextColor(C(255, 255, 255)); cv.drawString(fdSavTxt == 0 ? "Un dieu !" : "Un monstre !", 246, 74); cv.setTextDatum(top_left); } }
+  if (noelActif()) {      // 3.1.69 : Noël au village : lumières sur les maisons, sapin, traîneau, neige
+    for (int i = 0; i < fbN && z >= 5; i++) if (fb[i].pg == 255) { const int sx = fb[i].x * z - fdCamX, sy = 22 + fb[i].y * z - fdCamY; if (sx > -10 && sx < 330 && sy > 14 && sy < 210) noelLumieresToit(sx, sy, z, m, i); }
+    noelFondateursDessiner(z, fdCamX, fdCamY, m);
+  }
   cv.clearClipRect(); fdCamX = camX;
   // en-tête, indicateurs et boutons
   cv.fillRect(0, 0, 320, 22, C(8, 8, 24));

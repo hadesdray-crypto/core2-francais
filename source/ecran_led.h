@@ -886,13 +886,16 @@ enum { LE_ARRET = 0, LE_CHERCHE, LE_CONNEXION, LE_CONNECTE, LE_INTROUVABLE };
 // numéros gardés en mémoire : les 6 premiers ne changent jamais (versions 3.1.47 à 3.1.50)
 enum { MO_HORLOGE = 0, MO_METEO, MO_COMPAGNON, MO_TEXTE, MO_IMAGE, MO_ETEINT, MO_SON, MO_BILLE, MO_DESSIN,
        MO_FEU, MO_PLUIE, MO_COULEURS, MO_ETOILES, MO_PSYCHE, MO_CODE, MO_PLASMA, MO_COEUR, MO_VAGUES,
-       MO_SPIRALE, MO_TUNNEL, MO_KALEIDO, MO_POPART, MO_NEIGE, MO_ARTIFICE, MO_LAVE, MO_AURORE, MO_DAMIER, MO_DIAPO, MO_PERSO, MO_NB };      // MO_FEU à MO_DAMIER : animations (même ordre que AN_*)
+       MO_SPIRALE, MO_TUNNEL, MO_KALEIDO, MO_POPART, MO_NEIGE, MO_ARTIFICE, MO_LAVE, MO_AURORE, MO_DAMIER, MO_DIAPO, MO_PERSO,
+       MO_N_SAPIN, MO_N_NEIGE, MO_N_PERE, MO_N_FLOCONS, MO_N_TEXTE, MO_N_COMPTE, MO_N_TOUT, MO_NB };      // MO_N_* : dossier Noël (3.1.69)      // MO_FEU à MO_DAMIER : animations (même ordre que AN_*)
 inline const char* const NOMS_MODES[MO_NB] = {"horloge", "meteo", "compagnon", "texte", "image", "eteint", "son", "bille", "dessin",
                                               "feu", "pluie", "couleurs", "etoiles", "psyche", "code", "plasma", "coeur", "vagues",
-                                              "spirale", "tunnel", "kaleido", "popart", "neige", "artifice", "lave", "aurore", "damier", "diapo", "perso"};
+                                              "spirale", "tunnel", "kaleido", "popart", "neige", "artifice", "lave", "aurore", "damier", "diapo", "perso",
+                                              "n_sapin", "n_neige", "n_pere", "n_flocons", "n_texte", "n_compte", "n_tout"};
 inline const char* const LIB_MODES[MO_NB] = {"Horloge", "Météo", "Compagnon", "Texte", "Image", "Éteint", "Son", "Bille", "Dessin",
                                              "Feu", "Pluie", "Couleurs", "Étoiles", "Psyché", "Code", "Plasma", "Cœur", "Vagues",
-                                             "Spirale", "Tunnel", "Kaléidoscope", "Pop art", "Neige", "Feux d'artifice", "Lave", "Aurore", "Damier", "Diaporama", "Personnage"};
+                                             "Spirale", "Tunnel", "Kaléidoscope", "Pop art", "Neige", "Feux d'artifice", "Lave", "Aurore", "Damier", "Diaporama", "Personnage",
+                                             "Sapin animé", "Neige de Noël", "Père Noël", "Flocons", "Joyeux Noël", "Compte à rebours", "Tout Noël"};
 #define LED_UUID_ECRIT "0000fa02-0000-1000-8000-00805f9b34fb"
 #define LED_UUID_NOTIF "0000fa03-0000-1000-8000-00805f9b34fb"
 #define LED_TAMPON 16400      // PNG reçu : 16 Ko au plus ; trame = PNG + 15 octets
@@ -911,7 +914,7 @@ inline volatile bool reMain = false;           // la tâche refait la poignée d
 inline volatile bool listeConfirmee = false;
 inline volatile int lumVoulue = 80;            // 0..100
 inline volatile bool lumAEnvoyer = false;
-inline char nomEcran[24] = "", adrEcran[20] = "", erreurTxt[48] = "";
+inline char nomEcran[24] = "", adrEcran[20] = "", erreurTxt[80] = "";
 inline volatile uint8_t typeAdr = 0;
 inline uint8_t mode = MO_HORLOGE;
 inline char texteDefil[130] = "BONJOUR"; inline uint32_t couleurTexte = LED_RVB(0, 255, 120);
@@ -940,7 +943,7 @@ inline uint8_t *slot = nullptr, *envoi = nullptr, *travail = nullptr;      // sl
 inline size_t slotN = 0; inline volatile bool slotNouveau = false;
 inline SemaphoreHandle_t mtx = nullptr; inline QueueHandle_t file = nullptr; inline EventGroupHandle_t evt = nullptr;
 inline TaskHandle_t tache = nullptr;
-enum { C_CHERCHER = 1, C_CONNECTER, C_DECO, C_OUBLIER };
+enum { C_CHERCHER = 1, C_CONNECTER, C_DECO, C_OUBLIER, C_RECO };
 struct Cmd { uint8_t t; int16_t v; };
 
 // ---------------------------------------------------------------- Bluetooth : tout se passe dans la tâche
@@ -1008,6 +1011,13 @@ inline bool nomLed(const std::string& n) {      // LED_BLE_..., ou un nom qui co
   return false;
 }
 
+// 3.1.69 : mémoire, reconnexion, écran pris. Les demandes de mémoire sont posées par la tâche Bluetooth et exécutées par la boucle principale (ledMemoireTick dans le programme principal).
+inline volatile int demandeMem = 0;                  // 0 rien ; 1 serveur web coupé ; 2 serveur web et Wi-Fi coupés (le temps d'initialiser le Bluetooth)
+inline volatile bool memPrete = false, memTient = false;      // memPrete : la boucle a fait ce qui était demandé ; memTient : le Wi-Fi est tenu éteint
+inline volatile uint32_t memAvant = 0, blocAvant = 0, memBt = 0, nbReco = 0, nbInitOk = 0;      // mémoire rapide libre / plus gros bloc avant l'initialisation, coût du Bluetooth, nombre de reconnexions manuelles et d'initialisations réussies
+inline volatile uint8_t essaisInit = 0; inline volatile int dernierCode = 0; inline volatile bool ecranPris = false; inline volatile bool pReco = false;
+inline uint32_t memInterne() { return (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); }
+inline uint32_t blocInterne() { return (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); }
 inline volatile bool pauseMaj = false, bleArrete = false;      // 3.1.65 : mise à jour par Wi-Fi en cours : le Bluetooth est coupé pour libérer la mémoire (rien n'est effacé des réglages)
 inline bool bleInit = false;
 // demandes en attente (posées par la file de commandes, lues seulement par la tâche)
@@ -1020,18 +1030,48 @@ inline void traiterCmds(bool bloquer) {
     else if (c.t == C_CONNECTER) pCo = c.v;
     else if (c.t == C_DECO) { pDeco = true; pCo = -2; }
     else if (c.t == C_OUBLIER) { pOubli = true; pCo = -2; }
+    else if (c.t == C_RECO) { pReco = true; pCo = -2; }
   }
 }
-inline bool enAttente() { return pScan || pDeco || pOubli || pCo != -2 || pauseMaj; }
+inline bool enAttente() { return pScan || pDeco || pOubli || pReco || pCo != -2 || pauseMaj; }
 // pause découpée en tranches : une demande l'interrompt
 inline void pause(uint32_t ms) { uint32_t fin = millis() + ms; while ((int32_t)(fin - millis()) > 0 && !enAttente()) traiterCmds(true); }
 
+// libération propre du client : déconnexion, attente, puis suppression (avant chaque essai, avant une mise à jour ou un redémarrage)
+inline void libererClient() {
+  if (cli) {
+    if (cli->isConnected()) { cli->disconnect(); for (int i = 0; i < 20 && cli->isConnected(); i++) vTaskDelay(pdMS_TO_TICKS(100)); }
+    NimBLEDevice::deleteClient(cli); cli = nullptr;
+  }
+  chW = chN = nullptr; vTaskDelay(pdMS_TO_TICKS(150));
+}
+// 3.1.69 : initialisation du Bluetooth en trois temps. 1) directement si la mémoire rapide suffit ; 2) serveur web coupé ; 3) Wi-Fi coupé aussi (rendu après).
+// Un drapeau « bleinit » est posé pendant l'initialisation : si le Core2 redémarre à cause d'elle, il ne recommence pas tout seul (le bouton Reconnecter permet d'essayer).
 inline bool initBle() {
   bool& ok = bleInit; if (ok) return true;
-  if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) < 40000) { strcpy(erreurTxt, "Mémoire insuffisante"); return false; }
-  if (!NimBLEDevice::init("")) { strcpy(erreurTxt, "Bluetooth impossible"); return false; }
-  NimBLEDevice::setMTU(512);
-  ok = true; erreurTxt[0] = 0; return true;
+  essaisInit = (uint8_t)(essaisInit + 1);
+  memAvant = memInterne(); blocAvant = blocInterne();
+  for (int niv = 0; niv <= 2; niv++) {
+    if (pauseMaj) { demandeMem = 0; return false; }
+    if (niv > 0) {
+      memPrete = false; demandeMem = niv;
+      for (int i = 0; i < 60 && !memPrete && !pauseMaj; i++) vTaskDelay(pdMS_TO_TICKS(50));
+      vTaskDelay(pdMS_TO_TICKS(niv == 2 ? 700 : 250));
+    }
+    const uint32_t tot = memInterne(), bloc = blocInterne();
+    if (niv < 2 && (tot < 60000u || bloc < 20000u)) continue;      // trop juste : on libère davantage
+    const uint32_t avant = tot;
+    prefs.putBool("bleinit", true);
+    const bool bon = NimBLEDevice::init("");
+    prefs.putBool("bleinit", false);
+    if (bon) {
+      NimBLEDevice::setMTU(512);
+      const uint32_t apres = memInterne(); memBt = avant > apres ? avant - apres : 0; nbInitOk = nbInitOk + 1;
+      ok = true; erreurTxt[0] = 0; demandeMem = 0; return true;
+    }
+    NimBLEDevice::deinit(true);
+  }
+  demandeMem = 0; strcpy(erreurTxt, "Mémoire insuffisante"); return false;
 }
 
 // recherche de 6 secondes : tous les appareils vus sont gardés (les 10 premiers)
@@ -1061,20 +1101,21 @@ inline int meilleurEcran() { for (int i = 0; i < nbVus; i++) if (vus[i].led) ret
 
 inline bool connecterA(const NimBLEAddress& adr, const char* nom) {
   etat = LE_CONNEXION;
-  if (!cli) { cli = NimBLEDevice::createClient(); if (!cli) { strcpy(erreurTxt, "Mémoire insuffisante"); etat = LE_INTROUVABLE; return false; } cli->setConnectTimeout(8000); }
-  if (cli->isConnected()) cli->disconnect();
-  if (!cli->connect(adr)) { strcpy(erreurTxt, "Connexion refusée par l'appareil"); etat = LE_INTROUVABLE; return false; }
+  libererClient();      // jamais de vieux client : déconnexion puis suppression avant chaque essai
+  cli = NimBLEDevice::createClient(); if (!cli) { strcpy(erreurTxt, "Mémoire insuffisante"); etat = LE_INTROUVABLE; return false; }
+  cli->setConnectTimeout(8000);
+  if (!cli->connect(adr)) { dernierCode = cli->getLastError(); strcpy(erreurTxt, "Connexion refusée par l'appareil"); libererClient(); etat = LE_INTROUVABLE; return false; }
   chW = chN = nullptr;
   NimBLEUUID uW(LED_UUID_ECRIT), uN(LED_UUID_NOTIF);
   const std::vector<NimBLERemoteService*>& sv = cli->getServices(true);
   for (NimBLERemoteService* s : sv) { if (!chW) chW = s->getCharacteristic(uW); if (!chN) chN = s->getCharacteristic(uN); }
-  if (!chW || !chN || !chN->subscribe(true, surNotif, true)) { strcpy(erreurTxt, "Cet appareil n'est pas un écran LED"); cli->disconnect(); chW = chN = nullptr; etat = LE_INTROUVABLE; return false; }
+  if (!chW || !chN || !chN->subscribe(true, surNotif, true)) { strcpy(erreurTxt, "Cet appareil n'est pas un écran LED"); libererClient(); etat = LE_INTROUVABLE; return false; }
   uint16_t mtu = cli->getMTU(); taille = mtu > 23 ? (uint16_t)(mtu - 3) : 20; if (taille > 509) taille = 509;
-  if (!poigneeDeMain()) { strcpy(erreurTxt, "L'écran ne répond pas"); cli->disconnect(); etat = LE_INTROUVABLE; return false; }
+  if (!poigneeDeMain()) { strcpy(erreurTxt, "L'écran ne répond pas"); libererClient(); etat = LE_INTROUVABLE; return false; }
   strncpy(nomEcran, nom, sizeof(nomEcran) - 1); nomEcran[sizeof(nomEcran) - 1] = 0;
   std::string as = adr.toString(); strncpy(adrEcran, as.c_str(), sizeof(adrEcran) - 1); adrEcran[sizeof(adrEcran) - 1] = 0;
   typeAdr = adr.getType(); adresseNouvelle = true;
-  erreurTxt[0] = 0; lumAEnvoyer = true; renvoyer = true; etat = LE_CONNECTE;
+  erreurTxt[0] = 0; ecranPris = false; lumAEnvoyer = true; renvoyer = true; etat = LE_CONNECTE;
   return true;
 }
 inline bool connecterVu(int k) { if (k < 0 || k >= nbVus) return false; Vu v = vus[k]; return connecterA(NimBLEAddress(std::string(v.adr), v.type), v.nom); }
@@ -1088,28 +1129,42 @@ inline bool seConnecter(int& echecsDirects) {
   }
   balayer(); echecsDirects = 0;
   const int k = meilleurEcran();
-  if (k < 0) { strcpy(erreurTxt, "Écran introuvable"); etat = LE_INTROUVABLE; return false; }
+  if (k < 0) {
+    if (adrEcran[0] && nbTotal > 0) { ecranPris = true; strcpy(erreurTxt, "Écran pris"); } else strcpy(erreurTxt, "Écran introuvable");      // un écran déjà connu qui n'apparaît plus alors que d'autres appareils sont vus : il est sûrement connecté ailleurs (ou éteint)
+    etat = LE_INTROUVABLE; return false;
+  }
+  ecranPris = false;
   return connecterVu(k);
 }
 
 inline void tacheBle(void*) {
-  int echecsDirects = 0, echecsImg = 0; uint32_t attente = 2000, dernierImg = 0;
+  int echecsDirects = 0, echecsImg = 0, echecsSuite = 0, echecsInit = 0; uint32_t dernierImg = 0; uint8_t idxAtt = 0;
+  static const uint32_t SEQ_ATT[9] = {2000, 3000, 5000, 8000, 12000, 20000, 30000, 45000, 60000};      // essais espacés : de plus en plus, jamais plus d'une minute
   for (;;) {
     if (pauseMaj) {      // mise à jour Wi-Fi : on rend toute la mémoire du Bluetooth, puis on attend la fin
       if (bleInit) {
-        if (cli && cli->isConnected()) { cli->disconnect(); vTaskDelay(pdMS_TO_TICKS(300)); }
-        NimBLEDevice::deinit(true); bleInit = false; cli = nullptr; chW = chN = nullptr; etat = LE_ARRET; renvoyer = true;
+        libererClient();
+        NimBLEDevice::deinit(true); bleInit = false; etat = LE_ARRET; renvoyer = true;
       }
       bleArrete = true; vTaskDelay(pdMS_TO_TICKS(200)); continue;
     }
     bleArrete = false;
     traiterCmds(false);
-    if (!initBle()) { etat = LE_INTROUVABLE; pause(30000); pScan = false; pCo = -2; continue; }
+    if (pReco) {      // bouton Reconnecter : tout est relâché (client, Bluetooth), puis on repart de zéro
+      pReco = false; nbReco = nbReco + 1; erreurTxt[0] = 0; ecranPris = false; etat = LE_CHERCHE; renvoyer = true;
+      libererClient(); if (bleInit) { NimBLEDevice::deinit(true); bleInit = false; }
+      vTaskDelay(pdMS_TO_TICKS(400)); echecsDirects = 0; echecsSuite = 0; echecsInit = 0; idxAtt = 0; continue;
+    }
+    if (!initBle()) {
+      etat = LE_INTROUVABLE; echecsInit++; uint32_t d = 4000u * (uint32_t)echecsInit; if (d > 30000u) d = 30000u;
+      pause(d); pScan = false; pCo = -2; continue;      // nouvel essai plus tard (la mémoire change : Wi-Fi coupé, caches rendus...)
+    }
+    echecsInit = 0;
     const bool co = cli && cli->isConnected();
     if (!co && etat == LE_CONNECTE) { etat = voulu ? LE_CHERCHE : LE_ARRET; renvoyer = true; }
     if (pOubli || pDeco) {
       const bool oubli = pOubli; pOubli = pDeco = false;
-      if (co) cli->disconnect();
+      if (co) libererClient();
       if (oubli) { adrEcran[0] = 0; nomEcran[0] = 0; oubliFait = true; }
       etat = LE_ARRET; erreurTxt[0] = 0; continue;
     }
@@ -1118,14 +1173,15 @@ inline void tacheBle(void*) {
       int k = pCo; pCo = -2; erreurTxt[0] = 0;
       if (k < 0 || k >= nbVus) { if (meilleurEcran() < 0) { etat = LE_CHERCHE; balayer(); } k = meilleurEcran(); }
       if (k < 0) { strcpy(erreurTxt, "Aucun écran LED trouvé"); etat = LE_INTROUVABLE; continue; }
-      if (connecterVu(k)) { attente = 2000; echecsImg = 0; dernierImg = 0; echecsDirects = 0; }
+      if (connecterVu(k)) { idxAtt = 0; echecsSuite = 0; echecsImg = 0; dernierImg = 0; echecsDirects = 0; }
       continue;
     }
     if (!co) {
       if (!voulu) { if (etat != LE_INTROUVABLE) etat = LE_ARRET; traiterCmds(true); continue; }
-      if (seConnecter(echecsDirects)) { attente = 2000; echecsImg = 0; dernierImg = 0; continue; }
-      nbErreurs = nbErreurs + 1;
-      pause(attente); if (attente < 300000u) attente *= 2; if (attente > 300000u) attente = 300000u;      // pauses croissantes : 2 s, 4 s ... 5 min
+      if (seConnecter(echecsDirects)) { idxAtt = 0; echecsSuite = 0; echecsImg = 0; dernierImg = 0; continue; }
+      nbErreurs = nbErreurs + 1; echecsSuite++;
+      if (echecsSuite % 5 == 0) { libererClient(); NimBLEDevice::deinit(true); bleInit = false; vTaskDelay(pdMS_TO_TICKS(400)); continue; }      // tous les 5 échecs : le Bluetooth entier est relâché puis relancé
+      pause(SEQ_ATT[idxAtt]); if (idxAtt < 8) idxAtt++;
       continue;
     }
     if (reMain) { reMain = false; poigneeDeMain(); }
@@ -1144,7 +1200,7 @@ inline void tacheBle(void*) {
           nbErreurs = nbErreurs + 1; renvoyer = true; echecsImg++; okSuite = 0;
           if (qualite == 0 && niveauEnvoi < 3) niveauEnvoi = niveauEnvoi + 1;      // auto : renvoi en qualité réduite (l'image est refaite par la boucle principale)
           if (echecsImg >= 2 && !avecReponse) avecReponse = true;      // repli : écriture avec réponse
-          if (echecsImg >= 3) { echecsImg = 0; cli->disconnect(); etat = LE_CHERCHE; }      // trois échecs : déconnexion puis reconnexion
+          if (echecsImg >= 3) { echecsImg = 0; libererClient(); etat = LE_CHERCHE; }      // trois échecs : déconnexion puis reconnexion
         }
       }
       continue;
@@ -1186,6 +1242,14 @@ inline void pauserPourMaj(bool on) {
   if (!tache) { bleArrete = true; return; }
   for (int i = 0; i < 120 && !bleArrete; i++) vTaskDelay(pdMS_TO_TICKS(100));
 }
+inline void reconnecter() {      // bouton « Reconnecter » : relâche tout puis reconnecte l'écran (essais espacés ensuite)
+  if (!voulu) { voulu = true; prefs.putBool("ledon", true); } erreurTxt[0] = 0; ecranPris = false;
+  demarrerTache(); if (!file) return; Cmd c = {C_RECO, 0}; xQueueSend(file, &c, 0); etat = LE_CHERCHE;
+}
+// avant un redémarrage : le Bluetooth est relâché proprement (l'écran ne reste pas « pris » par une liaison fantôme)
+inline void arretPropre() { if (tache && bleInit) pauserPourMaj(true); }
+// au démarrage : on laisse le Bluetooth s'initialiser avant que le Wi-Fi ne prenne la mémoire
+inline void attendreInitBle(uint32_t ms) { const uint32_t t0 = millis(); while (voulu && tache && !bleInit && essaisInit == 0 && millis() - t0 < ms) { delay(10); esp_task_wdt_reset(); } }
 inline void activer() { if (!voulu) { voulu = true; prefs.putBool("ledon", true); } demarrerTache(); }
 inline void commande(uint8_t t, int v = 0) { if (!file) return; Cmd c = {t, (int16_t)v}; xQueueSend(file, &c, 0); }
 inline void chercherListe() { demarrerTache(); commande(C_CHERCHER); }                // la liste seulement
@@ -1262,6 +1326,59 @@ inline float niveauMicro() { float v = log10f(1.0f + W.niveauSon) / 3.9f; return
 inline int pasTexte() { int p = (int)lroundf(8.0f * vit); if (p < 1) p = 1; if (p > 20) p = 20; return p; }
 inline const uint8_t DIAPO_SEQ[20] = {MO_PSYCHE, MO_COMPAGNON, MO_FEU, MO_TEXTE, MO_SPIRALE, MO_VAGUES, MO_POPART, MO_ETOILES, MO_HORLOGE, MO_TUNNEL,
                                       MO_COEUR, MO_KALEIDO, MO_NEIGE, MO_ARTIFICE, MO_PLASMA, MO_METEO, MO_LAVE, MO_AURORE, MO_DAMIER, MO_PLUIE};
+// ---------------------------------------------------------------- 3.1.69 : dossier Noël (sapin animé, neige, Père Noël, flocons, « Joyeux Noël », compte à rebours)
+inline void noelCiel(uint32_t haut, uint32_t bas) { for (int y = 0; y < 32; y++) { const uint32_t c = melange(haut, bas, y / 31.0f); for (int x = 0; x < 32; x++) px(x, y, c); } }
+inline void noelNeigeLed(uint32_t ms, int n, int h) {
+  for (int i = 0; i < n; i++) { const uint32_t v = 70 + (uint32_t)((i % 5) * 25); const int x = (i * 11 + 5 + (int)(1.5f * sinf(ms / 700.0f + i))) & 31; const int y = (int)(((uint64_t)ms / v + (uint32_t)(i * 7)) % (uint32_t)h); px(x, y, (i % 4 == 0) ? LED_RVB(255, 255, 255) : LED_RVB(190, 205, 235)); }
+}
+inline void ledSapin(uint32_t ms) {
+  effacer(LED_RVB(3, 5, 22)); rect(0, 29, 32, 3, LED_RVB(225, 232, 248)); rect(14, 26, 4, 3, LED_RVB(110, 70, 35));
+  static const int8_t TOP[4] = {4, 9, 14, 19}, HW[4] = {5, 7, 9, 11};
+  for (int t = 0; t < 4; t++) triangle(16, TOP[t], 16 - HW[t], TOP[t] + 8, 16 + HW[t], TOP[t] + 8, (t & 1) ? LED_RVB(25, 140, 55) : LED_RVB(16, 105, 42));
+  static const uint32_t LUM[4] = {LED_RVB(255, 50, 50), LED_RVB(255, 225, 60), LED_RVB(80, 255, 120), LED_RVB(90, 150, 255)};
+  for (int t = 0; t < 4; t++) for (int k = 0; k < 3; k++) { const int idx = (int)(ms / 350) + t * 2 + k; if ((idx + k) % 3 == 0) continue; px(16 + (k - 1) * (HW[t] * 6 / 10), TOP[t] + 6 - (k == 1 ? 2 : 0), LUM[idx & 3]); }
+  const uint32_t et = (ms / 400) % 2 ? LED_RVB(255, 230, 90) : LED_RVB(255, 255, 210); px(16, 1, et); px(15, 2, et); px(16, 2, et); px(17, 2, et); px(16, 3, et);
+  noelNeigeLed(ms, 9, 29);
+}
+inline void ledNeigeNoel(uint32_t ms) {
+  noelCiel(LED_RVB(6, 10, 40), LED_RVB(40, 60, 110)); rect(0, 27, 32, 5, LED_RVB(235, 240, 252));
+  rect(5, 18, 12, 9, LED_RVB(120, 60, 40)); triangle(3, 19, 19, 19, 11, 11, LED_RVB(190, 40, 50)); rect(9, 22, 3, 5, LED_RVB(60, 35, 25));
+  px(7, 21, ((ms / 700) % 3) ? LED_RVB(255, 220, 90) : LED_RVB(160, 120, 40)); px(14, 21, LED_RVB(255, 220, 90)); rect(15, 10, 2, 5, LED_RVB(100, 100, 110));
+  for (int k = 0; k < 3; k++) px(16 + k % 2, 8 - k * 2 - (int)((ms / 300) % 2), LED_RVB(170, 175, 190));
+  for (int k = 0; k < 4; k++) { rect(24 + (k & 1) * 3, 20 + k * 2, 1, 1, LED_RVB(255, 255, 255)); }
+  rect(23, 22, 7, 6, LED_RVB(245, 245, 250)); rect(25, 18, 4, 4, LED_RVB(245, 245, 250)); px(26, 19, 0); px(28, 19, 0); px(27, 20, LED_RVB(255, 130, 20));
+  noelNeigeLed(ms, 22, 28);
+}
+inline void ledPereNoel(uint32_t ms) {
+  noelCiel(LED_RVB(2, 4, 24), LED_RVB(24, 34, 80)); for (int i = 0; i < 8; i++) if (((ms / 400) + i) % 3) px((i * 13 + 3) & 31, (i * 7) % 17 + 1, LED_RVB(255, 255, 220)); rect(26, 3, 3, 3, LED_RVB(250, 245, 200));
+  const int x = -22 + (int)((ms / 120) % 58), y = 12 + (int)(2.0f * sinf(ms / 500.0f));
+  const uint32_t rouge = LED_RVB(220, 30, 40), brun = LED_RVB(130, 80, 40);
+  for (int r = 0; r < 2; r++) { const int rx = x + 15 + r * 6; rect(rx, y + 2, 4, 2, brun); px(rx + 4, y + 1, brun); px(rx + 4, y, LED_RVB(210, 180, 110)); px(rx + 3, y, LED_RVB(210, 180, 110)); px(rx + 4 + 1, y + 1, (r && (ms / 200) % 2) ? LED_RVB(255, 60, 60) : brun); px(rx + ((ms / 150) % 2), y + 4, brun); px(rx + 3 - ((ms / 150) % 2), y + 4, brun); }
+  rect(x + 1, y + 3, 9, 3, rouge); px(x, y + 2, rouge); px(x + 10, y + 3, rouge); rect(x, y + 7, 12, 1, LED_RVB(240, 200, 90));
+  rect(x + 4, y, 3, 3, LED_RVB(250, 215, 190)); rect(x + 4, y + 2, 3, 1, LED_RVB(255, 255, 255)); px(x + 5, y - 1, rouge); px(x + 6, y - 1, rouge); px(x + 4, y - 1, rouge); px(x + 7, y - 2, LED_RVB(255, 255, 255));
+  rect(x - 3, y + 1, 4, 4, LED_RVB(190, 130, 60)); px(x - 2, y, LED_RVB(255, 80, 90));
+  for (int k = 0; k < 5; k++) px(x - 5 - k * 2, y + 5 + (k & 1), ((ms / 150 + k) % 2) ? LED_RVB(255, 240, 170) : LED_RVB(255, 255, 255));
+  const int gx = 6 + (int)((ms / 700) % 4) * 6; const int gy = 20 + (int)(((ms / 110) % 8)); px(gx, gy, LED_RVB(255, 60, 70)); px(gx + 1, gy, LED_RVB(80, 220, 120));
+  rect(0, 29, 32, 3, LED_RVB(225, 232, 248));
+}
+inline void flocon(int cx, int cy, int r, uint32_t c) { px(cx, cy, c); for (int k = 1; k <= r; k++) { px(cx + k, cy, c); px(cx - k, cy, c); px(cx, cy + k, c); px(cx, cy - k, c); } if (r >= 2) for (int k = 1; k <= r - 1; k++) { px(cx + k, cy + k, c); px(cx - k, cy - k, c); px(cx + k, cy - k, c); px(cx - k, cy + k, c); } }
+inline void ledFlocons(uint32_t ms) {
+  noelCiel(LED_RVB(6, 14, 52), LED_RVB(20, 50, 110));
+  for (int i = 0; i < 6; i++) { const int r = (i < 3) ? 3 : 1; const int x = (i * 9 + 4 + (int)(2.0f * sinf(ms / 900.0f + i))) % 32; const int y = (int)(((uint64_t)ms / (110 + (uint32_t)i * 20) + (uint32_t)i * 11) % 40) - 4; flocon(x, y, r, ((ms / 300 + i) % 4) ? LED_RVB(235, 245, 255) : LED_RVB(150, 190, 255)); }
+}
+inline void ledTexteNoel(uint32_t ms, uint32_t m) {
+  static int dN = 0; const char* T = "JOYEUX NOËL"; dN += pasTexte(); if (dN > plageTexte(T, 0, 0)) dN = 0;
+  rendreTexteAv(T, LED_RVB(255, 255, 255), false, dN, 0, 0, ((m / 5000) % 2) ? 3 : 2, false, ms);
+}
+inline void ledCompteNoel(uint32_t ms) {
+  const int j = ::noelJoursAvant();
+  noelCiel(LED_RVB(110, 10, 20), LED_RVB(30, 4, 10));
+  for (int i = 0; i < 7; i++) if (((ms / 350) + i) % 3) px((i * 9 + 2) & 31, (i * 5) % 7, (i & 1) ? LED_RVB(255, 225, 90) : LED_RVB(120, 255, 150));
+  if (j < 0) { texteCentre(12, "NOEL ?", 1, LED_RVB(255, 255, 255)); return; }
+  if (j == 0) { texteCentre(8, "NOEL", 2, ((ms / 400) % 2) ? LED_RVB(255, 230, 90) : LED_RVB(255, 255, 255)); texteCentre(24, "AUJ.", 1, LED_RVB(120, 255, 150)); return; }
+  char b[8]; snprintf(b, sizeof(b), "%d", j); texteCentre(7, b, 2, LED_RVB(255, 230, 90)); texteCentre(24, j == 1 ? "JOUR" : "JOURS", 1, LED_RVB(255, 255, 255));
+}
+
 inline void rendre() {      // fabrique l'image du mode courant dans fb, puis la publie
   const uint32_t m = millis();
   vit = facteurVit();
@@ -1273,6 +1390,7 @@ inline void rendre() {      // fabrique l'image du mode courant dans fb, puis la
     if (m - diapoT0 > (uint32_t)(20000.0f / vit)) { diapoT0 = m; diapoIdx = (uint8_t)((diapoIdx + 1) % 20); rafraichir = true; decal = 0; cleMinute = -1; cleMeteo = -1000; }
     md = DIAPO_SEQ[diapoIdx % 20];
   }
+  if (md == MO_N_TOUT) md = MO_N_SAPIN + (int)((m / 8000UL) % 6);      // tout Noël : un mode après l'autre, 8 s chacun
   switch (md) {
     case MO_HORLOGE: {
       const int sec = heureOk ? tm.tm_sec : 0;
@@ -1312,6 +1430,11 @@ inline void rendre() {      // fabrique l'image du mode courant dans fb, puis la
     case MO_SON: { if (m - tImage < 450 && !rafraichir) return; rafraichir = false; rendreSon(niveauMicro()); break; }
     case MO_BILLE: { if (m - tImage < 450 && !rafraichir) return; rafraichir = false; rendreBille(-ax, -ay, m); break; }
     case MO_ETEINT: { if (!rafraichir) return; rafraichir = false; effacer(0); break; }
+    case MO_N_SAPIN: case MO_N_NEIGE: case MO_N_PERE: case MO_N_FLOCONS: case MO_N_TEXTE: case MO_N_COMPTE: {      // 3.1.69 : dossier Noël
+      if (m - tImage < 480 && !rafraichir) return; rafraichir = false;
+      if (md == MO_N_SAPIN) ledSapin(ma); else if (md == MO_N_NEIGE) ledNeigeNoel(ma); else if (md == MO_N_PERE) ledPereNoel(ma);
+      else if (md == MO_N_FLOCONS) ledFlocons(ma); else if (md == MO_N_TEXTE) ledTexteNoel(ma, m); else ledCompteNoel(ma);
+      break; }
     default: { if (m - tImage < 480 && !rafraichir) return; rafraichir = false; rendreAnim(md - MO_FEU, ma); break; }      // animations
   }
   tImage = m; publier();
@@ -1344,9 +1467,10 @@ inline void tick() {
 inline void jsonEtat(char* o, size_t n) {
   char hexNotif[28]; hexNotif[0] = 0; { const uint8_t k = derNotifN; for (uint8_t i = 0; i < k && i < 8; i++) snprintf(hexNotif + strlen(hexNotif), sizeof(hexNotif) - strlen(hexNotif), "%s%02x", i ? " " : "", (unsigned)derNotif[i]); }
   const char* e = etat == LE_CONNECTE ? "connecte" : (etat == LE_ARRET ? "arret" : (etat == LE_INTROUVABLE ? "introuvable" : "cherche"));
-  snprintf(o, n, "{\"connecte\":%s,\"etat\":\"%s\",\"nom\":\"%s\",\"adresse\":\"%s\",\"taille\":\"32x32\",\"mode\":\"%s\",\"lum\":%d,\"images\":%u,\"envoyees\":%u,\"erreurs\":%u,\"confirme_il_y_a_ms\":%ld,\"methode\":%d,\"liste_confirmee\":%s,\"derniere_notif\":\"%s\",\"vitesse\":%d,\"qualite\":%d,\"niveau_envoi\":%d,\"niveau_reussi\":%d,\"version\":\"3\"}",
+  snprintf(o, n, "{\"connecte\":%s,\"etat\":\"%s\",\"nom\":\"%s\",\"adresse\":\"%s\",\"taille\":\"32x32\",\"mode\":\"%s\",\"lum\":%d,\"images\":%u,\"envoyees\":%u,\"erreurs\":%u,\"confirme_il_y_a_ms\":%ld,\"methode\":%d,\"liste_confirmee\":%s,\"derniere_notif\":\"%s\",\"vitesse\":%d,\"qualite\":%d,\"niveau_envoi\":%d,\"niveau_reussi\":%d,\"memoire\":%u,\"bloc\":%u,\"mem_avant_bt\":%u,\"bloc_avant_bt\":%u,\"bt_cout\":%u,\"essais_init\":%u,\"init_ok\":%u,\"reco\":%u,\"pris\":%s,\"code\":%d,\"bt_actif\":%s,\"version\":\"3\"}",
            etat == LE_CONNECTE ? "true" : "false", e, nomEcran, adrEcran, NOMS_MODES[mode], (int)lumVoulue, (unsigned)nbImages, (unsigned)nbEnvoyees, (unsigned)nbErreurs,
-           tConfirme ? (long)(millis() - tConfirme) : -1L, (int)methEnvoi, listeConfirmee ? "true" : "false", hexNotif, (int)vitesse, (int)qualite, (int)niveauEnvoi, (int)niveauReussi);
+           tConfirme ? (long)(millis() - tConfirme) : -1L, (int)methEnvoi, listeConfirmee ? "true" : "false", hexNotif, (int)vitesse, (int)qualite, (int)niveauEnvoi, (int)niveauReussi,
+           (unsigned)memInterne(), (unsigned)blocInterne(), (unsigned)memAvant, (unsigned)blocAvant, (unsigned)memBt, (unsigned)essaisInit, (unsigned)nbInitOk, (unsigned)nbReco, ecranPris ? "true" : "false", dernierCode, bleInit ? "true" : "false");
 }
 inline int indexMode(const char* s) {
   char b[16]; size_t i = 0; for (; s[i] && s[i] != ' ' && i < 15; i++) b[i] = (char)tolower((unsigned char)s[i]); b[i] = 0;
@@ -1396,6 +1520,7 @@ inline bool traiterLigne(char* l, char* rep, size_t nrep) {
   if (!strcmp(mot, "VITESSE")) { if (!*arg) { snprintf(rep, nrep, "valeur manquante"); return false; } fixerVitesse(atoi(arg)); snprintf(rep, nrep, "%d", (int)vitesse); return true; }
   if (!strcmp(mot, "QUALITE")) { if (!*arg) { snprintf(rep, nrep, "valeur manquante (0 auto, 1 haute, 2 moyenne, 3 basse)"); return false; } fixerQualite(atoi(arg)); snprintf(rep, nrep, "%d", (int)qualite); return true; }
   if (!strcmp(mot, "CHERCHER")) { chercher(); return true; }
+  if (!strcmp(mot, "RECO")) { reconnecter(); return true; }
   if (!strcmp(mot, "DECO")) { deconnecter(); return true; }
   snprintf(rep, nrep, "commande inconnue"); return false;
 }
@@ -1412,7 +1537,7 @@ inline void serie() {
       if (!ligneIgnore && ligneBuf && ligneN > 0) {
         ligneBuf[ligneN] = 0; static char rep[96];
         if (ligneTrop) Serial.print("LED ERREUR ligne trop longue (8 Ko au plus)\n");
-        else if (!strcmp(ligneBuf, "LED?") || !strncmp(ligneBuf, "LED?\r", 5)) { static char j[560]; jsonEtat(j, sizeof(j)); Serial.print("LED ETAT "); Serial.print(j); Serial.print("\n"); }
+        else if (!strcmp(ligneBuf, "LED?") || !strncmp(ligneBuf, "LED?\r", 5)) { static char j[900]; jsonEtat(j, sizeof(j)); Serial.print("LED ETAT "); Serial.print(j); Serial.print("\n"); }
         else { bool ok = traiterLigne(ligneBuf, rep, sizeof(rep)); Serial.print(ok ? "LED OK" : "LED ERREUR"); if (rep[0]) { Serial.print(" "); Serial.print(rep); } Serial.print("\n"); }
       }
       ligneN = 0; ligneIgnore = false; ligneTrop = false; continue;
@@ -1455,7 +1580,7 @@ inline void webImage(bool rvb) {
   envoiJson(e == nullptr, e);
 }
 inline void routes() {
-  serveur.on("/api/led/etat", HTTP_GET, []() { autoriserCors(); char j[560]; jsonEtat(j, sizeof(j)); serveur.send(200, "application/json; charset=utf-8", j); });
+  serveur.on("/api/led/etat", HTTP_GET, []() { autoriserCors(); char j[900]; jsonEtat(j, sizeof(j)); serveur.send(200, "application/json; charset=utf-8", j); });
   serveur.on("/api/led/png", HTTP_POST, []() { webImage(false); }, recevoirCorps);
   serveur.on("/api/led/rgb", HTTP_POST, []() { webImage(true); }, recevoirCorps);
   serveur.on("/api/led/cmd", HTTP_GET, []() {
@@ -1469,6 +1594,7 @@ inline void routes() {
     } else if (serveur.hasArg("couleur")) { uint32_t c; String h = serveur.arg("couleur"); if (couleurHex(h.c_str(), c)) couleurTexte = c; }
     if (serveur.hasArg("mode")) { int m = indexMode(serveur.arg("mode").c_str()); if (m < 0) err = "mode inconnu"; else { activer(); fixerMode(m); } }
     if (serveur.hasArg("chercher") && serveur.arg("chercher") != "0") chercher();
+    if (serveur.hasArg("reco") && serveur.arg("reco") != "0") reconnecter();
     if (err.length()) envoiJson(false, err.c_str()); else envoiJson(true, nullptr);
   });
   const char* chemins[] = {"/api/led/etat", "/api/led/png", "/api/led/rgb", "/api/led/cmd"};
@@ -1478,6 +1604,7 @@ inline void routes() {
 // ---------------------------------------------------------------- démarrage
 inline void init() {
   voulu = prefs.getBool("ledon", false);
+  if (prefs.getBool("bleinit", false)) { prefs.putBool("bleinit", false); voulu = false; prefs.putBool("ledon", false); strcpy(erreurTxt, "Le Bluetooth a fait redémarrer le Core2 (mémoire)"); }      // le Core2 a redémarré PENDANT l'initialisation du Bluetooth : pas de nouvel essai tout seul
   mode = prefs.getUChar("ledmo", MO_HORLOGE); if (mode >= MO_NB) mode = MO_HORLOGE;
   lumVoulue = prefs.getUChar("ledlu", 80); if (lumVoulue > 100) lumVoulue = 100;
   methEnvoi = prefs.getUChar("ledme", 0); if (methEnvoi > 2) methEnvoi = 0;
@@ -1508,16 +1635,18 @@ inline const char* const MESSAGES[NB_MSG] = {"BONJOUR", "SALUT !", "BIENVENUE", 
                                              "SILENCE SVP", "NE PAS DÉRANGER", "EN LIGNE", "PAUSE CAFÉ", "JOYEUX ANNIVERSAIRE", "BONNE ANNÉE", "JOYEUX NOËL", "BONNE JOURNÉE", "À BIENTÔT"};
 inline const char* const NOMS_COUL[COUL_N] = {"Vert", "Rouge", "Bleu", "Jaune", "Blanc", "Orange", "Rose", "Cyan", "Violet", "Arc-en-ciel"};
 
-enum { S_ACCUEIL = 0, S_TEXTE, S_MESSAGES, S_COULEURS, S_ANIM, S_EFFETS, S_PERSOS, S_HORLOGE, S_REGLAGES, S_LIAISON, S_DESSIN, S_NB };
+enum { S_ACCUEIL = 0, S_TEXTE, S_MESSAGES, S_COULEURS, S_ANIM, S_EFFETS, S_PERSOS, S_HORLOGE, S_REGLAGES, S_LIAISON, S_DESSIN, S_NOEL, S_NB };
 inline uint8_t ecr = 255; inline uint8_t pageListe = 0;      // ecr : écran affiché (255 = pas encore choisi) ; pageListe : page d'une longue liste
-inline const uint8_t PARENT[S_NB] = {255, S_ACCUEIL, S_TEXTE, S_TEXTE, S_ACCUEIL, S_ACCUEIL, S_ACCUEIL, S_ACCUEIL, S_ACCUEIL, S_REGLAGES, S_ACCUEIL};
-inline const char* const TITRES[S_NB] = {"Écran LED", "Écran LED > Texte", "Texte > Messages", "Texte > Couleur", "Animations", "Effets", "Personnages", "Horloge et météo", "Réglages", "Liaison Bluetooth", "Dessin"};
+inline const uint8_t PARENT[S_NB] = {255, S_ACCUEIL, S_TEXTE, S_TEXTE, S_ACCUEIL, S_ACCUEIL, S_ACCUEIL, S_ACCUEIL, S_ACCUEIL, S_REGLAGES, S_ACCUEIL, S_ACCUEIL};
+inline const char* const TITRES[S_NB] = {"Écran LED", "Écran LED > Texte", "Texte > Messages", "Texte > Couleur", "Animations", "Effets", "Personnages", "Horloge et météo", "Réglages", "Liaison Bluetooth", "Dessin", "Noël"};
 enum { I_MODE = 0, I_SOUS, I_CYC, I_MSG, I_COUL, I_ACT };
 enum { C_STYLE = 1, C_SENS, C_FOND, C_CLIGN, C_COULH, C_QUAL, C_METH };
-enum { A_DATE = 1, A_H0 = 10, A_H1, A_H2, A_H3, A_LUMM = 20, A_LUMP, A_VIT5, A_PERSO = 100 };
+enum { A_DATE = 1, A_H0 = 10, A_H1, A_H2, A_H3, A_LUMM = 20, A_LUMP, A_VIT5, A_RECO, A_PERSO = 100 };
 struct Item { const char* lib; uint8_t t; int16_t v; };
 inline const Item IT_ACCUEIL[] = {{"Texte", I_SOUS, S_TEXTE}, {"Animations", I_SOUS, S_ANIM}, {"Effets", I_SOUS, S_EFFETS}, {"Personnages", I_SOUS, S_PERSOS},
-                                  {"Horloge, météo", I_SOUS, S_HORLOGE}, {"Diaporama", I_MODE, MO_DIAPO}, {"Dessin", I_SOUS, S_DESSIN}, {"Réglages", I_SOUS, S_REGLAGES}};
+                                  {"Horloge, météo", I_SOUS, S_HORLOGE}, {"Noël", I_SOUS, S_NOEL}, {"Diaporama", I_MODE, MO_DIAPO}, {"Dessin", I_SOUS, S_DESSIN}, {"Réglages", I_SOUS, S_REGLAGES}};
+inline const Item IT_NOEL[] = {{"Sapin animé", I_MODE, MO_N_SAPIN}, {"Neige", I_MODE, MO_N_NEIGE}, {"Père Noël", I_MODE, MO_N_PERE}, {"Flocons", I_MODE, MO_N_FLOCONS},
+                               {"Joyeux Noël", I_MODE, MO_N_TEXTE}, {"Compte à rebours", I_MODE, MO_N_COMPTE}, {"Tout Noël", I_MODE, MO_N_TOUT}};
 inline const Item IT_TEXTE[] = {{"Messages", I_SOUS, S_MESSAGES}, {"Couleur", I_SOUS, S_COULEURS}, {"Lettrage", I_CYC, C_STYLE}, {"Sens", I_CYC, C_SENS},
                                 {"Fond", I_CYC, C_FOND}, {"Clignotant", I_CYC, C_CLIGN}, {"Date du jour", I_ACT, A_DATE}, {"Texte actuel", I_MODE, MO_TEXTE}};
 inline const Item IT_ANIM[] = {{"Feu", I_MODE, MO_FEU}, {"Pluie", I_MODE, MO_PLUIE}, {"Étoiles", I_MODE, MO_ETOILES}, {"Vagues", I_MODE, MO_VAGUES}, {"Neige", I_MODE, MO_NEIGE},
@@ -1529,16 +1658,17 @@ inline const Item IT_PERSOS[] = {{"Compagnon", I_MODE, MO_COMPAGNON}, {"Corbeau"
                                  {"Savant fou", I_ACT, A_PERSO + 2}, {"Nano", I_ACT, A_PERSO + 3}, {"Image reçue", I_MODE, MO_IMAGE}};
 inline const Item IT_HORLOGE[] = {{"Chiffres", I_ACT, A_H0}, {"Avec secondes", I_ACT, A_H1}, {"Aiguilles", I_ACT, A_H2}, {"Date", I_ACT, A_H3}, {"Météo", I_MODE, MO_METEO}, {"Couleur", I_CYC, C_COULH}};
 inline const Item IT_REGLAGES[] = {{"Liaison", I_SOUS, S_LIAISON}, {"Luminosité -", I_ACT, A_LUMM}, {"Luminosité +", I_ACT, A_LUMP}, {"Qualité d'envoi", I_CYC, C_QUAL},
-                                   {"Méthode d'envoi", I_CYC, C_METH}, {"Vitesse normale", I_ACT, A_VIT5}, {"Éteindre l'écran", I_MODE, MO_ETEINT}};
+                                   {"Méthode d'envoi", I_CYC, C_METH}, {"Vitesse normale", I_ACT, A_VIT5}, {"Éteindre l'écran", I_MODE, MO_ETEINT}, {"Reconnecter", I_ACT, A_RECO}};
 inline const Item* itemsDe(int e, int& n) {
   switch (e) {
-    case S_ACCUEIL: n = 8; return IT_ACCUEIL;
+    case S_ACCUEIL: n = 9; return IT_ACCUEIL;
+    case S_NOEL: n = 7; return IT_NOEL;
     case S_TEXTE: n = 8; return IT_TEXTE;
     case S_ANIM: n = 12; return IT_ANIM;
     case S_EFFETS: n = 8; return IT_EFFETS;
     case S_PERSOS: n = 7; return IT_PERSOS;
     case S_HORLOGE: n = 6; return IT_HORLOGE;
-    case S_REGLAGES: n = 7; return IT_REGLAGES;
+    case S_REGLAGES: n = 8; return IT_REGLAGES;
     case S_MESSAGES: n = NB_MSG; return nullptr;
     case S_COULEURS: n = COUL_N; return nullptr;
     default: n = 0; return nullptr;
@@ -1652,6 +1782,10 @@ inline void infoLigne() {      // une ligne sous les tuiles : liaison, mode, der
   snprintf(b, sizeof(b), "%s - %s - envoi réussi : %s", ec, LIB_MODES[mode < MO_NB ? mode : 0], q);
   cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(etat == LE_CONNECTE ? C(120, 255, 150) : C(255, 170, 130)); cv.drawString(b, 6, 188);
 }
+inline void infoDiag() {      // 3.1.69 : diagnostic Bluetooth sous les tuiles des réglages : mémoire rapide libre, plus gros bloc, coût du Bluetooth, essais d'initialisation
+  char b[96]; snprintf(b, sizeof(b), "Libre %u ko (bloc %u), BT %u ko, essais %u%s", (unsigned)(memInterne() / 1024), (unsigned)(blocInterne() / 1024), (unsigned)(memBt / 1024), (unsigned)essaisInit, ecranPris ? " - PRIS ?" : "");
+  cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(etat == LE_CONNECTE ? C(120, 255, 150) : C(255, 190, 140)); cv.drawString(b, 6, 188);
+}
 inline void barreVitesse() {      // toujours visible : - / + et 10 barres (toucher une barre règle directement)
   cv.fillRect(0, 203, 320, 37, C(10, 12, 26)); cv.drawFastHLine(0, 203, 320, C(60, 70, 120));
   bouton(4, 206, 54, 30, "-", C(52, 56, 96), false, &fonts::lgfxJapanGothic_24); bouton(262, 206, 54, 30, "+", C(52, 56, 96), false, &fonts::lgfxJapanGothic_24);
@@ -1664,6 +1798,7 @@ inline void pageLiaison() {
   if (mtx && xSemaphoreTake(mtx, 0) == pdTRUE) { memcpy(vusUI, vus, sizeof(vus)); nbVusUI = nbVus; nbTotalUI = nbTotal; xSemaphoreGive(mtx); }
   if (selUI >= nbVusUI) selUI = -1;
   const char* e; uint16_t ce; char b[80];
+  { cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(gris); cv.drawString(String("Libre ") + String((unsigned)(memInterne() / 1024)) + " ko", 146, 5); }
   if (balayage) { e = "Je cherche autour (6 s)..."; ce = C(255, 210, 110); }
   else switch (etat) {
     case LE_CONNECTE: snprintf(b, sizeof(b), "Connecté : %s", nomEcran); e = b; ce = C(120, 255, 150); break;
@@ -1677,6 +1812,8 @@ inline void pageLiaison() {
   String msg;
   if (balayage) msg = "Garde l'écran LED allumé, près du Core2.";
   else if (etat == LE_CONNECTE) msg = "C'est bon ! Retour, puis choisis ce qui s'affiche.";
+  else if (ecranPris && etat == LE_INTROUVABLE) msg = "Écran pris par un autre appareil ? Ferme son appli sur le téléphone, ou éteins-le puis rallume-le.";
+  else if (etat == LE_INTROUVABLE && String(erreurTxt).startsWith("Mémoire")) msg = "Mémoire du Core2 trop juste pour le Bluetooth. Réglages LED > Reconnecter, ou redémarre le Core2.";
   else if (erreurTxt[0] && etat == LE_INTROUVABLE) msg = String(erreurTxt) + ". Ferme les applis de l'écran sur le téléphone, puis réessaie.";
   else if (nbTotalUI == 0) msg = "Le Core2 ne voit aucun appareil Bluetooth. Redémarre-le, puis Chercher.";
   else if (nbTotalUI > 0 && (nbVusUI == 0 || !vusUI[0].led)) { snprintf(b, sizeof(b), "Je vois %d appareils, aucun écran LED.", (int)nbTotalUI); msg = String(b) + " Ferme les applis Écran LED du téléphone, débranche et rebranche l'écran, puis Chercher."; }
@@ -1713,11 +1850,12 @@ inline void pageDessin() {
 inline void dessinerPage() {
   if (ecr == 255) ecr = (etat == LE_CONNECTE || adrEcran[0]) ? S_ACCUEIL : S_LIAISON;
   cadrePage(TITRES[ecr < S_NB ? ecr : 0]);
-  if (ecr == S_LIAISON) pageLiaison(); else if (ecr == S_DESSIN) pageDessin(); else { pageTuiles(); infoLigne(); }
+  if (ecr == S_LIAISON) pageLiaison(); else if (ecr == S_DESSIN) pageDessin(); else { pageTuiles(); if (ecr == S_REGLAGES) infoDiag(); else infoLigne(); }
   if (ecr == S_LIAISON || ecr == S_DESSIN) bouton(232, 2, 84, 19, "Retour", C(110, 50, 60), false, &fonts::lgfxJapanGothic_12);
   barreVitesse();
   pousser();
 }
+inline void ouvrirNoel() { ecr = S_NOEL; pageListe = 0; page = 36; }      // appelé depuis la page Noël du Core2
 inline void retour() { if (ecr == S_ACCUEIL || ecr >= S_NB) { page = 6; return; } ecr = PARENT[ecr]; pageListe = 0; }
 inline void toucherDessin(const m5::touch_detail_t& t) {
   const int x = t.x, y = t.y;
@@ -1767,6 +1905,7 @@ inline void actionItem(const Item& e) {
       else if (e.v == A_LUMM) fixerLum(lumVoulue - 10);
       else if (e.v == A_LUMP) fixerLum(lumVoulue + 10);
       else if (e.v == A_VIT5) fixerVitesse(5);
+      else if (e.v == A_RECO) { reconnecter(); bip(900, 40); }
       else if (e.v >= A_PERSO) { formePerso = (uint8_t)(e.v - A_PERSO); planSauve(); if (etat == LE_CONNECTE || adrEcran[0]) activer(); fixerMode(MO_PERSO); }
       break;
   }

@@ -29,7 +29,7 @@
 #include "habitat.h"      // 3.1.48 : la pièce de chaque personnage (palettes, habitat automatique) ; en haut du fichier : le préprocesseur d'Arduino place les prototypes avant les types du programme
 #define NB_PERSOS 4      // personnages disponibles : Bulle, Enclume, Savant, Nano (4 emplacements en mémoire)
 
-#define VERSION_PROGRAMME "3.1.68"
+#define VERSION_PROGRAMME "3.1.69"
 #define SOURCE_MAJ "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/version.json"
 #define DEBUT_BIN "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/"
 #define SOURCE_MAJ_TEST "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/version.json"      // canal « test » (par défaut) : publié automatiquement après chaque compilation réussie de la branche corbeau
@@ -185,6 +185,10 @@ void invSauver();
 String invApi();
 enum { FL_BOULE = 0, FL_SERPENT, FL_MAIN, FL_OISEAU, FL_CUBE, FL_VAGUE, FL_POINTES, FL_NUAGE, FL_COPIE, FL_FLAQUE, FL_NB };      // les formes de Nano (fluide.h)
 void changerPieceGlisse(int dir, int vers = -1);      // 3.1.50 : déclarée ici (appelée plus haut que sa définition)
+// 3.1.69 : Noël (noel.h, inclus plus bas) : pages 46 (menu), 47 (jeu), 48 (sac de Noël)
+bool noelActif(); void noelChapeau(int px, int yTop, int w); void noelDecorPiece(bool dessus); void noelDecorCafe(); void noelAvant(); void noelBoutonPiece(); void noelOuvrir();
+bool noelToucherPiece(int x, int y); void noelFondateursDessiner(int z, int camX, int camY, uint32_t m); void noelLumieresToit(int sx, int sy, int z, uint32_t m, int i);
+void noelTick(); void noelCharger(); void noelSauver(); void noelToucherPage(const m5::touch_detail_t& t); void noelDessinerToutesPages(); String noelApi(); int noelJoursAvant();
 extern uint32_t prochaineMarche;      // défini plus bas (marche au sol)
 bool fonde = false;      // 3.1.60 : pièce « Les Fondateurs » (cafe est alors vrai aussi)
 bool cafe = false;                                      // on regarde la cafétéria (le personnage actif R.perso ne change pas)
@@ -371,6 +375,7 @@ void sauverPerso() {      // la vie de tous les personnages (celui qu'on voit es
     snprintf(k, sizeof(k), "pj%d", i); prefs.putFloat(k, q.joie); snprintf(k, sizeof(k), "pe%d", i); prefs.putFloat(k, q.energie); }
   if (jrSale) sauverJournal(); if (relSale) relSauver();
   invSauver();      // 3.1.67 : les sacs
+  noelSauver();     // 3.1.69 : les sacs de Noël
 }
 int phasePrecVie = -1;      // phase vue au dernier tour de vieDuPerso (remis à -1 quand on change de personnage : pas de « je grandis » à tort)
 
@@ -379,7 +384,7 @@ void chargerPerso() {
   for (int i = 0; i < NB_PERSOS; i++) { if (i == R.perso) continue; char k[8]; snprintf(k, sizeof(k), "pa%d", i); Perso& q = PSL[i];
     if (prefs.isKey(k)) { q.ageMin = prefs.getUInt(k, 0); snprintf(k, sizeof(k), "pf%d", i); q.faim = prefs.getFloat(k, 20); snprintf(k, sizeof(k), "pj%d", i); q.joie = prefs.getFloat(k, 70); snprintf(k, sizeof(k), "pe%d", i); q.energie = prefs.getFloat(k, 80); }
     else { q.ageMin = 15; q.faim = 20; q.joie = 70; q.energie = 80; } }      // un personnage jamais vu vient d'éclore (bébé)
-  chargerJournal(); relCharger(); invCharger();
+  chargerJournal(); relCharger(); invCharger(); noelCharger();
 }
 
 // ---------- Sons ----------
@@ -2090,6 +2095,7 @@ static void dessinerCafe() {
   for (int i = 0; i < 4; i++) { cv.fillRoundRect(220 + i * 24, 56, 18, 6, 2, C(200, 205, 215)); cv.drawRoundRect(220 + i * 24, 56, 18, 6, 2, C(120, 125, 140)); }
   for (int l = 0; l < 2; l++) { const int lx = l ? 250 : 80; cv.drawFastVLine(lx, 0, 12, C(60, 50, 40)); cv.fillTriangle(lx - 12, 22, lx + 12, 22, lx, 8, nuit ? C(255, 190, 90) : C(230, 170, 80));
     if (nuit) { cv.fillEllipse(lx, 138, 48, 14, C(120, 80, 40)); cv.fillCircle(lx, 24, 4, C(255, 245, 170)); } }
+  if (noelActif()) noelDecorCafe();
   // personnages du fond, puis les tables, puis ceux de devant
   int ordre[NMAX_PERSOS], n = 0; for (int j = 0; j < NB_PERSOS; j++) if (CF[j].etat >= CF_ENTRE && CF[j].etat != CF_PRET) ordre[n++] = j;
   for (int a = 0; a < n; a++) for (int b = a + 1; b < n; b++) if (CF[ordre[b]].y < CF[ordre[a]].y) { int tt = ordre[a]; ordre[a] = ordre[b]; ordre[b] = tt; }
@@ -2115,6 +2121,7 @@ static void dessinerCafe() {
     cv.fillCircle(hx - 2, hy, 2, C(255, 80, 120)); cv.fillCircle(hx + 2, hy, 2, C(255, 80, 120)); cv.fillTriangle(hx - 4, hy + 1, hx + 4, hy + 1, hx, hy + 6, C(255, 80, 120)); }
   for (int j = 0; j < NB_PERSOS; j++) if (CF[j].etat == CF_ATTEND && CF[j].colereFin > t) cafeBulle((int)CF[j].x + 6, (int)CF[j].y - 38, "J'attends mon tour...");
   if (cafeQui >= 0 && t < cafeFinTxt && CF[cafeQui].etat != CF_ABS) cafeBulle((int)CF[cafeQui].x, (int)CF[cafeQui].y - 34, cafeTxt);
+  if (noelActif()) noelAvant();
   cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(top_left); cv.setTextColor(C(60, 40, 30)); cv.drawString("Cafétéria", 4, 3);
   { String s; if (repasT0) s = String(repasNo >= 0 ? NOM_REPAS[repasNo] : "À table") + " en cours"; else { int best = 9999; int bi = 0; struct tm th; if (W.heureValide && getLocalTime(&th, 0)) { const int mn = th.tm_hour * 60 + th.tm_min; for (int i = 0; i < 3; i++) { int d = (repasMin[i] - mn + 1440) % 1440; if (d < best) { best = d; bi = i; } } s = String(NOM_REPAS[bi]) + " dans " + (best >= 60 ? String(best / 60) + " h " : String("")) + String(best % 60) + " min"; } }
     cv.setTextColor(C(90, 60, 40)); cv.drawString(s, 4, 17); }
@@ -2340,6 +2347,7 @@ void dessinerAccueil() {
   if (cafe) { dessinerCafe(); return; }
   bool sol = (FA.forme >= 1 && phase() != OEUF), dessus = (vue == 1 && rotEcran == 0);
   fondAccueil(dessus);
+  if (noelActif()) noelDecorPiece(dessus);
   int px, py; float e; positionEcran(px, py, e);
   const bool oeufP = (phase() == OEUF);      // un oeuf ne marche pas : seule la lumiere change
   if (!oeufP && (!pr::persoVisible() || cafeAbsentDeSaPiece(R.perso))) { dessinerPieceVide(); return; }      // presence : personne, piece vide
@@ -2393,11 +2401,12 @@ void dessinerAccueil() {
     if (scene) { int nv = pr::niveauPiece(); if (nv < 2) nv = 2; pr::assombrir(cv, 0, 200, nv); }
     if (!oeufP && pr::alInterrupteur()) pr::dessinerInterrupteur(cv, pr::lumOn, true);
   }
+  if (noelActif()) noelAvant();
   dessinerInfos(); dessinerBarre();
   if (millis() < infoCroissFin) dessinerCroissance(R.perso, 40, 28);
   cv.fillRoundRect(6, 122, 54, 22, 8, C(120, 60, 100)); cv.drawRoundRect(6, 122, 54, 22, 8, C(255, 230, 120)); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString("Viens !", 33, 133); cv.setTextDatum(top_left);
   cv.fillRoundRect(6, 150, 54, 22, 8, C(40, 90, 60)); cv.drawRoundRect(6, 150, 54, 22, 8, C(255, 230, 120)); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString("Jouer", 33, 161); cv.setTextDatum(top_left);
-  invDessinerBouton();
+  invDessinerBouton(); if (noelActif()) noelBoutonPiece();
   composerGlisse(); pointsPieces(); boutonParler(); indicateurDonnees();
   pousserAccueil();
 }
@@ -2726,6 +2735,7 @@ void dessinerMajAuto() {
   boutonBas(202, 114, majVoulue ? "Recherche..." : "Mettre à jour", majVoulue ? C(90, 90, 100) : C(50, 150, 80));
   pousser();
 }
+#include "noel.h"      // 3.1.69 : Noël (décor, bonnets, traîneau, jeu, sac, musiques)
 #include "ecran_led.h"      // 3.1.47 : écran LED Bluetooth (page 36), prolongement du Core2
 struct Tuile { const char* nom; int page; uint16_t coul; };
 static const Tuile TUILES[] = {
@@ -2733,7 +2743,7 @@ static const Tuile TUILES[] = {
   {"Détection", 9, 0x021F}, {"Météo", 10, 0x0C7A}, {"Horloge", 11, 0x6A1F},
   {"Niveau", 12, 0x05EB}, {"Sonomètre", 13, 0xFB40}, {"Lampe", 14, 0x8420},
   {"Réglages", 1, 0x4A4F}, {"Matériel", 5, 0x3269}, {"Apparence", 15, 0xC1E8}, {"Jeux", 20, 0x2D6B}, {"Wi-Fi", 2, 0x03B5},
-  {"Corbeaux", 32, 0x7000}, {"Dex", 33, 0x9000}, {"Écran LED", 36, 0x04B2}, {"Carte SD", 44, 0x5B0C},
+  {"Corbeaux", 32, 0x7000}, {"Dex", 33, 0x9000}, {"Écran LED", 36, 0x04B2}, {"Carte SD", 44, 0x5B0C}, {"Noël", 46, 0xA0A4},
 };
 static const int NB_TUILES = sizeof(TUILES) / sizeof(TUILES[0]);
 static int tuilesVis[24], nbVis = 0;
@@ -3093,6 +3103,7 @@ void dessinerObjets(bool devant) {
 static const char* NOMS_CHAPEAU[4] = {"Aucun", "Casquette", "Couronne", "Haut-de-forme"};
 static const uint16_t SEUIL_CHAPEAU[4] = {0, 20, 60, 120};
 void dessinerChapeau(int px, int yTop, int w) {
+  if (noelActif()) { noelChapeau(px, yTop, w); return; }      // 3.1.69 : pendant Noël, bonnet de Père Noël pour tous
   int h = FA.chapeau;
   if (h == 0 && !modeApercu && R.actif[M_METEO] && W.meteoValide && W.temperature < 8) {     // il fait froid dehors : bonnet à pompon
     cv.fillArc(px, yTop + 2, 0, w * 2 / 3, 180, 360, C(220, 50, 60)); cv.fillRect(px - w * 2 / 3, yTop - 2, w * 4 / 3, 5, C(240, 240, 250));
@@ -3736,6 +3747,7 @@ void dessinerPage() {
     case 36: led::dessinerPage(); break;
     case 44: sdc::dessiner(); break;
     case 45: invDessinerPage(); break;
+    case 46: case 47: case 48: noelDessinerToutesPages(); break;
     case 6: dessinerMenu(); break;
     case 7: dessinerRadarWifi(); break;
     case 8: dessinerAnalyseur(); break;
@@ -3784,6 +3796,7 @@ void gererTactilePages(const m5::touch_detail_t& t) {
   if (page == 41) { toucherFondHistoire(x, y, clic); return; }
   if (page == 44) { sdc::toucher(t); return; }
   if (page == 45) { invToucherPage(t); return; }
+  if (page >= 46 && page <= 48) { noelToucherPage(t); return; }
   if (page == 37) { if (clic) { if (y >= 206) { if (x < 104) { page = 24; bip(700, 40); } } else if (y < 110) jrDecal = max(0, jrDecal - 3); else jrDecal = min(max(0, jrN - 5), jrDecal + 3); } return; }
   if (page == 6 && menuMode) { globeToucher(t); return; }
   if (page == 6) {
@@ -3949,7 +3962,7 @@ void gererTactile() {
       else if (x >= 218 && y >= 174 && y < 190) { vueDessusOn = !vueDessusOn; prefs.putBool("vdessus", vueDessusOn); if (!vueDessusOn) { vue = 0; rotEcran = 0; changeVue = true; } bip(vueDessusOn ? 880 : 440, 60); }      // interrupteur de la vue de dessus
       else if (y >= 204 && x < 108) { page = 0; }
       else if (y >= 204 && x < 212) { direct = !direct; prefs.putBool("direct", direct); changerDirect = true; bip(700, 60); }
-      else if (y >= 204) { sauverPerso(); esp_restart(); }
+      else if (y >= 204) { sauverPerso(); led::arretPropre(); esp_restart(); }
     }
     return;
   }
@@ -3968,6 +3981,8 @@ void gererTactile() {
     if (x >= 6 && x < 60 && y >= 122 && y < 146) { viensLancer(); return; }      // le bouton « Viens ! »
     if (x >= 6 && x < 60 && y >= 150 && y < 174) { jeuOuvrir(R.perso, 0); return; }      // le bouton « Jouer » : le jeu de ce personnage
     if (x >= 6 && x < 60 && y >= 94 && y < 118) { invOuvrir(); return; }      // 3.1.67 : le bouton « Sac » : l'inventaire de ce personnage
+    if (noelActif() && x >= 6 && x < 60 && y >= 66 && y < 90) { noelOuvrir(); return; }      // 3.1.69 : le bouton « Noël »
+    if (rotEcran == 0 && vue != 1 && noelToucherPiece(x, y)) return;      // le sapin
     if (rotEcran == 0 && vue != 1 && invToucherPiece(x, y)) return;      // objets au sol, visiteur, compagnons
     if (y >= 186 && y < 203 && abs(x - 160) <= 48) { for (int i = 0; i <= NB_PERSOS + 1; i++) if (abs(x - (160 + (i * 2 - (NB_PERSOS + 1)) * 7)) < 7 && i != R.perso && (i >= NB_PERSOS || arrive(i))) { changerPieceGlisse(i > R.perso ? 1 : -1, i); return; } }      // les points sont des boutons
     swOk = true; swX = x; swY = y; swT = m;      // armé ; désarmé si le doigt prend un objet, le personnage, le mur ou le portail
@@ -4133,7 +4148,7 @@ void majDepuisInternet() {
   if (!err.length()) {
     prefs.putInt("essais", 0); prefs.putString("majok", cible);      // au prochain démarrage : « Mis à jour en X.Y.Z »
     ecranMaj(titre, "Installée. Redémarrage...", C(120, 255, 150), 100);
-    traceMaj("installee, redemarrage"); delay(1200); esp_restart();
+    traceMaj("installee, redemarrage"); delay(1200); led::arretPropre(); esp_restart();
   }
   dernierEchec = err; traceMaj("ECHEC : " + err);
   serveur.begin(); led::pauserPourMaj(false);
@@ -4227,13 +4242,14 @@ void appliquerReglagesWeb() {
 static bool majOk = true, codeOk = false;
 void demarrerServeur() {
   serveur.on("/", HTTP_GET, []() { serveur.send_P(200, "text/html; charset=utf-8", PAGE_WEB); });
+  serveur.on("/api/noel", HTTP_GET, []() { autoriserCors(); if (serveur.hasArg("r")) { const int r = serveur.arg("r").toInt(); if (r >= 0 && r <= 2) { noelReglage = (uint8_t)r; prefs.putUChar("noelr", noelReglage); noelT = 0; } } serveur.send(200, "application/json; charset=utf-8", noelApi()); });      // 3.1.69 : état de Noël (?r=0 Auto, 1 Toujours, 2 Jamais)
   serveur.on("/api/inv", HTTP_GET, []() { autoriserCors(); serveur.send(200, "application/json; charset=utf-8", invApi()); });      // 3.1.67 : sacs, visiteurs, compagnons (lecture et essais)
   serveur.on("/api/etat", HTTP_GET, []() { autoriserCors(); serveur.send(200, "application/json; charset=utf-8", jsonEtat()); });
   serveur.on("/api/reglages", HTTP_POST, []() {
     autoriserCors(); appliquerReglagesWeb();
     bool reseau = (serveur.hasArg("ssid") && serveur.arg("ssid").length()) || (serveur.hasArg("ssid2") && serveur.arg("ssid2").length());
     serveur.send(200, "application/json; charset=utf-8", jsonEtat());
-    if (reseau) { delay(300); sauverPerso(); esp_restart(); }
+    if (reseau) { delay(300); sauverPerso(); led::arretPropre(); esp_restart(); }
   });
   serveur.on("/api/predateur", HTTP_GET, []() { autoriserCors(); appliquerReglagesWeb(); serveur.send(200, "application/json; charset=utf-8", jsonEtat()); });      // 3.1.36 : /api/predateur?predateur=rapace|hibou|renard
   serveur.on("/api/reglages", HTTP_OPTIONS, []() { autoriserCors(); serveur.sendHeader("Access-Control-Allow-Headers", "*"); serveur.send(204); });
@@ -4241,7 +4257,7 @@ void demarrerServeur() {
     autoriserCors();
     if (!codeOk) { serveur.send(403, "text/plain; charset=utf-8", "Code de mise à jour incorrect : rien n'a changé."); return; }
     serveur.send(majOk ? 200 : 500, "text/plain; charset=utf-8", majOk ? "Mise à jour reçue. Le Core2 redémarre. S'il ne démarre pas bien, il reprend tout seul l'ancienne version." : "La mise à jour a échoué : rien n'a changé.");
-    if (majOk) { delay(400); sauverPerso(); esp_restart(); }
+    if (majOk) { delay(400); sauverPerso(); led::arretPropre(); esp_restart(); }
   }, []() {
     HTTPUpload& u = serveur.upload();
     if (u.status == UPLOAD_FILE_START) {
@@ -4261,7 +4277,7 @@ void demarrerServeur() {
     if (serveur.arg("code") != prefs.getString("code", "666666")) { serveur.send(403, "text/plain; charset=utf-8", "Code incorrect."); return; }
     const esp_partition_t* autre = esp_ota_get_next_update_partition(esp_ota_get_running_partition());
     uint8_t mg = 0;
-    if (autre && esp_partition_read(autre, 0, &mg, 1) == ESP_OK && mg == 0xE9) { serveur.send(200, "text/plain; charset=utf-8", "Retour à l'ancienne version..."); delay(300); esp_ota_set_boot_partition(autre); esp_restart(); }
+    if (autre && esp_partition_read(autre, 0, &mg, 1) == ESP_OK && mg == 0xE9) { serveur.send(200, "text/plain; charset=utf-8", "Retour à l'ancienne version..."); delay(300); esp_ota_set_boot_partition(autre); led::arretPropre(); esp_restart(); }
     else serveur.send(409, "text/plain; charset=utf-8", "Il n'y a pas d'ancienne version.");
   });
   serveur.on("/api/majinternet", HTTP_POST, []() {      // le Core2 va chercher lui-même la nouvelle version sur Internet
@@ -4378,8 +4394,9 @@ void setup() {
   cv.setColorDepth(16); cv.setPsram(true);
   if (!cv.createSprite(320, 240)) { cv.setColorDepth(8); cv.createSprite(320, 240); }
   M5.Mic.begin();
+  led::init();      // écran LED : réglages gardés, Bluetooth seulement s'il a déjà été demandé (3.1.69 : AVANT le Wi-Fi, quand la mémoire rapide est encore entière)
+  led::attendreInitBle(2500);
   demarrerReseau(); demarrerServeur();
-  led::init();      // écran LED : réglages gardés, Bluetooth seulement s'il a déjà été demandé
   xTaskCreatePinnedToCore(tacheMeteo, "meteo", 8192, NULL, 1, NULL, 0);
   if (matVisible) demarrerMatinale(); else effacerDonneesMat();      // Matinale mise de côté : aucune tâche (16 Ko de pile gardés libres), aucune donnée
 }
@@ -4400,6 +4417,19 @@ static int ecoPalier() {      // 0 plein régime ; 1 : 30 s sans toucher (60 s e
   return d > b ? 2 : (d > a ? 1 : 0);
 }
 
+static void ledMemoireTick() {      // 3.1.69 : libère de la mémoire rapide à la demande de la tâche Bluetooth (serveur web, puis Wi-Fi), et rend tout après
+  static int etatMem = 0; static bool wifiAvant = false;
+  const int d = led::demandeMem;
+  if (d > etatMem) {
+    if (!demandeMaj && !majVoulue) {
+      if (d >= 1 && etatMem < 1) serveur.stop();
+      if (d >= 2 && etatMem < 2 && WiFi.softAPgetStationNum() == 0) { wifiAvant = !wifiCoupe; WiFi.setAutoReconnect(false); WiFi.disconnect(true); WiFi.mode(WIFI_OFF); W.wifiOk = false; wifiCoupe = true; led::memTient = true; }
+    }
+    etatMem = d; led::memPrete = true;
+  } else if (d == 0 && etatMem > 0) {
+    led::memTient = false; serveur.begin(); if (etatMem >= 2 && wifiAvant) changerDirect = true; wifiAvant = false; etatMem = 0;
+  }
+}
 void loop() {
   M5.update();
   esp_task_wdt_reset();
@@ -4485,13 +4515,14 @@ void loop() {
         }
       }
     }
-    if (sniffActif || detection || page == 11 || page == 13 || ((page == 34 || page == 35) && (int32_t)(finMaj - m) > 0) || (page >= 21 && page <= 31) || lectureEnCours) activite();
+    if (sniffActif || detection || page == 11 || page == 13 || ((page == 34 || page == 35) && (int32_t)(finMaj - m) > 0) || (page >= 21 && page <= 31) || page == 47 || lectureEnCours) activite();
     if (!veille && !brancheUsb && (int32_t)(millis() - ((page == 32 || page == 33) && !lectureEnCours ? derniereVraie : derniereActivite)) > (int32_t)delaiVeilleEcran()) { nbSommeilTimeout++; endormirEcran(); }   // 5 min sans aucun toucher : veille (calcul signe pour ne jamais confondre un toucher avec un depassement)
   }
   if ((dessineBoucle || veille) && corbeauQuitterEnCours() && page != 32) corbeauQuitterPas();      // la fermeture des corbeaux se fait APRES l'affichage du nouvel ecran, une etape par tour de boucle
   else if ((dessineBoucle || veille) && dexQuitterEnCours() && page != 33) dexQuitterPas();
   if (page == 31 && !matVisible) page = 6;
-  vieDuPerso(); cafetTick(); fondTick(); invTick();
+  vieDuPerso(); cafetTick(); fondTick(); invTick(); noelTick();
+  ledMemoireTick();
   {   // reconnexion automatique : toutes les 12 s sans Wi-Fi, on cherche les réseaux et on prend le réseau connu qui capte le mieux
     static uint32_t tWifi = 0; static bool rechFond = false; static uint32_t debFond = 0;
     bool libre = !wifiCoupe && page != 32 && !(page >= 2 && page <= 4) && page != 7 && page != 8 && page != 9 && !sniffActif && !detection && !scanEnCours && !demandeMaj && nbConnus() > 0;
@@ -4531,6 +4562,7 @@ void loop() {
       if (fait || m > rapideFin || brancheUsb) { rapideActif = false; rapideProchaine = m + (fait ? 3UL * 3600000UL : 30UL * 60000UL); }      // réussi : prochaine dans 3 h ; sinon dans 30 min
     }
     bool besoin = rapideActif || brancheUsb || direct || modeAcces || sniffActif || detection || (page >= 2 && page <= 5) || (page >= 7 && page <= 10) || page == 31 || lectureEnCours || matCommande || demandeMaj || majVoulue || m < finBesoinNet || (meteoDue && m > pauseMeteo) || wifiToujours || m < finMaj;      // Wi-Fi toujours actif : jamais coupé
+    if (led::memTient) besoin = false;      // 3.1.69 : le Wi-Fi reste éteint le temps que le Bluetooth s'initialise
     if (besoin) {
       if (wifiCoupe) { wifiCoupe = false; WiFi.mode(WIFI_STA); debutAttente = m; }
       if (meteoDue && !W.wifiOk && !brancheUsb && m - debutAttente > 120000 && m > finBesoinNet) pauseMeteo = m + 30UL * 60000UL;   // aucun réseau : on réessaiera dans 30 min
