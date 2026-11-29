@@ -1,6 +1,6 @@
 {
     "version": "3.1.57",
-    "bin": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/firmware/core2_francais.bin?v=c8a883bfc46d",
+    "bin": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/firmware/core2_francais.bin?v=6c790e93bece",
     "changes": [
         "3.1.57 : JEUX PLUS COMPLETS. Un écran de départ commun à tous les jeux des personnages : on choisit le niveau (facile, normal, difficile), et pour Attrape-étoiles la commande : inclinaison, barre coulissante en bas qui ne cache pas le jeu, ou deux grosses flèches. Compte à rebours 3, 2, 1, bouton Pause, vibrations et meilleurs scores gardés. Le personnage joue et réagit dans un coin. Attrape-étoiles gagne des étoiles dorées bonus, des gouttes et des éclairs à éviter, 3 vies (selon le niveau), un combo ×2 après 5 étoiles de suite, un aimant temporaire, et un niveau tous les 20 points avec un fond qui change. La Potion, la Forge, la Forme mystère et le Service s'adaptent au niveau choisi.",
         "3.1.56 : ENCLUME REVU. Enclume reste un petit bloc trapu bien rouge, en métal en fusion fissuré, mais il a maintenant de TRÈS gros bras massifs, presque plus gros que son corps, et des mains énormes avec 4 doigts visibles : trois devant et un pouce derrière. Ses grands yeux, placés bas au niveau des épaules, ont des pupilles, des reflets et des paupières qui changent selon l'humeur : colère, joie, peur, tristesse, sommeil. Quand il s'énerve, il crache en plus de petits pixels carrés vers le haut, et son dos s'enflamme toujours. Tout est adapté à chaque âge, à la vue de dessus, à la cafétéria et à ses gestes (poings, bras croisés, tape du pied).",
@@ -174,17 +174,17 @@
         "version": "1.1",
         "html": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/app/index.html"
     },
-    "sha256": "c8a883bfc46deb3ed2c60f65b83b6b53950bd9bdd77745e4e839b8d2ee441952",
-    "size": 5622560,
+    "sha256": "6c790e93becead68b58f9ef98e6606e78e887235a6d716f7780925a6eedb1a7c",
+    "size": 5626256,
     "canal": "test",
     "notes": [
-        "Enclume revu : très gros bras, mains à 4 doigts, grands yeux expressifs",
-        "3.1.56 : ENCLUME REVU. Enclume reste un petit bloc trapu bien rouge, en métal en fusion fissuré, mais il a maintenant de TRÈS gros bras massifs, pr...",
-        "3.1.55 : L'HISTOIRE D'ORIGINE. Dans une nouvelle partie, le Savant arrive au laboratoire avec Bulle, le robot qui était déjà là. Quand le Savant de..."
+        "Jeux plus complets : écran de départ, niveaux, commandes, bonus et combos",
+        "3.1.57 : JEUX PLUS COMPLETS. Un écran de départ commun à tous les jeux des personnages : on choisit le niveau (facile, normal, difficile), et pour ...",
+        "3.1.56 : ENCLUME REVU. Enclume reste un petit bloc trapu bien rouge, en métal en fusion fissuré, mais il a maintenant de TRÈS gros bras massifs, pr..."
     ],
     "build": {
-        "version": "3.1.56",
-        "run": "46207272923",
-        "commit": "702f48cea7f5"
+        "version": "3.1.57",
+        "run": "46207686712",
+        "commit": "0ad78b57b85f"
     }
 }
