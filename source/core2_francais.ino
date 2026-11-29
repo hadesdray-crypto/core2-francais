@@ -13,6 +13,8 @@
 #include <ESPmDNS.h>
 #include <ArduinoJson.h>
 #include <esp_ota_ops.h>
+#include <esp_partition.h>
+#include <vector>
 #include <esp_task_wdt.h>
 #include <esp_heap_caps.h>
 #include <esp_system.h>
@@ -29,7 +31,7 @@
 #include "habitat.h"      // 3.1.48 : la pièce de chaque personnage (palettes, habitat automatique) ; en haut du fichier : le préprocesseur d'Arduino place les prototypes avant les types du programme
 #define NB_PERSOS 4      // personnages disponibles : Bulle, Enclume, Savant, Nano (4 emplacements en mémoire)
 
-#define VERSION_PROGRAMME "3.1.69"
+#define VERSION_PROGRAMME "3.1.70"
 #define SOURCE_MAJ "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/version.json"
 #define DEBUT_BIN "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/"
 #define SOURCE_MAJ_TEST "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/version.json"      // canal « test » (par défaut) : publié automatiquement après chaque compilation réussie de la branche corbeau
@@ -311,6 +313,32 @@ volatile uint32_t sntpSyncMs = 0; volatile bool sntpNouveau = false; uint32_t sy
 bool rapideActif = false; uint32_t rapideDebut = 0, rapideFin = 0, rapideProchaine = 0; bool rapideNtp = false;
 bool demandeMaj = false; volatile bool majVoulue = false; volatile uint32_t prochaineVerif = 0xFFFFFFFFUL; bool wifiCoupe = false; uint32_t finBesoinNet = 120000; uint32_t finGriffe = 0;
 int essaiReseau = 0;
+// ---------- 3.1.70 : mise à jour automatique, journal, autotest ----------
+bool majAuto = true;      // réglage « Mises à jour automatiques » (clé majauto), activé par défaut
+volatile bool majEnCours = false;      // une installation est en cours : aucune autre connexion sécurisée (météo...) ne doit prendre la mémoire
+volatile bool majAutoVerif = false;      // une vérification automatique est en cours (garde le Wi-Fi éveillé)
+bool majAutoLancee = false, majEnEssai = false;      // installation lancée par le mode automatique ; ce programme vient d'être installé et attend son autotest
+uint32_t majAutoProchaine = 0, majAutoDebut = 0, majProchainEssai = 0; uint8_t majEssai = 0;
+String majRefusee;      // version retirée après un échec d'autotest ou des plantages : plus jamais installée toute seule (à la main, oui)
+String journalMaj; static bool journalCharge = false; static SemaphoreHandle_t mtxJournal = nullptr;      // créé au début de setup()
+static inline void verrouJ(bool on) { if (!mtxJournal) return; if (on) xSemaphoreTake(mtxJournal, portMAX_DELAY); else xSemaphoreGive(mtxJournal); }
+static String horodatageMaj() {
+  time_t t = time(nullptr);
+  if (t > 1700000000) { struct tm tv; localtime_r(&t, &tv); char b[20]; strftime(b, sizeof(b), "%d/%m %H:%M", &tv); return String(b); }
+  return String("+") + String((unsigned long)(millis() / 60000UL)) + " min";
+}
+static void journalChargerSiBesoin() { if (!journalCharge) { journalCharge = true; journalMaj = prefs.getString("jmaj", ""); } }
+// Une ligne dans le journal des mises à jour (gardé en mémoire permanente, 1800 caractères au plus : les plus anciennes lignes partent).
+void jMaj(const String& t) {
+  String l = horodatageMaj() + " " + t; if (l.length() > 150) l = l.substring(0, 147) + "...";
+  Serial.print("[journal] "); Serial.println(l);
+  verrouJ(true);
+  journalChargerSiBesoin(); journalMaj += l + "\n";
+  while (journalMaj.length() > 1800) { int k = journalMaj.indexOf('\n'); if (k < 0) { journalMaj = ""; break; } journalMaj = journalMaj.substring(k + 1); }
+  prefs.putString("jmaj", journalMaj);
+  verrouJ(false);
+}
+static String journalLire() { verrouJ(true); journalChargerSiBesoin(); String r = journalMaj; verrouJ(false); return r; }
 void activite() { derniereActivite = millis(); }
 uint32_t derniereVraie = 0;      // dernier vrai geste de l'utilisateur (toucher, secousse, bouton, branchement) ; activite() est aussi forcée par des pages qui restent éveillées
 void activiteReelle() { derniereVraie = millis(); activite(); pr::interaction(); }      // presence : un vrai geste (toucher, secousse, bouton, branchement) = quelqu'un est la
@@ -343,14 +371,21 @@ void gererDemarrageSecurise() {
   // ramenaient une version saine à l'ancienne. Et un nouveau programme (installé par câble ou par Wi-Fi) repart toujours d'un compteur à zéro.
   { String vv = prefs.getString("verprog", ""); if (vv != VERSION_PROGRAMME) { prefs.putString("verprog", VERSION_PROGRAMME); if (!plantage) { essais = 0; prefs.putInt("essais", 0); } } }
   dernierModule = -1;
+  majRefusee = prefs.getString("majrefus", "");
+  const String essaiMaj = prefs.getString("majessai", "");
+  majEnEssai = (essaiMaj == VERSION_PROGRAMME);      // 3.1.70 : ce programme vient d'être installé par Internet : il doit réussir son autotest avant d'être gardé
+  if (essaiMaj.length() && !majEnEssai) prefs.putString("majessai", "");
+  if (majEnEssai) jMaj(String("demarrage de ") + VERSION_PROGRAMME + " apres mise a jour (ancienne version " + prefs.getString("majprec", "?") + "), autotest dans 45 s");
   { String mo = prefs.getString("majok", ""); if (mo.length()) { prefs.putString("majok", ""); if (mo == VERSION_PROGRAMME) { infoDemarrage = "Mis à jour en " + mo; vientDeMaj = true; } } }      // mise à jour automatique réussie
   // Retour arrière : 4 démarrages ratés de suite → on repart sur l'ancienne version.
-  if (essais >= 4) {
+  if (essais >= (majEnEssai ? 2 : 4)) {      // 3.1.70 : un programme tout juste installé a droit à 2 plantages seulement
     const esp_partition_t* run = esp_ota_get_running_partition();
     const esp_partition_t* autre = esp_ota_get_next_update_partition(run);
     uint8_t magique = 0;
     if (autre && esp_partition_read(autre, 0, &magique, 1) == ESP_OK && magique == 0xE9) {
       prefs.putInt("essais", 0);
+      if (majEnEssai) { prefs.putString("majrefus", essaiMaj); majRefusee = essaiMaj; prefs.putString("majessai", ""); jMaj(String("RETOUR a l'ancienne version : ") + essaiMaj + " a plante au demarrage (" + String(essais) + " fois)"); }
+      else jMaj(String("retour a l'ancienne version apres ") + String(essais) + " plantages de " + VERSION_PROGRAMME);
       esp_ota_set_boot_partition(autre);
       delay(200); esp_restart();
     } else {
@@ -361,11 +396,14 @@ void gererDemarrageSecurise() {
 }
 void validerSiStable() {
   static bool fait = false;
-  if (!fait && millis() - debutDemarrage > 30000) {
+  if (!fait && !majEnEssai && millis() - debutDemarrage > 30000) {      // un programme en essai est validé par l'autotest (majAutotest), pas ici
     fait = true; prefs.putInt("essais", 0);
     esp_ota_mark_app_valid_cancel_rollback();
   }
 }
+#ifdef CONFIG_APP_ROLLBACK_ENABLE
+extern "C" bool verifyRollbackLater() { return true; }      // le programme se valide lui-même après son autotest (si le chargeur de démarrage gère le retour arrière matériel)
+#endif
 
 // ---------- Sauvegarde du personnage ----------
 void sauverPerso() {      // la vie de tous les personnages (celui qu'on voit est P, les autres sont dans PS)
@@ -649,14 +687,18 @@ bool verifierVersion() {
 }
 void tacheMeteo(void*) {
   for (;;) {
-    if (W.wifiOk && millis() > prochaineVerif) {      // seulement quand on le demande
+    if (W.wifiOk && !majEnCours && millis() > prochaineVerif) {      // seulement quand on le demande
       const bool pause = grosBloc() < 60000;      // mémoire trop juste pour la connexion sécurisée : on coupe le Bluetooth de l'écran LED le temps de la vérification
       if (pause) { traceMaj("memoire juste : Bluetooth coupe pour la verification"); led::pauserPourMaj(true); }
       verifierVersion(); prochaineVerif = 0xFFFFFFFFUL;
+      if (majAutoVerif) {      // 3.1.70 : vérification automatique (toutes les heures) : résultat dans le journal
+        majAutoVerif = false;
+        jMaj(versionDispo.length() ? String("verification auto : ") + versionDispo + " disponible" : (etatVerif == 2 ? String("verification auto : a jour (") + VERSION_PROGRAMME + ")" : String("verification auto ratee : ") + infoMaj));
+      }
       if (majVoulue) { majVoulue = false; if (versionDispo.length()) demandeMaj = true; else if (etatVerif == 2) infoMaj = "Pas de nouvelle version : tu as la dernière."; }
       if (pause && !demandeMaj) led::pauserPourMaj(false);
     }
-    if ((R.actif[M_METEO] || rapideActif) && W.wifiOk && (!W.meteoValide || millis() - W.derniereMeteo > (brancheUsb ? 30UL : 60UL) * 60UL * 1000UL || (rapideActif && W.derniereMeteo < rapideDebut))) {
+    if ((R.actif[M_METEO] || rapideActif) && W.wifiOk && !majEnCours && (!W.meteoValide || millis() - W.derniereMeteo > (brancheUsb ? 30UL : 60UL) * 60UL * 1000UL || (rapideActif && W.derniereMeteo < rapideDebut))) {
       WiFiClientSecure client; client.setInsecure(); client.setTimeout(8);
       HTTPClient http; http.setTimeout(8000);
       String url = String("https://api.open-meteo.com/v1/forecast?latitude=") + String(R.lat, 3) + "&longitude=" + String(R.lon, 3) + "&current=temperature_2m,weather_code";
@@ -2732,7 +2774,26 @@ void dessinerMajAuto() {
   cv.setFont(&fonts::lgfxJapanGothic_16);
   boutonBas(4, 78, "Retour", C(52, 56, 96));
   boutonBas(86, 112, canalTest ? "Canal : test" : "Canal : stable", canalTest ? C(110, 70, 130) : C(50, 100, 150));
-  boutonBas(202, 114, majVoulue ? "Recherche..." : "Mettre à jour", majVoulue ? C(90, 90, 100) : C(50, 150, 80));
+  boutonBas(202, 114, majVoulue ? "Recherche..." : (versionDispo.length() ? "Installer" : "Mettre à jour"), majVoulue ? C(90, 90, 100) : C(50, 150, 80));
+  cv.setFont(&fonts::lgfxJapanGothic_12); cv.fillRoundRect(236, 178, 80, 22, 6, C(52, 56, 96)); cv.setTextDatum(middle_center); cv.setTextColor(C(220, 225, 255)); cv.drawString("Journal", 276, 189); cv.setTextDatum(top_left);
+  pousser();
+}
+static int journalDecal = 0;
+void dessinerJournalMaj() {      // page 49 : journal des mises à jour (le plus récent en haut), gardé même après un redémarrage
+  cadrePage("Journal des mises à jour");
+  cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(top_left);
+  String j = journalLire(); static String lignes[80]; int n = 0, deb = 0;
+  while (deb < (int)j.length() && n < 80) { int k = j.indexOf('\n', deb); if (k < 0) k = j.length(); if (k > deb) lignes[n++] = j.substring(deb, k); deb = k + 1; }      // ordre du temps
+  if (journalDecal > n - 1) journalDecal = n > 0 ? n - 1 : 0;
+  int y = 26;
+  if (!n) { cv.setTextColor(C(190, 195, 230)); cv.drawString("Rien encore : aucune mise à jour n'a été tentée.", 6, y); }
+  for (int i = n - 1 - journalDecal; i >= 0 && y < 190; i--) {      // le plus récent en haut
+    const String& l = lignes[i]; const bool mauvais = l.indexOf("ECHEC") >= 0 || l.indexOf("RATE") >= 0 || l.indexOf("RETOUR") >= 0 || l.indexOf("refus") >= 0; const bool bon = l.indexOf("INSTALLEE") >= 0 || l.indexOf("REUSSI") >= 0;
+    cv.setTextColor(mauvais ? C(255, 160, 130) : (bon ? C(120, 255, 150) : C(220, 225, 245)));
+    paragrapheMaj(l, 6, y, 52, 12, 3); y += 2;
+  }
+  cv.setTextColor(C(150, 160, 210)); cv.drawString("haut = plus récent, bas = plus ancien", 6, 192);
+  boutonBas(4, 92, "Retour", C(52, 56, 96)); boutonBas(104, 212, majAuto ? "Mises à jour auto : oui" : "Mises à jour auto : non", majAuto ? C(50, 150, 80) : C(110, 70, 70));
   pousser();
 }
 #include "noel.h"      // 3.1.69 : Noël (décor, bonnets, traîneau, jeu, sac, musiques)
@@ -3744,6 +3805,7 @@ void dessinerPage() {
     case 5: dessinerMateriel(); break;
     case 34: dessinerRecevoir(); break;
     case 35: dessinerMajAuto(); break;
+    case 49: dessinerJournalMaj(); break;
     case 36: led::dessinerPage(); break;
     case 44: sdc::dessiner(); break;
     case 45: invDessinerPage(); break;
@@ -3910,7 +3972,7 @@ void gererBoutons() {
   if (veille) { reveillerEcran(); return; }
   if (page == 0) { actionBarre(b); return; }
   bip(700, 40);        // sur les autres pages : gauche = retour, milieu = accueil, droite = réglages
-  if (b == 0) page = (page == 34 || page == 35) ? 1 : (page >= 7) ? 6 : ((page == 3) ? 2 : ((page == 1 || page == 5 || page == 6) ? 0 : 1));
+  if (b == 0) page = (page == 34 || page == 35) ? 1 : (page == 49) ? 35 : (page >= 7) ? 6 : ((page == 3) ? 2 : ((page == 1 || page == 5 || page == 6) ? 0 : 1));
   else if (b == 1) page = 0;
   else page = 1;
 }
@@ -3936,9 +3998,18 @@ void gererTactile() {
     if (t.wasPressed() && t.y >= 204) { if (t.x < 156) page = 1; else ouvrirRecevoir(); bip(700, 40); }
     return;
   }
+  if (page == 49) {      // Journal des mises à jour : toucher le haut de la liste = plus récent, le bas = plus ancien ; Retour ; réglage automatique
+    if (t.wasPressed()) {
+      if (t.y >= 204) { if (t.x < 100) page = 35; else { majAuto = !majAuto; prefs.putBool("majauto", majAuto); if (majAuto && majAutoProchaine - millis() > 3600000UL) majAutoProchaine = millis(); jMaj(majAuto ? "mises a jour automatiques : activees" : "mises a jour automatiques : coupees"); } bip(700, 40); }
+      else if (t.y < 120) { if (journalDecal > 0) journalDecal--; }
+      else journalDecal++;
+    }
+    return;
+  }
   if (page == 35) {      // Mise à jour automatique : Envoi PC (en haut), Retour, Canal test/stable, Mettre à jour
     if (t.wasPressed()) {
       if (t.y < 24 && t.x >= 230) { ouvrirRecevoir(); bip(700, 40); }
+      else if (t.y >= 170 && t.y < 204 && t.x >= 230) { journalDecal = 0; page = 49; bip(700, 40); }
       else if (t.y >= 204) {
         if (t.x < 84) { if (!wifiToujours) finMaj = millis(); majVoulue = false; page = 1; bip(700, 40); }
         else if (t.x < 200) { changerCanal(!canalTest); bip(canalTest ? 880 : 440, 60); }
@@ -4057,7 +4128,12 @@ static void erreurMaj(const String& msg) {      // écran d'échec lisible, puis
 static String telechargerMaj(const String& url, const String& shaAttendu, uint32_t tailleAttendue, const String& titre) {
   const uint32_t totalPub = tailleAttendue;
   if (totalPub && (totalPub < 1000000 || totalPub > TAILLE_BIN_MAX)) return "Taille annoncée invalide : " + String(totalPub) + " octets (M1).";
+  const esp_partition_t* cible = esp_ota_get_next_update_partition(NULL);      // 3.1.70 : l'emplacement qu'Update va écrire (le même appel)
+  if (!cible) return "Aucun emplacement libre pour la nouvelle version : table de partitions sans second programme (M17).";
+  traceMaj(String("emplacement ") + cible->label + " adresse 0x" + String((unsigned long)cible->address, HEX) + " taille " + String((unsigned long)cible->size) + " octets");
+  if (totalPub && cible->size < totalPub) return "Emplacement trop petit : " + String((unsigned long)cible->size) + " octets pour un programme de " + String((unsigned long)totalPub) + " (M18).";
   uint8_t* buf = (uint8_t*)malloc(4096); if (!buf) return "Pas assez de mémoire pour télécharger (M2, " + memTexte() + ").";
+  uint8_t prem[16] = {0};      // les 16 premiers octets : Update les garde de côté et ne les écrit qu'à la fin (un programme à moitié écrit ne démarre jamais)
   mbedtls_sha256_context sha; mbedtls_sha256_init(&sha); mbedtls_sha256_starts(&sha, 0);
   String err; size_t fait = 0, total = totalPub; bool debute = false; int dernier = -1;
   auto abandon = [&](const String& e) { if (debute) Update.abort(); mbedtls_sha256_free(&sha); free(buf); return e; };
@@ -4089,7 +4165,7 @@ static String telechargerMaj(const String& url, const String& shaAttendu, uint32
       if (lu < 40) { err = "Le fichier n'arrive pas (connexion trop lente, M10)."; http.end(); continue; }
       if (buf[0] != 0xE9 || buf[12] != 0 || buf[13] != 0 || buf[1] < 1 || buf[1] > 16 || buf[32] != 0x32 || buf[33] != 0x54 || buf[34] != 0xCD || buf[35] != 0xAB) { http.end(); return abandon("Ce fichier n'est pas un programme du Core2 : refusé (M11)."); }
       if (!debute) { if (!Update.begin(total, U_FLASH)) { http.end(); return abandon(String("Pas de place pour l'installer : ") + Update.errorString() + " (M3, code " + String(Update.getError()) + ")."); } debute = true; }
-      mbedtls_sha256_update(&sha, buf, 40);
+      memcpy(prem, buf, 16); mbedtls_sha256_update(&sha, buf, 40);
       if (Update.write(buf, 40) != 40) { http.end(); return abandon(String("Écriture impossible : ") + Update.errorString() + " (M12, code " + String(Update.getError()) + ")."); }
       fait = 40;
     }
@@ -4115,31 +4191,60 @@ static String telechargerMaj(const String& url, const String& shaAttendu, uint32
     if (fait < total) { traceMaj(err + " reprise dans 2 s"); ecranMaj(titre, "Connexion coupée, reprise...", C(255, 220, 120), (int)(100ULL * fait / total)); delay(2000); }
   }
   if (fait < total) return abandon((err.length() ? err : String("Téléchargement incomplet")) + " Après 5 essais, " + String((unsigned long)fait) + " / " + String((unsigned long)total) + " octets.");
-  unsigned char res[32]; mbedtls_sha256_finish(&sha, res); mbedtls_sha256_free(&sha); free(buf);
+  unsigned char res[32]; mbedtls_sha256_finish(&sha, res); mbedtls_sha256_free(&sha);
   ecranMaj(titre, "Vérification du fichier...", TFT_WHITE, 100);
-  if (shaAttendu.length()) {
-    char hex[65]; for (int i = 0; i < 32; i++) snprintf(hex + 2 * i, 3, "%02x", res[i]);
-    if (!shaAttendu.equalsIgnoreCase(String(hex))) { traceMaj(String("sha recu ") + hex + " attendu " + shaAttendu); Update.abort(); return "Le fichier reçu n'est pas celui qui a été publié (empreinte " + String(hex).substring(0, 8) + " au lieu de " + shaAttendu.substring(0, 8) + ", M15). Réessaie dans 5 minutes."; }
+  char hex[65]; for (int i = 0; i < 32; i++) snprintf(hex + 2 * i, 3, "%02x", res[i]);
+  if (shaAttendu.length() && !shaAttendu.equalsIgnoreCase(String(hex))) { traceMaj(String("sha recu ") + hex + " attendu " + shaAttendu); Update.abort(); free(buf); return "Le fichier reçu n'est pas celui qui a été publié (empreinte " + String(hex).substring(0, 8) + " au lieu de " + shaAttendu.substring(0, 8) + ", M15). Réessaie dans 5 minutes."; }
+  // 3.1.70 : relecture de la mémoire flash AVANT de basculer : ce qui est écrit doit avoir la même empreinte que ce qui a été reçu (les 16 premiers octets, pas encore écrits, sont ajoutés à la main)
+  {
+    mbedtls_sha256_context s2; mbedtls_sha256_init(&s2); mbedtls_sha256_starts(&s2, 0); mbedtls_sha256_update(&s2, prem, 16);
+    bool lu = true; int pRel = -1;
+    for (size_t off = 16; off < total; off += 4096) {
+      size_t n = total - off; if (n > 4096) n = 4096;
+      if (esp_partition_read(cible, off, buf, n) != ESP_OK) { lu = false; break; }
+      mbedtls_sha256_update(&s2, buf, n);
+      int p2 = (int)(100ULL * off / total); if (p2 / 10 != pRel) { pRel = p2 / 10; ecranMaj(titre, "Relecture " + String(p2) + " %", TFT_WHITE, p2); }
+    }
+    unsigned char r2[32]; mbedtls_sha256_finish(&s2, r2); mbedtls_sha256_free(&s2);
+    if (!lu) { Update.abort(); free(buf); return "Relecture de la mémoire flash impossible (M19)."; }
+    if (memcmp(res, r2, 32) != 0) { traceMaj("relecture : empreinte differente"); Update.abort(); free(buf); return "Ce qui est écrit dans la mémoire du Core2 n'est pas identique au fichier reçu (M19). Rien n'est activé."; }
+    traceMaj("relecture flash : empreinte identique");
   }
   ecranMaj(titre, "Installation...", TFT_WHITE, 100);
-  if (!Update.end(true)) { String e = String("Installation refusée : ") + Update.errorString() + " (M16, code " + String(Update.getError()) + ")."; Update.abort(); return e; }
+  if (!Update.end(true)) { String e = String("Installation refusée : ") + Update.errorString() + " (M16, code " + String(Update.getError()) + ")."; Update.abort(); free(buf); return e; }
+  {   // contrôle final : les 16 premiers octets sont bien écrits et le prochain démarrage se fera bien sur le nouvel emplacement
+    uint8_t d16[16] = {0}; const bool ok16 = (esp_partition_read(cible, 0, d16, 16) == ESP_OK && memcmp(d16, prem, 16) == 0);
+    const esp_partition_t* boot = esp_ota_get_boot_partition(); free(buf);
+    if (!ok16 || boot != cible) { esp_ota_set_boot_partition(esp_ota_get_running_partition()); return String("Contrôle final raté après l'installation (M20) : l'ancienne version reste active."); }
+  }
   return "";
 }
 void majDepuisInternet() {
   demandeMaj = false; etatVerif = 3;
-  auto refus = [&](const String& m) { infoMaj = m; dernierEchec = m; traceMaj("refus : " + m); led::pauserPourMaj(false); };
+  const bool autoMode = majAutoLancee; majAutoLancee = false;
+  if (!autoMode) majEssai = 0;      // une demande à la main repart d'un compteur à zéro ; une reprise automatique continue le sien
+  auto refus = [&](const String& m) { infoMaj = m; dernierEchec = m; traceMaj("refus : " + m); jMaj("refus : " + m); led::pauserPourMaj(false); majProchainEssai = millis() + 600000UL; };
   if (!urlBinDispo.length() || WiFi.status() != WL_CONNECTED) { refus("Mise à jour impossible : pas d'Internet (WiFi " + String((int)WiFi.status()) + ", adresse " + String(urlBinDispo.length() ? "ok" : "vide") + ")."); return; }
   if (!urlBinDispo.startsWith(DEBUT_BIN)) { refus("Adresse du programme refusée."); return; }
   if (canalTest && !empreinteValide(shaDispo)) { refus("Pas d'empreinte de sécurité : mise à jour refusée."); return; }
   if (!brancheUsb && W.batterie < 30) { refus("Pile trop faible (" + String(W.batterie) + " %) : branche le Core2 ou recharge-le (30 % minimum)."); return; }
-  if (veille) reveillerEcran();
+  if (veille && !autoMode) reveillerEcran();      // une installation automatique de nuit ne rallume pas l'écran
   const String cible = versionDispo, titre = "Mise à jour " + versionDispo;
+  majEssai++;
+  { const esp_partition_t* run = esp_ota_get_running_partition(); const esp_partition_t* nxt = esp_ota_get_next_update_partition(NULL);
+    jMaj(String("installation de ") + cible + (autoMode ? " (auto)" : " (demandee)") + " essai " + String(majEssai) + "/5, " + memTexte() + ", signal " + String(WiFi.RSSI()) + " dBm, pile " + String(W.batterie) + " %");
+    jMaj(String("partitions : active ") + (run ? run->label : "?") + " " + String(run ? (unsigned long)(run->size / 1024) : 0UL) + " Ko, cible " + (nxt ? nxt->label : "AUCUNE") + " " + String(nxt ? (unsigned long)(nxt->size / 1024) : 0UL) + " Ko, programme " + String((unsigned long)tailleDispo / 1024) + " Ko"); }
   sauverPerso();
   ecranMaj(titre, "Préparation...", TFT_WHITE, 0);
   traceMaj("mise a jour vers " + cible + " : debut");
+  majEnCours = true;             // météo et autres connexions sécurisées en pause : toute la mémoire sert au téléchargement
+  setCpuFrequencyMhz(240);       // plein régime : le chiffrement de la connexion est lent à 80 ou 160 MHz
+  if (lectureEnCours) { matCommande = 4; delay(600); }      // la Matinale ne lit plus
+  corbeauSurveillerCache(true);  // les images gardées en mémoire par les corbeaux sont rendues
   led::pauserPourMaj(true);      // Bluetooth de l'écran LED coupé : toute sa mémoire sert à la connexion sécurisée
   serveur.stop();                // serveur web arrêté pendant l'installation (relancé en cas d'échec)
   delay(300); traceMaj("memoire liberee");
+  if (grosBloc() < 45000) jMaj(String("memoire tres juste avant la connexion : ") + memTexte());
   ecranMaj(titre, "Connexion au serveur...", TFT_WHITE, 0);
   WiFi.setSleep(false);
   esp_task_wdt_delete(NULL);
@@ -4147,14 +4252,65 @@ void majDepuisInternet() {
   esp_task_wdt_add(NULL);
   if (!err.length()) {
     prefs.putInt("essais", 0); prefs.putString("majok", cible);      // au prochain démarrage : « Mis à jour en X.Y.Z »
+    prefs.putString("majessai", cible); prefs.putString("majprec", VERSION_PROGRAMME);      // le nouveau programme passe un autotest avant d'être gardé
+    jMaj(String("INSTALLEE : ") + cible + ", empreinte verifiee (reception et relecture flash), redemarrage");
     ecranMaj(titre, "Installée. Redémarrage...", C(120, 255, 150), 100);
     traceMaj("installee, redemarrage"); delay(1200); led::arretPropre(); esp_restart();
   }
+  majEnCours = false; appliquerEconomie();
   dernierEchec = err; traceMaj("ECHEC : " + err);
+  jMaj(String("ECHEC essai ") + String(majEssai) + "/5 : " + err);
+  if (majEssai < 5) { majProchainEssai = millis() + 30000UL * majEssai; jMaj(String("nouvel essai dans ") + String(30 * majEssai) + " s"); }
+  else { majProchainEssai = millis() + 3600000UL; jMaj("5 essais rates : arret jusqu'a la prochaine verification (1 h)"); }
   serveur.begin(); led::pauserPourMaj(false);
   erreurMaj(err + " " + memTexte() + ".");
   if (!wifiToujours) finMaj = millis() + 60000UL;      // on garde le Wi-Fi une minute de plus pour pouvoir réessayer
-  if (page != 5) page = 35;
+  if (!autoMode && page != 5) page = 35;
+}
+
+// ---------- 3.1.70 : mise à jour automatique (vérification toutes les heures, installation quand le Core2 est inactif, reprises) et autotest ----------
+static void majAutoTick(uint32_t m) {
+  if (demandeMaj || majVoulue || majEnCours) return;
+  if (majAuto) {
+    if (!majAutoVerif && (int32_t)(m - majAutoProchaine) >= 0) {      // vérification : au démarrage (après 30 s), puis toutes les heures
+      majAutoVerif = true; majAutoDebut = m; majAutoProchaine = m + 3600000UL; if (majEssai >= 5) majEssai = 0; prochaineVerif = 0;
+    }
+    if (majAutoVerif && (int32_t)(m - majAutoDebut) > 120000) { majAutoVerif = false; prochaineVerif = 0xFFFFFFFFUL; majAutoProchaine = m + 600000UL; jMaj("verification auto : pas de Wi-Fi ou pas de reponse en 2 min, nouvel essai dans 10 min"); }
+  }
+  if (!versionDispo.length() || !urlBinDispo.length() || majAutoVerif || majEnEssai || (page == 35 && majEssai == 0) || versionDispo == majRefusee || majEssai >= 5) return;
+  const bool reprise = (majEssai > 0);      // après un échec : on réessaie sans attendre l'inactivité
+  const bool inactif = veille || (int32_t)(m - derniereVraie) > 180000;      // personne n'a touché le Core2 depuis 3 minutes (ou l'écran dort)
+  if (!(reprise || (majAuto && inactif)) || (int32_t)(m - majProchainEssai) < 0 || !(brancheUsb || W.batterie >= 30)) return;
+  if (W.wifiOk && WiFi.status() == WL_CONNECTED) { majAutoLancee = true; demandeMaj = true; if (!reprise) jMaj(String("Core2 inactif : installation automatique de ") + versionDispo + " lancee"); }
+  else if (majAuto && !majAutoVerif && (int32_t)(m - majAutoProchaine) < -600000L) majAutoProchaine = m;      // Wi-Fi éteint (sur pile) : on le rallume en revérifiant tout de suite
+}
+// Autotest du programme tout juste installé (45 s après le démarrage) : écran, mémoire, Wi-Fi, Bluetooth. Réussi : le programme est gardé. Raté : retour à l'ancienne version.
+static void majAutotest() {
+  static bool fait = false;
+  if (fait || !majEnEssai || millis() - debutDemarrage < 45000) return;
+  fait = true;
+  const bool ecranOk = (((M5.Display.width() == 320 && M5.Display.height() == 240) || (M5.Display.width() == 240 && M5.Display.height() == 320)) && cv.width() == 320 && cv.height() == 240);
+  const uint32_t libre = ESP.getFreeHeap(), bloc = grosBloc();
+  const bool memOk = (libre > 30000 && bloc > 12000);
+  const bool wifiOk = (WiFi.getMode() != WIFI_OFF) || wifiCoupe || led::memTient;      // la radio est lancée (ou coupée volontairement pour l'économie ou la mémoire du Bluetooth)
+  const bool btOk = true;      // un Bluetooth qui manque de mémoire n'est PAS une raison de revenir en arrière (l'ancienne version a le même défaut) : seulement noté
+  const bool btInit = led::bleInit; const bool btVoulu = led::voulu;
+  const String rap = String("ecran ") + (ecranOk ? "ok" : "ECHEC") + ", memoire " + String(libre / 1024) + " Ko (bloc " + String(bloc / 1024) + ") " + (memOk ? "ok" : "ECHEC") + ", Wi-Fi " + (W.wifiOk ? "connecte" : (wifiOk ? "radio ok" : "ECHEC")) + ", Bluetooth " + (!btVoulu ? "non utilise" : (btInit ? "ok" : "non initialise (note)"));
+  if (ecranOk && memOk && wifiOk && btOk) {
+    esp_ota_mark_app_valid_cancel_rollback();
+    prefs.putString("majessai", ""); prefs.putInt("essais", 0); majEnEssai = false;
+    jMaj(String("AUTOTEST REUSSI ") + VERSION_PROGRAMME + " : " + rap + " : programme garde");
+    return;
+  }
+  jMaj(String("AUTOTEST RATE ") + VERSION_PROGRAMME + " : " + rap);
+  const esp_partition_t* autre = esp_ota_get_next_update_partition(esp_ota_get_running_partition()); uint8_t mg = 0;
+  prefs.putString("majrefus", VERSION_PROGRAMME); prefs.putString("majessai", ""); majRefusee = VERSION_PROGRAMME; majEnEssai = false;
+  if (autre && esp_partition_read(autre, 0, &mg, 1) == ESP_OK && mg == 0xE9) {
+    jMaj(String("RETOUR a l'ancienne version ") + prefs.getString("majprec", "?"));
+    prefs.putInt("essais", 0); sauverPerso(); delay(300); led::arretPropre();
+    if (esp_ota_set_boot_partition(autre) == ESP_OK) esp_restart();
+    jMaj("retour impossible : l'ancienne version n'a pas pu etre reactivee");
+  } else jMaj("pas d'ancienne version a retrouver : le programme est garde");
 }
 
 // ---------- Serveur web (réglages + mise à jour sans câble) ----------
@@ -4286,6 +4442,23 @@ void demarrerServeur() {
     if (versionDispo.length()) { demandeMaj = true; serveur.send(200, "text/plain; charset=utf-8", "Mise à jour " + versionDispo + " lancée : regarde l'écran du Core2."); }
     else { majVoulue = true; prochaineVerif = 0; serveur.send(200, "text/plain; charset=utf-8", "Pas de version plus récente connue. Je revérifie sur Internet : réessaie dans 20 secondes."); }
   });
+  serveur.on("/api/maj", HTTP_GET, []() {      // 3.1.70 : état de la mise à jour, partitions et journal (lecture seule, sans code)
+    autoriserCors(); JsonDocument d;
+    d["version"] = VERSION_PROGRAMME; d["canal"] = canalTest ? "test" : "stable"; d["auto"] = majAuto; d["disponible"] = versionDispo; d["etatVerif"] = (int)etatVerif; d["info"] = infoMaj; d["dernierEchec"] = dernierEchec;
+    d["essai"] = (int)majEssai; d["enCours"] = (bool)majEnCours; d["enEssai"] = majEnEssai; d["versionRefusee"] = majRefusee; d["prochaineVerifSecondes"] = (int32_t)(majAutoProchaine - millis()) / 1000; d["tailleMaxBinaire"] = (uint32_t)TAILLE_BIN_MAX; d["memoire"] = memTexte();
+    const esp_partition_t* run = esp_ota_get_running_partition(); const esp_partition_t* nxt = esp_ota_get_next_update_partition(NULL);
+    if (run) { d["active"] = run->label; d["tailleActive"] = run->size; esp_ota_img_states_t st; if (esp_ota_get_state_partition(run, &st) == ESP_OK) d["etatOta"] = (int)st; }
+#ifdef CONFIG_APP_ROLLBACK_ENABLE
+    d["retourMateriel"] = true;
+#else
+    d["retourMateriel"] = false;      // le chargeur de démarrage n'a pas le retour arrière matériel : le retour se fait par le programme (autotest, plantages)
+#endif
+    if (nxt) { d["cible"] = nxt->label; d["tailleCible"] = nxt->size; }
+    { JsonArray pa = d["partitions"].to<JsonArray>(); esp_partition_iterator_t it = esp_partition_find(ESP_PARTITION_TYPE_ANY, ESP_PARTITION_SUBTYPE_ANY, NULL);
+      for (; it; it = esp_partition_next(it)) { const esp_partition_t* q = esp_partition_get(it); JsonObject o = pa.add<JsonObject>(); o["nom"] = q->label; o["type"] = (int)q->type; o["sousType"] = (int)q->subtype; o["adresse"] = q->address; o["taille"] = q->size; } }
+    { JsonArray ja = d["journal"].to<JsonArray>(); const String j = journalLire(); std::vector<String> v; int deb = 0; while (deb < (int)j.length()) { int k = j.indexOf('\n', deb); if (k < 0) k = j.length(); if (k > deb) v.push_back(j.substring(deb, k)); deb = k + 1; } for (int i = (int)v.size() - 1; i >= 0; i--) ja.add(v[i]); }      // le plus récent en premier
+    String r; serializeJson(d, r); serveur.send(200, "application/json; charset=utf-8", r);
+  });
   serveur.on("/api/capteurs", HTTP_GET, []() {          // pour se servir du Core2 comme capteur ou manette depuis le téléphone
     autoriserCors(); JsonDocument d; float gx = 0, gy = 0, gz = 0; if (M5.Imu.isEnabled()) M5.Imu.getGyro(&gx, &gy, &gz);
     auto t = M5.Touch.getDetail();
@@ -4377,6 +4550,7 @@ void demarrerReseau() {
 
 // ---------- Programme principal ----------
 void setup() {
+  mtxJournal = xSemaphoreCreateMutex();
   auto cfg = M5.config();
   M5.begin(cfg);
   // courant de charge : la puce arrivait avec 0 mA, la pile ne se chargeait donc pas
@@ -4387,6 +4561,7 @@ void setup() {
   brancheUsb = M5.Power.getVBUSVoltage() > 4000;
   M5.Display.setBrightness(160);
   chargerReglages(); chargerFiches(); chargerPerso(); chargerCerveau(); arriveesCharger();
+  majAuto = prefs.getBool("majauto", true); majAutoProchaine = millis() + 30000UL;      // 3.1.70 : première vérification automatique 30 s après le démarrage
   W.gravite = prefs.getBool("grav", true);
   M5.Display.setBrightness(R.luminosite);
   gererDemarrageSecurise();
@@ -4550,6 +4725,7 @@ void loop() {
     etaitCo = co;
   }
   if (changerDirect) { changerDirect = false; appliquerDirect(); }
+  majAutoTick(m);
   if (demandeMaj) { majDepuisInternet(); invaliderImage(); }
   {   // Internet seulement quand il sert : branché il reste connecté ; sur pile, le Wi-Fi s'éteint dès qu'on n'en a plus besoin
     static uint32_t debutAttente = 0, pauseMeteo = 0;
@@ -4561,7 +4737,7 @@ void loop() {
       const bool fait = sntpSyncMs >= rapideDebut && sntpSyncMs && W.derniereMeteo >= rapideDebut && W.derniereMeteo;
       if (fait || m > rapideFin || brancheUsb) { rapideActif = false; rapideProchaine = m + (fait ? 3UL * 3600000UL : 30UL * 60000UL); }      // réussi : prochaine dans 3 h ; sinon dans 30 min
     }
-    bool besoin = rapideActif || brancheUsb || direct || modeAcces || sniffActif || detection || (page >= 2 && page <= 5) || (page >= 7 && page <= 10) || page == 31 || lectureEnCours || matCommande || demandeMaj || majVoulue || m < finBesoinNet || (meteoDue && m > pauseMeteo) || wifiToujours || m < finMaj;      // Wi-Fi toujours actif : jamais coupé
+    bool besoin = rapideActif || brancheUsb || direct || modeAcces || sniffActif || detection || (page >= 2 && page <= 5) || (page >= 7 && page <= 10) || page == 31 || lectureEnCours || matCommande || demandeMaj || majVoulue || majAutoVerif || majEnCours || (majEssai > 0 && majEssai < 5 && versionDispo.length()) || m < finBesoinNet || (meteoDue && m > pauseMeteo) || wifiToujours || m < finMaj;      // Wi-Fi toujours actif : jamais coupé
     if (led::memTient) besoin = false;      // 3.1.69 : le Wi-Fi reste éteint le temps que le Bluetooth s'initialise
     if (besoin) {
       if (wifiCoupe) { wifiCoupe = false; WiFi.mode(WIFI_STA); debutAttente = m; }
@@ -4571,7 +4747,7 @@ void loop() {
   serveur.handleClient();
   led::tick(); led::serie();      // écran LED : jamais bloquant (le Bluetooth vit dans sa propre tâche)
   sdc::tick();      // carte SD : la musique suivante quand une piste est finie
-  validerSiStable();
+  validerSiStable(); majAutotest();
   { static uint32_t bCourant = 0, bT0 = 0; const uint32_t dl = millis() - m; if (dl > bCourant) bCourant = dl; if (millis() - bT0 > 5000u) { bT0 = millis(); boucleMsMax = bCourant; bCourant = 0; } transNote(dl); }      // duree du tour de boucle (sans l'attente finale)
   delay(veille ? 40 : ((brancheUsb || (page == 32 && palierEco == 0)) ? (page == 32 && !brancheUsb ? 2 : 1) : (palierEco >= 2 ? 25 : (palierEco == 1 ? 12 : 4))));      // corbeaux en plein régime : attente courte (2 ms sur pile) pour ne pas retarder l'image suivante
 }

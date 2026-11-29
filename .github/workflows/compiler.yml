@@ -78,6 +78,12 @@ jobs:
             echo "Push refuse (une autre mise a jour est passee avant) : nouvel essai $essai/5"; sleep $((essai * 4))
           done
           echo "Publication impossible apres 5 essais."; exit 1
+      - name: Essai de téléchargement hors matériel (le fichier publié se télécharge entier, avec le bon sha256)
+        if: github.ref == 'refs/heads/corbeau'
+        continue-on-error: true
+        run: |
+          VERSION=$(grep -m1 '#define VERSION_PROGRAMME' /tmp/core2_francais/core2_francais.ino | sed -E 's/.*"([^"]+)".*/\1/')
+          python3 -I .github/scripts/essai_maj.py --canal corbeau --coupures 3 --attendre 180 --version "$VERSION" | tee essai_maj.txt
       - name: Journal de compilation (branche de journal, pour lecture sans ouvrir Actions)
         if: always() && (github.ref == 'refs/heads/ecran-led-core2' || github.ref == 'refs/heads/ecran-led-sd')
         run: |
