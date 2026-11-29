@@ -29,7 +29,7 @@
 #include "habitat.h"      // 3.1.48 : la pièce de chaque personnage (palettes, habitat automatique) ; en haut du fichier : le préprocesseur d'Arduino place les prototypes avant les types du programme
 #define NB_PERSOS 4      // personnages disponibles : Bulle, Enclume, Savant, Nano (4 emplacements en mémoire)
 
-#define VERSION_PROGRAMME "3.1.66"
+#define VERSION_PROGRAMME "3.1.67"
 #define SOURCE_MAJ "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/version.json"
 #define DEBUT_BIN "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/"
 #define SOURCE_MAJ_TEST "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/version.json"      // canal « test » (par défaut) : publié automatiquement après chaque compilation réussie de la branche corbeau
@@ -167,6 +167,22 @@ static const char* NOMS_CARACT[5] = {"Curieux", "Câlin", "Farceur", "Bougon", "
 enum Geste { G_AUCUN = 0, G_REGARDE, G_BAILLE, G_ETIRE, G_SAUT, G_CACHE, G_POINGS, G_EPAULES, G_CROISE, G_ASSIS, G_GRATTE, G_LOUPE, G_FIOLE, G_PORTAIL, G_EUREKA, G_NOTE,
   G_SERPENT, G_MAIN, G_OISEAU, G_CUBE, G_VAGUE, G_POINTES, G_NUAGE, G_COPIE };      // les 8 derniers sont les gestes de Nano (il se transforme)
 void jeuOuvrir(int g, int retour);      // 3.1.53 : défini dans mini_jeux.h, appelé plus haut
+// 3.1.67 : inventaire par personnage (inventaire.h, inclus plus bas) ; page 45
+extern char invGainTxt[48];
+void invRecompense(int perso, int source, int force);
+int invBonusJeu(int perso);
+const char* invJeuApercu(int perso);
+void invDessinerPiece(bool devant, bool dessus);
+void invDessinerBouton();
+bool invToucherPiece(int x, int y);
+void invOuvrir();
+void invDessinerPage();
+void invToucherPage(const m5::touch_detail_t& t);
+void invTick();
+bool invNourrirAuto();
+void invCharger();
+void invSauver();
+String invApi();
 enum { FL_BOULE = 0, FL_SERPENT, FL_MAIN, FL_OISEAU, FL_CUBE, FL_VAGUE, FL_POINTES, FL_NUAGE, FL_COPIE, FL_FLAQUE, FL_NB };      // les formes de Nano (fluide.h)
 void changerPieceGlisse(int dir, int vers = -1);      // 3.1.50 : déclarée ici (appelée plus haut que sa définition)
 extern uint32_t prochaineMarche;      // défini plus bas (marche au sol)
@@ -354,6 +370,7 @@ void sauverPerso() {      // la vie de tous les personnages (celui qu'on voit es
     snprintf(k, sizeof(k), "pa%d", i); prefs.putUInt(k, q.ageMin); snprintf(k, sizeof(k), "pf%d", i); prefs.putFloat(k, q.faim);
     snprintf(k, sizeof(k), "pj%d", i); prefs.putFloat(k, q.joie); snprintf(k, sizeof(k), "pe%d", i); prefs.putFloat(k, q.energie); }
   if (jrSale) sauverJournal(); if (relSale) relSauver();
+  invSauver();      // 3.1.67 : les sacs
 }
 int phasePrecVie = -1;      // phase vue au dernier tour de vieDuPerso (remis à -1 quand on change de personnage : pas de « je grandis » à tort)
 
@@ -362,7 +379,7 @@ void chargerPerso() {
   for (int i = 0; i < NB_PERSOS; i++) { if (i == R.perso) continue; char k[8]; snprintf(k, sizeof(k), "pa%d", i); Perso& q = PSL[i];
     if (prefs.isKey(k)) { q.ageMin = prefs.getUInt(k, 0); snprintf(k, sizeof(k), "pf%d", i); q.faim = prefs.getFloat(k, 20); snprintf(k, sizeof(k), "pj%d", i); q.joie = prefs.getFloat(k, 70); snprintf(k, sizeof(k), "pe%d", i); q.energie = prefs.getFloat(k, 80); }
     else { q.ageMin = 15; q.faim = 20; q.joie = 70; q.energie = 80; } }      // un personnage jamais vu vient d'éclore (bébé)
-  chargerJournal(); relCharger();
+  chargerJournal(); relCharger(); invCharger();
 }
 
 // ---------- Sons ----------
@@ -704,7 +721,7 @@ void vieDuPerso() {
       if (!veille) { if (P.attitude == ENERVE) jouer(S_COLERE); else if (P.attitude == PEUR) jouer(S_PEUR); else if (P.attitude == SOMMEIL) jouer(S_DORT); else if (P.attitude == CONTENT) jouer(S_RIRE); }      // un son pour chaque humeur
       prec = P.attitude;
     }
-    if (phasePrec >= 0 && (int)phase() != phasePrec && phase() != OEUF) { dire(phrase(2), 5000); noterJournal(R.perso, String(histLigne(R.perso, (int)phase())) + " (" + NOMS_PHASES[phase()] + ")"); }
+    if (phasePrec >= 0 && (int)phase() != phasePrec && phase() != OEUF) { dire(phrase(2), 5000); noterJournal(R.perso, String(histLigne(R.perso, (int)phase())) + " (" + NOMS_PHASES[phase()] + ")"); invRecompense(R.perso, 4, 2); }
     phasePrec = (int)phase();
     { static bool nuitPrec = false; if (W.nuit && !nuitPrec) reagir(EV_NUIT); nuitPrec = W.nuit; }
   }
@@ -2025,7 +2042,7 @@ void cafetTick() {
       else { c.x += dx / d * 70 * dt; c.y += dy / d * 70 * dt; }
     }
     else if (c.etat == CF_MANGE) {
-      if (m - c.t0 > 3200UL * 7) c.etat = CF_PARLE;
+      if (m - c.t0 > 3200UL * 7) { c.etat = CF_PARLE; invRecompense(j, 3, 0); }
       else if ((m - c.t0) / 3200 > c.bouchees) { c.bouchees++; if (!veille && cafe && page == 0 && R.actif[M_SON]) jouer(S_MANGER); }
     }
     if (c.etat == CF_MANGE || c.etat == CF_PARLE) {
@@ -2345,7 +2362,7 @@ void dessinerAccueil() {
   if (!sol && m < finVol) { int fy = py + (int)(38 * e), l = 8 + (int)((m / 40) % 8); cv.fillTriangle(px - 14, fy, px - 6, fy, px - 10, fy + l, C(255, 200, 60)); cv.fillTriangle(px + 6, fy, px + 14, fy, px + 10, fy + l, C(255, 200, 60)); }   // petits réacteurs quand il vole
   if (habEff() == 1) dessinerPortail();      // le portail est permanent dans le laboratoire
   for (int j = 0; j < NB_PERSOS; j++) if (renaisT[j] && R.perso == 2 && m - renaisT[j] > 1500 && habEff() == 1) { int sx, sy; float e2; const float pr = constrain((m - renaisT[j] - 1500) / 4000.0f, 0.0f, 1.0f); ecranSol(PORTAIL_X + 0.4f * pr + 0.5f * j, PORTAIL_Y - 0.45f * pr, 14, sx, sy, e2); dessinerOeufDe(j, sx, sy - (int)(14 * e2), e2 * 0.6f); if (renaisSorte[j] == 2) for (int k = 0; k < 8; k++) cv.fillCircle(sx + (int)(cosf(k * 0.785f + m / 200.0f) * (10 + 14 * pr)), sy - 8 + (int)(sinf(k * 0.785f + m / 200.0f) * (10 + 14 * pr)), 2, C(255, 230, 90)); }      // l'œuf sort du portail
-  dessinerObjets(false); dessinerPersonnage(px, py, e); dessinerObjets(true); dessinerActivite(px, py, e); dessinerViens();
+  dessinerObjets(false); invDessinerPiece(false, dessus); dessinerPersonnage(px, py, e); dessinerObjets(true); dessinerActivite(px, py, e); dessinerViens(); invDessinerPiece(true, dessus);
   if (miroir && contreVitre) {     // contre la vitre : sa buée, et pour Bulle ses mains à plat
     int bx = px, by = sol ? py - (int)(14 * e) : py + (int)(12 * e), rr = (int)(12 * e) + (int)(3 * sinf(m / 600.0f));
     for (int k = 0; k < 18; k++) { float a = k * 0.349f; cv.fillCircle(bx + (int)(cosf(a) * rr), by + (int)(sinf(a) * rr * 0.6f), 1, C(170, 190, 225)); }
@@ -2380,6 +2397,7 @@ void dessinerAccueil() {
   if (millis() < infoCroissFin) dessinerCroissance(R.perso, 40, 28);
   cv.fillRoundRect(6, 122, 54, 22, 8, C(120, 60, 100)); cv.drawRoundRect(6, 122, 54, 22, 8, C(255, 230, 120)); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString("Viens !", 33, 133); cv.setTextDatum(top_left);
   cv.fillRoundRect(6, 150, 54, 22, 8, C(40, 90, 60)); cv.drawRoundRect(6, 150, 54, 22, 8, C(255, 230, 120)); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString("Jouer", 33, 161); cv.setTextDatum(top_left);
+  invDessinerBouton();
   composerGlisse(); pointsPieces(); boutonParler(); indicateurDonnees();
   pousserAccueil();
 }
@@ -2625,6 +2643,7 @@ void cadrePage(const char* titre) {
 void boutonBas(int x, int w, const char* lib, uint16_t coul) {
   cv.fillRoundRect(x, 206, w, 30, 8, coul); cv.setFont(&fonts::lgfxJapanGothic_16); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString(lib, x + w / 2, 221); cv.setTextDatum(top_left);
 }
+#include "inventaire.h"      // 3.1.67 : un sac par personnage, objets, visiteurs, compagnons (page 45)
 void dessinerRecevoir() {      // page 34 : tout ce qu'il faut pour envoyer une mise à jour depuis le PC, en grand
   cadrePage("Recevoir une mise à jour");
   const bool co = (WiFi.status() == WL_CONNECTED); const uint32_t m = millis();
@@ -3716,6 +3735,7 @@ void dessinerPage() {
     case 35: dessinerMajAuto(); break;
     case 36: led::dessinerPage(); break;
     case 44: sdc::dessiner(); break;
+    case 45: invDessinerPage(); break;
     case 6: dessinerMenu(); break;
     case 7: dessinerRadarWifi(); break;
     case 8: dessinerAnalyseur(); break;
@@ -3763,6 +3783,7 @@ void gererTactilePages(const m5::touch_detail_t& t) {
   if (page == 39 || page == 40) { jeuToucher(t); return; }
   if (page == 41) { toucherFondHistoire(x, y, clic); return; }
   if (page == 44) { sdc::toucher(t); return; }
+  if (page == 45) { invToucherPage(t); return; }
   if (page == 37) { if (clic) { if (y >= 206) { if (x < 104) { page = 24; bip(700, 40); } } else if (y < 110) jrDecal = max(0, jrDecal - 3); else jrDecal = min(max(0, jrN - 5), jrDecal + 3); } return; }
   if (page == 6 && menuMode) { globeToucher(t); return; }
   if (page == 6) {
@@ -3834,11 +3855,11 @@ void reveillerEcran() {
 }
 
 // ---------- Actions de la barre du bas (écran et boutons ronds sous l'écran) ----------
-void nourrir() { led::evenement(led::EVL_NOURRI); P.faim = max(0.0f, P.faim - 35); P.joie = min(100.0f, P.joie + 6); attitude(CONTENT, 3000); finRepas = millis() + 4500; jouer(S_MANGER); }
+void nourrir() { led::evenement(led::EVL_NOURRI); invNourrirAuto(); P.joie = min(100.0f, P.joie + 3); attitude(CONTENT, 3000); finRepas = millis() + 4500; jouer(S_MANGER); invRecompense(R.perso, 2, 0); }      // 3.1.67 : il mange dans SON sac (sinon une maigre ration de secours)
 void caresser() {
   static uint32_t derniere = 0; if (millis() - derniere < 500) return; derniere = millis();
   float jc = constrain(2.0f + (FA.carac[1] - 50) / 50.0f, 1.0f, 3.0f);
-  led::evenement(led::EVL_CARESSE); P.joie = min(100.0f, P.joie + jc); attitude(CONTENT, 2500); finCaresse = millis() + 1500; jouer(S_CARESSE);
+  led::evenement(led::EVL_CARESSE); P.joie = min(100.0f, P.joie + jc); attitude(CONTENT, 2500); finCaresse = millis() + 1500; jouer(S_CARESSE); invRecompense(R.perso, 1, 0);
   if (millis() > finParole && !(W.message.length() && (W.finMessage == 0 || millis() < W.finMessage))) dire(phrase(1), 2500);
   if (FA.carac[4] >= 60 && phase() != OEUF) { geste = G_CACHE; debutGeste = millis(); finGeste = millis() + 2200; }
   reagir(EV_CARESSE);
@@ -3946,6 +3967,8 @@ void gererTactile() {
     if (hypot(x - 296, y - 178) < 20) { parlerAppui(); return; }      // le bouton micro « Parler »
     if (x >= 6 && x < 60 && y >= 122 && y < 146) { viensLancer(); return; }      // le bouton « Viens ! »
     if (x >= 6 && x < 60 && y >= 150 && y < 174) { jeuOuvrir(R.perso, 0); return; }      // le bouton « Jouer » : le jeu de ce personnage
+    if (x >= 6 && x < 60 && y >= 94 && y < 118) { invOuvrir(); return; }      // 3.1.67 : le bouton « Sac » : l'inventaire de ce personnage
+    if (rotEcran == 0 && vue != 1 && invToucherPiece(x, y)) return;      // objets au sol, visiteur, compagnons
     if (y >= 186 && y < 203 && abs(x - 160) <= 48) { for (int i = 0; i <= NB_PERSOS + 1; i++) if (abs(x - (160 + (i * 2 - (NB_PERSOS + 1)) * 7)) < 7 && i != R.perso && (i >= NB_PERSOS || arrive(i))) { changerPieceGlisse(i > R.perso ? 1 : -1, i); return; } }      // les points sont des boutons
     swOk = true; swX = x; swY = y; swT = m;      // armé ; désarmé si le doigt prend un objet, le personnage, le mur ou le portail
     int oSous = -1;
@@ -4204,6 +4227,7 @@ void appliquerReglagesWeb() {
 static bool majOk = true, codeOk = false;
 void demarrerServeur() {
   serveur.on("/", HTTP_GET, []() { serveur.send_P(200, "text/html; charset=utf-8", PAGE_WEB); });
+  serveur.on("/api/inv", HTTP_GET, []() { autoriserCors(); serveur.send(200, "application/json; charset=utf-8", invApi()); });      // 3.1.67 : sacs, visiteurs, compagnons (lecture et essais)
   serveur.on("/api/etat", HTTP_GET, []() { autoriserCors(); serveur.send(200, "application/json; charset=utf-8", jsonEtat()); });
   serveur.on("/api/reglages", HTTP_POST, []() {
     autoriserCors(); appliquerReglagesWeb();
@@ -4467,7 +4491,7 @@ void loop() {
   if ((dessineBoucle || veille) && corbeauQuitterEnCours() && page != 32) corbeauQuitterPas();      // la fermeture des corbeaux se fait APRES l'affichage du nouvel ecran, une etape par tour de boucle
   else if ((dessineBoucle || veille) && dexQuitterEnCours() && page != 33) dexQuitterPas();
   if (page == 31 && !matVisible) page = 6;
-  vieDuPerso(); cafetTick(); fondTick();
+  vieDuPerso(); cafetTick(); fondTick(); invTick();
   {   // reconnexion automatique : toutes les 12 s sans Wi-Fi, on cherche les réseaux et on prend le réseau connu qui capte le mieux
     static uint32_t tWifi = 0; static bool rechFond = false; static uint32_t debFond = 0;
     bool libre = !wifiCoupe && page != 32 && !(page >= 2 && page <= 4) && page != 7 && page != 8 && page != 9 && !sniffActif && !detection && !scanEnCours && !demandeMaj && nbConnus() > 0;
