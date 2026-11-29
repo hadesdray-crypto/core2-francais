@@ -29,7 +29,7 @@
 #include "habitat.h"      // 3.1.48 : la pièce de chaque personnage (palettes, habitat automatique) ; en haut du fichier : le préprocesseur d'Arduino place les prototypes avant les types du programme
 #define NB_PERSOS 4      // personnages disponibles : Bulle, Enclume, Savant, Nano (4 emplacements en mémoire)
 
-#define VERSION_PROGRAMME "3.1.58"
+#define VERSION_PROGRAMME "3.1.59"
 #define SOURCE_MAJ "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/version.json"
 #define DEBUT_BIN "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/"
 #define SOURCE_MAJ_TEST "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/version.json"      // canal « test » (par défaut) : publié automatiquement après chaque compilation réussie de la branche corbeau
@@ -3133,9 +3133,9 @@ void gererTactileJeux(const m5::touch_detail_t& t) {
   if (page == 20) {
     if (x >= 200) return;
     int l = (y - 28) / 25;
-    if (l == 0) { page = 21; jAEtat = 0; bip(700, 40); }
-    else if (l == 1) { page = 22; jMEtat = 0; bip(700, 40); }
-    else if (l == 2) { page = 23; jPJoueur = -1; bip(700, 40); }
+    if (l == 0) { jeuOuvrir(5, 20); }
+    else if (l == 1) { jeuOuvrir(6, 20); }
+    else if (l == 2) { jeuOuvrir(7, 20); }
     else if (l == 3) { int h = FA.chapeau; for (int k = 0; k < 4; k++) { h = (h + 1) % 4; if (points >= SEUIL_CHAPEAU[h]) break; } FA.chapeau = h; sauverFiche(R.perso); bip(880, 40); }
     else if (l == 4) { R.objets = !R.objets; sauverReglages(); bip(880, 40); }
     else if (l == 6) { page = 39; bip(700, 40); }
