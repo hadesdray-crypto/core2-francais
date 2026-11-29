@@ -951,7 +951,7 @@ inline void rendre() {      // fabrique l'image du mode courant dans fb, puis la
       if (!dessinSale && !rafraichir) return; if (m - tImage < 300 && !rafraichir) return; dessinSale = false; rafraichir = false;
       rendreDessin(); break; }
     case MO_SON: { if (m - tImage < 450 && !rafraichir) return; rafraichir = false; rendreSon(niveauMicro()); break; }
-    case MO_BILLE: { if (m - tImage < 450 && !rafraichir) return; rafraichir = false; rendreBille(-ax, ay, m); break; }
+    case MO_BILLE: { if (m - tImage < 450 && !rafraichir) return; rafraichir = false; rendreBille(-ax, -ay, m); break; }
     case MO_ETEINT: { if (!rafraichir) return; rafraichir = false; effacer(0); break; }
     default: { if (m - tImage < 480 && !rafraichir) return; rafraichir = false; rendreAnim(mode - MO_FEU, m); break; }      // animations
   }
