@@ -1,0 +1,136 @@
+/tmp/core2_francais/core2_francais.ino: In function 'void rappelSniff(void*, wifi_promiscuous_pkt_type_t)':
+/tmp/core2_francais/core2_francais.ino:441:41: warning: '++' expression of 'volatile'-qualified type is deprecated [-Wvolatile]
+  441 |   if (type == WIFI_PKT_MGMT) sniffType[0]++;
+      |                              ~~~~~~~~~~~^
+/tmp/core2_francais/core2_francais.ino:442:46: warning: '++' expression of 'volatile'-qualified type is deprecated [-Wvolatile]
+  442 |   else if (type == WIFI_PKT_CTRL) sniffType[1]++;
+      |                                   ~~~~~~~~~~~^
+/tmp/core2_francais/core2_francais.ino:443:46: warning: '++' expression of 'volatile'-qualified type is deprecated [-Wvolatile]
+  443 |   else if (type == WIFI_PKT_DATA) sniffType[2]++;
+      |                                   ~~~~~~~~~~~^
+/tmp/core2_francais/core2_francais.ino:445:3: warning: '++' expression of 'volatile'-qualified type is deprecated [-Wvolatile]
+  445 |   sniffTotal++;
+      |   ^~~~~~~~~~
+/tmp/core2_francais/core2_francais.ino:447:66: warning: '++' expression of 'volatile'-qualified type is deprecated [-Wvolatile]
+  447 |   int c = p->rx_ctrl.channel; if (c >= 1 && c <= 14) sniffCanal[c]++;
+      |                                                      ~~~~~~~~~~~~^
+/tmp/core2_francais/core2_francais.ino:448:71: warning: '++' expression of 'volatile'-qualified type is deprecated [-Wvolatile]
+  448 |   int rs = p->rx_ctrl.rssi; sRssiSum += rs; sRssiSq += (long)rs * rs; sRssiN++;
+      |                                                                       ^~~~~~
+In file included from /tmp/core2_francais/core2_francais.ino:2710:
+/tmp/core2_francais/ecran_led.h: In function 'void led::tacheBle(void*)':
+/tmp/core2_francais/ecran_led.h:1142:52: warning: '++' expression of 'volatile'-qualified type is deprecated [-Wvolatile]
+ 1142 |           if (qualite == 0 && niveauEnvoi > 0 && ++okSuite >= 12) { okSuite = 0; niveauEnvoi = niveauEnvoi - 1; renvoyer = true; }      // auto : on retente une qualité plus haute de temps en temps
+      |                                                    ^~~~~~~
+/home/runner/.arduino15/packages/esp32/hardware/esp32/3.3.2/libraries/WebServer/src/WebServer.cpp: In member function 'void WebServer::chunkResponseEnd()':
+/home/runner/.arduino15/packages/esp32/hardware/esp32/3.3.2/libraries/WebServer/src/WebServer.cpp:616:23: warning: 'virtual void NetworkClient::flush()' is deprecated: Use clear() instead. [-Wdeprecated-declarations]
+  616 |   _chunkedClient.flush();
+      |   ~~~~~~~~~~~~~~~~~~~~^~
+In file included from /home/runner/.arduino15/packages/esp32/hardware/esp32/3.3.2/libraries/Network/src/NetworkServer.h:23,
+                 from /home/runner/.arduino15/packages/esp32/hardware/esp32/3.3.2/libraries/WebServer/src/WebServer.cpp:28:
+/home/runner/.arduino15/packages/esp32/hardware/esp32/3.3.2/libraries/Network/src/NetworkClient.h:61:8: note: declared here
+   61 |   void flush();  // Print::flush tx
+      |        ^~~~~
+Sketch uses 5691167 bytes (86%) of program storage space. Maximum is 6553600 bytes.
+Global variables use 119752 bytes (2%) of dynamic memory, leaving 4402232 bytes for local variables. Maximum is 4521984 bytes.
+-rw-r--r-- 1 runner runner 5691408 Nov 29 13:16 core2_francais.bin
+-rw-r--r-- 1 runner runner 5691408 Nov 29 13:16 /tmp/core2_francais/build/esp32.esp32.m5stack_core2/core2_francais.ino.bin
+commit 9e51f80a1250df7d20584fc87831661a42d4fb78
+/home/runner/.arduino15/packages/esp32/tools/esp32-arduino-libs/idf-release_v5.5-07e9bf49-v1/esp32/ld/sections.ld regles deplacees en flash : 89
+  .flash.text :
+  {
+    *libc.a:libc_a-abs.*(.literal .literal.* .text .text.*)
+    *libc.a:libc_a-asctime.*(.literal .literal.* .text .text.*)
+    *libc.a:libc_a-asctime_r.*(.literal .literal.* .text .text.*)
+IRAM par origine (octets) :
+9124 libfreertos.a(tasks.c.obj)
+6961 libbtdm_app.a(lld_evt.o)
+4059 libheap.a(tlsf.c.obj)
+4035 libphy.a(phy_chip_v7_cal.o)
+3887 libesp_ringbuf.a(ringbuf.c.obj)
+3740 libesp_psram.a(esp_psram_impl_quad.c.obj)
+3555 libesp_hw_support.a(rtc_clk.c.obj)
+3459 libbtdm_app.a(ld_acl.o)
+3444 libbtdm_app.a(ld_fm.o)
+3191 libbtdm_app.a(lld_pdu.o)
+2818 libspi_flash.a(spi_flash_chip_generic.c.obj)
+2769 libphy.a(phy_chip_v7_ana.o)
+2709 libspi_flash.a(esp_flash_api.c.obj)
+2679 libfreertos.a(queue.c.obj)
+2586 libesp_hw_support.a(sleep_modes.c.obj)
+2257 libesp_hw_support.a(rtc_sleep.c.obj)
+2227 libbtdm_app.a(rwbt.o)
+2219 libbtdm_app.a(rwble.o)
+2178 libphy.a(phy_chip_v7.o)
+2077 libhal.a(spi_flash_hal_iram.c.obj)
+1850 librtc.a(bt_bb.o)
+1388 libhal.a(wdt_hal_iram.c.obj)
+1383 libbtdm_app.a(ea.o)
+1346 libxtensa.a(xtensa_vectors.S.obj)
+1253 libesp_hw_support.a(rtc_time.c.obj)
+1202 libhal.a(mmu_hal.c.obj)
+1178 libfreertos.a(timers.c.obj)
+1166 libcoexist.a(coexist_core.o)
+1041 libesp_driver_rmt.a(rmt_tx.c.obj)
+1004 libbtdm_app.a(huart.o)
+1002 libfreertos.a(port.c.obj)
+982 libcoexist.a(coexist_hw.o)
+975 libpp.a(wdev.o)
+938 libbtdm_app.a(ld_inq.o)
+912 libbootloader_support.a(bootloader_flash.c.obj)
+909 libspi_flash.a(spi_flash_chip_winbond.c.obj)
+877 libbtdm_app.a(arch_main.o)
+864 libheap.a(heap_caps_base.c.obj)
+851 libbootloader_support.a(bootloader_flash_config_esp32.c.obj)
+840 libesp_system.a(highint_hdl.S.obj)
+829 libnewlib.a(stdatomic.c.obj)
+764 libbtdm_app.a(ke_task.o)
+689 libcoexist.a(coexist_arbit.o)
+687 libbt.a(bt.c.obj)
+680 libnewlib.a(locks.c.obj)
+670 libbtdm_app.a(intc.o)
+664 libfreertos.a(event_groups.c.obj)
+662 libfreertos.a(portasm.S.obj)
+654 libbt.a(hli_api.c.obj)
+644 libbtdm_app.a(llc_llcp.o)
+632 libesp_driver_i2c.a(i2c_master.c.obj)
+629 libbtdm_app.a(vhci.o)
+614 libesp_mm.a(esp_mmu_map.c.obj)
+593 libesp_hw_support.a(intr_alloc.c.obj)
+587 libesp_system.a(cpu_start.c.obj)
+584 libesp_timer.a(esp_timer.c.obj)
+568 libspi_flash.a(cache_utils.c.obj)
+537 libheap.a(heap_caps.c.obj)
+537 libhal.a(cache_hal_esp32.c.obj)
+512 libesp_mm.a(esp_cache_msync.c.obj)
+499 libesp_timer.a(esp_timer_impl_lac.c.obj)
+488 libesp_system.a(debug_helpers.c.obj)
+488 libheap.a(multi_heap.c.obj)
+480 libheap.a(multi_heap_poisoning.c.obj)
+475 libbtdm_app.a(rf_espressif.o)
+473 libesp_hw_support.a(sleep_gpio.c.obj)
+467 libesp_system.a(system_internal.c.obj)
+464 libesp_hw_support.a(periph_ctrl.c.obj)
+442 libesp_system.a(esp_ipc_isr.c.obj)
+438 libhal.a(ledc_hal_iram.c.obj)
+432 libnewlib.a(stdatomic_s32c1i.c.obj)
+400 libspi_flash.a(memspi_host_driver.c.obj)
+394 libxtensa.a(xtensa_context.S.obj)
+393 libbtdm_app.a(hci_tl.o)
+382 libesp_driver_rmt.a(rmt_encoder_bytes.c.obj)
+379 libbtdm_app.a(bt_util_buf.o)
+353 libesp_hw_support.a(cache_sram_mmu.c.obj)
+352 libesp_hw_support.a(cpu.c.obj)
+340 libpp.a(pp.o)
+338 libesp_driver_i2s.a(i2s_common.c.obj)
+337 libbt.a(hli_vectors.S.obj)
+333 libesp_hw_support.a(esp_clk.c.obj)
+330 libesp_wifi.a(esp_adapter.c.obj)
+317 libspi_flash.a(spi_flash_os_func_app.c.obj)
+311 libc.a(libc_a-strcmp.o)
+311 libxt_hal.a(windowspill_asm.o)
+309 libc.a(libc_a-memcpy.o)
+292 libfreertos.a(list.c.obj)
+288 libnewlib.a(assert.c.obj)
+280 libbtdm_app.a(llc_hci.o)
+total 128385
