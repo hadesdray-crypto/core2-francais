@@ -29,7 +29,7 @@
 #include "habitat.h"      // 3.1.48 : la pièce de chaque personnage (palettes, habitat automatique) ; en haut du fichier : le préprocesseur d'Arduino place les prototypes avant les types du programme
 #define NB_PERSOS 4      // personnages disponibles : Bulle, Enclume, Savant, Nano (4 emplacements en mémoire)
 
-#define VERSION_PROGRAMME "3.1.64"
+#define VERSION_PROGRAMME "3.1.65"
 #define SOURCE_MAJ "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/version.json"
 #define DEBUT_BIN "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/"
 #define SOURCE_MAJ_TEST "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/version.json"      // canal « test » (par défaut) : publié automatiquement après chaque compilation réussie de la branche corbeau
@@ -205,7 +205,7 @@ const char* phrase(int type) { return PHRASES[dominant()][type]; }
 bool forcerReaction = false;     // pour montrer une réaction dans l'aperçu des réglages
 static const uint16_t REFROIDI[EV_NB] = {4000, 1500, 2500, 3000, 20000, 20000, 20000, 20000, 30000, 30000, 5000};
 // Il réagit selon ce qu'il aime ou déteste : content ou, s'il déteste, énervé (ou triste s'il n'est pas bougon).
-namespace led { inline void evenement(int e); }      // défini dans ecran_led.h (inclus plus bas)
+namespace led { inline void evenement(int e); inline void pauserPourMaj(bool on); }      // défini dans ecran_led.h (inclus plus bas)
 void reagir(int ev) {
   static uint32_t dernier[EV_NB]; uint32_t m = millis();
   if (ev < 0 || ev >= EV_NB) return;
@@ -279,10 +279,10 @@ void gererDemarrageSecurise() {
       prefs.putBool(CLES_MODULES[dernierModule], false);
       infoDemarrage = String("Le module « ") + NOMS_MODULES[dernierModule] + " » a planté : désactivé.";
     } else infoDemarrage = "Redémarrage après un plantage.";
-  } else if (r == ESP_RST_POWERON || r == ESP_RST_SW) {
-    // démarrage normal : on compte quand même, remis à zéro après 45 s stables
-    prefs.putInt("essais", ++essais);
   }
+  // 3.1.65 : les démarrages normaux (allumer, éteindre, redémarrer à la main) ne comptent plus : seuls les plantages comptent, sinon quatre allumages rapprochés
+  // ramenaient une version saine à l'ancienne. Et un nouveau programme (installé par câble ou par Wi-Fi) repart toujours d'un compteur à zéro.
+  { String vv = prefs.getString("verprog", ""); if (vv != VERSION_PROGRAMME) { prefs.putString("verprog", VERSION_PROGRAMME); if (!plantage) { essais = 0; prefs.putInt("essais", 0); } } }
   dernierModule = -1;
   { String mo = prefs.getString("majok", ""); if (mo.length()) { prefs.putString("majok", ""); if (mo == VERSION_PROGRAMME) { infoDemarrage = "Mis à jour en " + mo; vientDeMaj = true; } } }      // mise à jour automatique réussie
   // Retour arrière : 4 démarrages ratés de suite → on repart sur l'ancienne version.
@@ -302,7 +302,7 @@ void gererDemarrageSecurise() {
 }
 void validerSiStable() {
   static bool fait = false;
-  if (!fait && millis() - debutDemarrage > 45000) {
+  if (!fait && millis() - debutDemarrage > 30000) {
     fait = true; prefs.putInt("essais", 0);
     esp_ota_mark_app_valid_cancel_rollback();
   }
@@ -534,38 +534,67 @@ bool plusRecente(const String& a, const String& b) {
 }
 // Regarde sur Internet s'il existe une version plus récente du programme (canal test = branche corbeau, canal stable = branche main).
 static bool empreinteValide(const String& s) { if (s.length() != 64) return false; for (unsigned i = 0; i < 64; i++) if (!isxdigit((unsigned char)s[i])) return false; return true; }
-bool verifierVersion() {
-  etatVerif = 1; infoMaj = "";
-  WiFiClientSecure client; client.setInsecure(); client.setTimeout(8);
-  HTTPClient http; http.setTimeout(8000); http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS); bool ok = false;
-  const bool test = canalTest;
-  String adresse = String(test ? SOURCE_MAJ_TEST : SOURCE_MAJ) + "?t=" + String(millis());      // chaque demande est unique : jamais une vieille copie en cache
-  if (http.begin(client, adresse)) {
-    if (http.GET() == 200) {
-      JsonDocument filtre; filtre["version"] = true; filtre["bin"] = true; filtre["sha256"] = true; filtre["size"] = true; filtre["notes"] = true;      // le reste (longue liste des changements) est ignoré : peu de mémoire
-      JsonDocument doc; bool lu;
-      if (http.getSize() > 0) lu = !deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filtre));
-      else lu = !deserializeJson(doc, http.getString(), DeserializationOption::Filter(filtre));
-      if (lu) {
-        String v = doc["version"] | "", b = doc["bin"] | "", sh = doc["sha256"] | ""; uint32_t tl = doc["size"] | 0; sh.toLowerCase();
-        String nt; { int n = 0; for (JsonVariantConst e : doc["notes"].as<JsonArrayConst>()) { if (n++ >= 3) break; String s = e.as<const char*>() ? e.as<const char*>() : ""; if (s.length() > 150) s = s.substring(0, 147) + "..."; if (nt.length()) nt += "\n"; nt += s; } }
-        ok = v.length() > 0;
-        if (ok && plusRecente(v, VERSION_PROGRAMME) && b.startsWith(DEBUT_BIN)) {
-          if (test && !empreinteValide(sh)) { ok = false; versionDispo = ""; urlBinDispo = ""; infoMaj = "Version trouvée sans empreinte de sécurité : refusée."; }
-          else { urlBinDispo = b; shaDispo = empreinteValide(sh) ? sh : String(""); tailleDispo = tl; notesMaj = nt; versionDispo = v; infoMaj = ""; }
-        }
-        else if (ok) { versionDispo = ""; urlBinDispo = ""; shaDispo = ""; tailleDispo = 0; notesMaj = ""; infoMaj = String("Programme à jour (") + VERSION_PROGRAMME + ", canal " + (test ? "test" : "stable") + ")"; }
+String dernierEchec;      // 3.1.65 : raison exacte de la dernière mise à jour ratée (affichée sous « Rien n'a été installé »)
+static uint32_t grosBloc() { return (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); }
+static String memTexte() { return "mémoire " + String(ESP.getFreeHeap() / 1024) + " ko, bloc " + String(grosBloc() / 1024) + " ko"; }
+static void traceMaj(const String& t) { Serial.print("[maj] "); Serial.print(t); Serial.print(" | "); Serial.println(memTexte()); }
+// Une seule lecture de version.json. Renvoie "" si tout va bien, sinon la raison (avec un code V1..V5).
+static String lireVersionJson(const String& adresse, bool test, bool& ok) {
+  WiFiClientSecure client; client.setInsecure(); client.setTimeout(12);
+  HTTPClient http; http.setTimeout(12000); http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
+  if (!http.begin(client, adresse)) return "Connexion au serveur impossible (V1)";
+  int code = http.GET();
+  if (code != 200) { String r = (code > 0) ? "Le serveur a répondu " + String(code) + " (V2)" : "Pas de connexion sécurisée : " + HTTPClient::errorToString(code) + " (V2, " + String(code) + ")"; http.end(); return r; }
+  int32_t taille = http.getSize();
+  JsonDocument filtre; filtre["version"] = true; filtre["bin"] = true; filtre["sha256"] = true; filtre["size"] = true; filtre["notes"] = true;      // le reste (liste des changements) est ignoré
+  JsonDocument doc; DeserializationError e;
+  if (taille > 0) {      // lu d'un trait par morceaux : plus rapide et plus sûr qu'un octet à la fois
+    WiFiClient* st = http.getStreamPtr(); String corps; corps.reserve(taille < 40000 ? taille + 8 : 1024); uint8_t tb[512]; uint32_t t0 = millis(), der = millis();
+    bool garder = taille < 40000;      // un très gros fichier (ancien format) est filtré au fil de l'eau, jamais gardé en entier
+    if (garder) {
+      while ((int32_t)corps.length() < taille && millis() - t0 < 30000) {
+        int n = st->available(); if (n <= 0) { if (!http.connected() && !st->available()) break; if (millis() - der > 10000) break; delay(5); continue; }
+        n = st->readBytes(tb, n > 512 ? 512 : n); if (n <= 0) continue; corps.concat((const char*)tb, n); der = millis();
       }
-    }
-    http.end();
+      if ((int32_t)corps.length() < taille) { String r = "Fichier de version incomplet (" + String(corps.length()) + "/" + String(taille) + " octets, V3)"; http.end(); return r; }
+      e = deserializeJson(doc, corps, DeserializationOption::Filter(filtre));
+    } else e = deserializeJson(doc, *st, DeserializationOption::Filter(filtre));
+  } else e = deserializeJson(doc, http.getString(), DeserializationOption::Filter(filtre));
+  http.end();
+  if (e) return String("Fichier de version illisible : ") + e.c_str() + " (V4)";
+  String v = doc["version"] | "", b = doc["bin"] | "", sh = doc["sha256"] | ""; uint32_t tl = doc["size"] | 0; sh.toLowerCase();
+  if (!v.length()) return "Fichier de version sans numéro (V5)";
+  String nt; { int n = 0; for (JsonVariantConst el : doc["notes"].as<JsonArrayConst>()) { if (n++ >= 3) break; String x = el.as<const char*>() ? el.as<const char*>() : ""; if (x.length() > 150) x = x.substring(0, 147) + "..."; if (nt.length()) nt += "\n"; nt += x; } }
+  ok = true;
+  if (plusRecente(v, VERSION_PROGRAMME) && b.startsWith(DEBUT_BIN)) {
+    if (test && !empreinteValide(sh)) { ok = false; versionDispo = ""; urlBinDispo = ""; return "Version trouvée sans empreinte de sécurité : refusée (V6)"; }
+    urlBinDispo = b; shaDispo = empreinteValide(sh) ? sh : String(""); tailleDispo = tl; notesMaj = nt; versionDispo = v; infoMaj = "";
+  } else { versionDispo = ""; urlBinDispo = ""; shaDispo = ""; tailleDispo = 0; notesMaj = ""; infoMaj = String("Programme à jour (") + VERSION_PROGRAMME + ", canal " + (test ? "test" : "stable") + ")"; }
+  return "";
+}
+bool verifierVersion() {
+  etatVerif = 1; infoMaj = ""; dernierEchec = "";
+  const bool test = canalTest; bool ok = false; String err;
+  for (int essai = 1; essai <= 3 && !ok; essai++) {
+    String adresse = String(test ? SOURCE_MAJ_TEST : SOURCE_MAJ) + "?t=" + String(millis());      // chaque demande est unique : jamais une vieille copie en cache
+    traceMaj("verification essai " + String(essai) + " : " + adresse);
+    err = lireVersionJson(adresse, test, ok);
+    traceMaj(ok ? String("verification OK : ") + (versionDispo.length() ? versionDispo : String("a jour")) : "verification ratee : " + err);
+    if (!ok && essai < 3) delay(1500 * essai);
   }
-  if (!ok && !infoMaj.length()) infoMaj = "Vérification impossible pour l'instant";
+  if (!ok) { infoMaj = err.length() ? err : String("Vérification impossible pour l'instant"); infoMaj += ". " + memTexte() + "."; }
   etatVerif = ok ? 2 : 3;
   return ok;
 }
 void tacheMeteo(void*) {
   for (;;) {
-    if (W.wifiOk && millis() > prochaineVerif) { verifierVersion(); prochaineVerif = 0xFFFFFFFFUL; if (majVoulue) { majVoulue = false; if (versionDispo.length()) demandeMaj = true; else if (etatVerif == 2) infoMaj = "Pas de nouvelle version : tu as la dernière."; } }   // seulement quand on le demande
+    if (W.wifiOk && millis() > prochaineVerif) {      // seulement quand on le demande
+      const bool pause = grosBloc() < 60000;      // mémoire trop juste pour la connexion sécurisée : on coupe le Bluetooth de l'écran LED le temps de la vérification
+      if (pause) { traceMaj("memoire juste : Bluetooth coupe pour la verification"); led::pauserPourMaj(true); }
+      verifierVersion(); prochaineVerif = 0xFFFFFFFFUL;
+      if (majVoulue) { majVoulue = false; if (versionDispo.length()) demandeMaj = true; else if (etatVerif == 2) infoMaj = "Pas de nouvelle version : tu as la dernière."; }
+      if (pause && !demandeMaj) led::pauserPourMaj(false);
+    }
     if ((R.actif[M_METEO] || rapideActif) && W.wifiOk && (!W.meteoValide || millis() - W.derniereMeteo > (brancheUsb ? 30UL : 60UL) * 60UL * 1000UL || (rapideActif && W.derniereMeteo < rapideDebut))) {
       WiFiClientSecure client; client.setInsecure(); client.setTimeout(8);
       HTTPClient http; http.setTimeout(8000);
@@ -583,7 +612,7 @@ void tacheMeteo(void*) {
         http.end();
       }
     }
-    vTaskDelay(pdMS_TO_TICKS(15000));
+    for (int i = 0; i < 30; i++) { vTaskDelay(pdMS_TO_TICKS(500)); if (W.wifiOk && millis() > prochaineVerif) break; }      // une vérification demandée part dans la demi-seconde (avant : jusqu'à 15 s d'attente)
   }
 }
 
@@ -2591,8 +2620,9 @@ void lancerMajAuto() {      // bouton « Mettre à jour » : tout se fait seul (
   if (!brancheUsb && W.batterie < 30) { infoMaj = "Pile trop faible (" + String(W.batterie) + " %) : branche le Core2 ou recharge-le (30 % minimum)."; etatVerif = 3; bip(300, 150); return; }
   finMaj = millis() + 900000UL; if ((int32_t)(finMaj - finBesoinNet) > 0) finBesoinNet = finMaj;
   WiFi.setSleep(false); if (WiFi.status() != WL_CONNECTED) changerDirect = true;
+  dernierEchec = "";
   if (versionDispo.length() && urlBinDispo.length()) { demandeMaj = true; return; }
-  vientDeMaj = false; infoMaj = ""; etatVerif = 0; debutAttenteMaj = millis(); majVoulue = true; prochaineVerif = 0;      // vérifie, puis installe s'il y a mieux
+  vientDeMaj = false; infoMaj = ""; dernierEchec = ""; etatVerif = 0; debutAttenteMaj = millis(); majVoulue = true; prochaineVerif = 0;      // vérifie, puis installe s'il y a mieux
 }
 static void paragrapheMaj(const String& s, int x, int& y, int maxc, int pas, int maxl) {      // texte coupé aux espaces
   int deb = 0, l = 0;
@@ -2606,7 +2636,7 @@ void dessinerMajAuto() {
   cadrePage("Mise à jour automatique");
   const bool co = (WiFi.status() == WL_CONNECTED); const uint32_t m = millis();
   static bool vouluAvant = false;
-  if (majVoulue && m - debutAttenteMaj > 60000) { majVoulue = false; etatVerif = 3; infoMaj = "Pas de réponse d'Internet : vérifie ta box ou le partage du téléphone."; }
+  if (majVoulue && m - debutAttenteMaj > 150000) { majVoulue = false; etatVerif = 3; infoMaj = "Pas de réponse d'Internet après 150 s : vérifie ta box ou le partage du téléphone. " + memTexte() + "."; traceMaj(infoMaj); }
   if (vouluAvant && !majVoulue && !demandeMaj && !versionDispo.length() && (int32_t)(finMaj - m) > 15000 && !wifiToujours) finMaj = m + 15000;      // fini sans mise à jour : le Wi-Fi reprend son économie dans 15 s
   vouluAvant = majVoulue;
   cv.setTextDatum(middle_center); cv.setFont(&fonts::lgfxJapanGothic_12); cv.fillRoundRect(236, 3, 80, 17, 6, C(52, 56, 96)); cv.setTextColor(C(220, 225, 255)); cv.drawString("Envoi PC", 276, 12);
@@ -2614,7 +2644,8 @@ void dessinerMajAuto() {
   cv.drawString(String("Installée : ") + VERSION_PROGRAMME + "     Canal : " + (canalTest ? "test" : "stable"), 8, 27);
   cv.setFont(&fonts::lgfxJapanGothic_16);
   String l1; uint16_t c1;
-  if (vientDeMaj && !majVoulue && !versionDispo.length() && etatVerif != 3) { l1 = "Mis à jour en " VERSION_PROGRAMME; c1 = C(120, 255, 150); }
+  if (dernierEchec.length() && !majVoulue) { l1 = "Rien n'a été installé"; c1 = C(255, 150, 120); }
+  else if (vientDeMaj && !majVoulue && !versionDispo.length() && etatVerif != 3) { l1 = "Mis à jour en " VERSION_PROGRAMME; c1 = C(120, 255, 150); }
   else if (majVoulue && !co) { l1 = "Connexion au Wi-Fi..."; c1 = C(255, 190, 110); }
   else if (majVoulue) { l1 = "Recherche en cours..."; c1 = C(255, 220, 120); }
   else if (versionDispo.length()) { l1 = "Disponible : " + versionDispo; c1 = C(120, 255, 150); }
@@ -2624,7 +2655,8 @@ void dessinerMajAuto() {
   else { l1 = "Rien n'a été installé"; c1 = C(255, 150, 120); }
   cv.setTextColor(c1); cv.drawString(l1, 8, 43);
   cv.setFont(&fonts::lgfxJapanGothic_12); int y = 65;
-  if (versionDispo.length() && notesMaj.length()) { cv.setTextColor(C(0, 230, 255)); cv.drawString("Nouveautés :", 8, y); y += 14; cv.setTextColor(C(220, 225, 245)); String n = notesMaj; n.replace("\n", "  |  "); paragrapheMaj(n, 8, y, 48, 13, 6); }
+  if (dernierEchec.length() && !majVoulue) { cv.setTextColor(C(255, 190, 130)); paragrapheMaj(dernierEchec, 8, y, 48, 13, 8); }
+  else if (versionDispo.length() && notesMaj.length()) { cv.setTextColor(C(0, 230, 255)); cv.drawString("Nouveautés :", 8, y); y += 14; cv.setTextColor(C(220, 225, 245)); String n = notesMaj; n.replace("\n", "  |  "); paragrapheMaj(n, 8, y, 48, 13, 6); }
   else if (infoMaj.length()) { cv.setTextColor(C(255, 190, 130)); paragrapheMaj(infoMaj, 8, y, 48, 13, 4); }
   else if (co && etatVerif == 2 && !versionDispo.length()) { cv.setTextColor(C(190, 195, 230)); cv.drawString("Rien de nouveau sur ce canal.", 8, y); }
   cv.setTextColor(C(150, 160, 210));
@@ -3942,70 +3974,95 @@ static void erreurMaj(const String& msg) {      // écran d'échec lisible, puis
   M5.Display.setTextColor(C(180, 255, 190)); M5.Display.drawString("Rien n'a été changé : l'ancienne version reste.", 160, 215); M5.Display.setTextDatum(top_left);
   delay(4500); etatVerif = 3;
 }
-// Télécharge, contrôle et écrit le programme dans l'autre emplacement. Renvoie "" si tout est bon, sinon la raison de l'échec (rien n'est activé).
+// Télécharge, contrôle et écrit le programme dans l'autre emplacement. Renvoie "" si tout est bon, sinon la raison de l'échec avec un code M1..M12 (rien n'est activé).
+// 3.1.65 : l'effacement de l'emplacement se fait AVANT la connexion (avant, la connexion restait inactive 15 à 20 s et GitHub pouvait la couper), et si la connexion
+// tombe en route, on se reconnecte et on reprend à l'octet où l'on en était (en-tête Range), jusqu'à 5 fois.
 static String telechargerMaj(const String& url, const String& shaAttendu, uint32_t tailleAttendue, const String& titre) {
-  WiFiClientSecure client; client.setInsecure(); client.setTimeout(15);
-  HTTPClient http; http.setTimeout(15000); http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
-  if (!http.begin(client, url)) return "Connexion au serveur impossible.";
-  int code = http.GET();
-  if (code != 200) { http.end(); return "Le serveur a répondu " + String(code) + " : réessaie dans quelques minutes."; }
-  int32_t total = http.getSize();
-  if (total < 1000000 || (uint32_t)total > TAILLE_BIN_MAX) { http.end(); return "Taille du fichier invalide (" + String(total) + " octets)."; }
-  if (tailleAttendue && (uint32_t)total != tailleAttendue) { http.end(); return "La taille reçue ne correspond pas à celle annoncée."; }
-  uint8_t* buf = (uint8_t*)malloc(4096); if (!buf) { http.end(); return "Pas assez de mémoire pour télécharger."; }
-  WiFiClient* st = http.getStreamPtr();
-  ecranMaj(titre, "Téléchargement 0 %", TFT_WHITE, 0);
-  size_t lu = 0; uint32_t t0 = millis();
-  while (lu < 40 && millis() - t0 < 15000) { int n = st->available(); if (n > 0) lu += st->readBytes(buf + lu, (size_t)((int)(40 - lu) < n ? (int)(40 - lu) : n)); else delay(5); }
-  String err;
-  if (lu < 40) err = "Le fichier n'arrive pas (connexion trop lente).";
-  else if (buf[0] != 0xE9 || buf[12] != 0 || buf[13] != 0 || buf[1] < 1 || buf[1] > 16 || buf[32] != 0x32 || buf[33] != 0x54 || buf[34] != 0xCD || buf[35] != 0xAB) err = "Ce fichier n'est pas un programme du Core2 : refusé.";
-  else if (!Update.begin((size_t)total, U_FLASH)) err = String("Pas de place pour l'installer : ") + Update.errorString();
-  if (err.length()) { free(buf); http.end(); return err; }
+  const uint32_t totalPub = tailleAttendue;
+  if (totalPub && (totalPub < 1000000 || totalPub > TAILLE_BIN_MAX)) return "Taille annoncée invalide : " + String(totalPub) + " octets (M1).";
+  uint8_t* buf = (uint8_t*)malloc(4096); if (!buf) return "Pas assez de mémoire pour télécharger (M2, " + memTexte() + ").";
   mbedtls_sha256_context sha; mbedtls_sha256_init(&sha); mbedtls_sha256_starts(&sha, 0);
-  mbedtls_sha256_update(&sha, buf, 40);
-  if (Update.write(buf, 40) != 40) { err = String("Écriture impossible : ") + Update.errorString(); }
-  size_t fait = 40; int dernier = -1; uint32_t derniereOctet = millis();
-  while (!err.length() && fait < (size_t)total) {
-    int dispo = st->available();
-    if (dispo > 0) {
-      size_t reste = (size_t)total - fait; size_t n = (size_t)dispo; if (n > 4096) n = 4096; if (n > reste) n = reste;
-      n = st->readBytes(buf, n);
-      if (n == 0) { delay(2); continue; }
-      mbedtls_sha256_update(&sha, buf, n);
-      if (Update.write(buf, n) != n) { err = String("Écriture impossible : ") + Update.errorString(); break; }
-      fait += n; derniereOctet = millis();
-      int p = (int)(100LL * fait / total);
-      if (p != dernier) { dernier = p; M5.Display.fillRect(0, 84, 320, 32, C(10, 12, 26)); M5.Display.setFont(&fonts::lgfxJapanGothic_16); M5.Display.setTextDatum(middle_center); M5.Display.setTextColor(TFT_WHITE); M5.Display.drawString("Téléchargement " + String(p) + " %", 160, 100); M5.Display.fillRoundRect(20, 130, 280 * p / 100, 22, 4, C(60, 220, 110)); M5.Display.setTextDatum(top_left); }
-    } else {
-      if (!http.connected() && !st->available()) { err = "La connexion s'est coupée pendant le téléchargement."; break; }
-      if (millis() - derniereOctet > 20000) { err = "Le téléchargement est bloqué (plus rien depuis 20 s)."; break; }
-      delay(2);
-    }
+  String err; size_t fait = 0, total = totalPub; bool debute = false; int dernier = -1;
+  auto abandon = [&](const String& e) { if (debute) Update.abort(); mbedtls_sha256_free(&sha); free(buf); return e; };
+  if (total) {      // taille connue : on prépare (et on efface) l'emplacement tout de suite
+    ecranMaj(titre, "Préparation de l'emplacement...", TFT_WHITE, 0); traceMaj("Update.begin " + String(total));
+    if (!Update.begin(total, U_FLASH)) return abandon(String("Pas de place pour l'installer : ") + Update.errorString() + " (M3, code " + String(Update.getError()) + ").");
+    debute = true;
   }
-  unsigned char res[32]; mbedtls_sha256_finish(&sha, res); mbedtls_sha256_free(&sha);
-  free(buf); http.end();
-  if (!err.length()) {
-    ecranMaj(titre, "Vérification du fichier...", TFT_WHITE, 100);
-    if (shaAttendu.length()) {
-      char hex[65]; for (int i = 0; i < 32; i++) snprintf(hex + 2 * i, 3, "%02x", res[i]);
-      if (!shaAttendu.equalsIgnoreCase(String(hex))) err = "Le fichier reçu n'est pas celui qui a été publié (empreinte différente). Réessaie dans 5 minutes.";
+  for (int tentative = 1; tentative <= 5 && fait < (total ? total : 0xFFFFFFFFu); tentative++) {
+    WiFiClientSecure client; client.setInsecure(); client.setTimeout(20);
+    HTTPClient http; http.setTimeout(20000); http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
+    if (!http.begin(client, url)) { err = "Connexion au serveur impossible (M4)."; delay(1500); continue; }
+    if (fait > 0) { http.addHeader("Range", "bytes=" + String((unsigned long)fait) + "-"); }
+    traceMaj("telechargement tentative " + String(tentative) + " a partir de l'octet " + String((unsigned long)fait));
+    int code = http.GET();
+    if (code != 200 && code != 206) { err = (code > 0) ? "Le serveur a répondu " + String(code) + " (M5)." : "Pas de connexion sécurisée : " + HTTPClient::errorToString(code) + " (M5, " + String(code) + ", " + memTexte() + ")."; http.end(); traceMaj(err); delay(2000 * tentative); continue; }
+    if (fait > 0 && code != 206) { http.end(); return abandon("Le serveur ne sait pas reprendre un téléchargement coupé (M6, code " + String(code) + "). Réessaie."); }
+    int32_t restant = http.getSize();
+    if (fait == 0) {
+      if (restant < 1000000 || (uint32_t)restant > TAILLE_BIN_MAX) { http.end(); return abandon("Taille du fichier invalide (" + String(restant) + " octets, M7)."); }
+      if (total && (uint32_t)restant != total) { http.end(); return abandon("La taille reçue (" + String(restant) + ") ne correspond pas à celle annoncée (" + String(total) + ", M8)."); }
+      if (!total) total = restant;
+    } else if (restant > 0 && (size_t)restant != total - fait) { http.end(); return abandon("Reprise incohérente (M9)."); }
+    WiFiClient* st = http.getStreamPtr();
+    if (fait == 0) {
+      ecranMaj(titre, "Téléchargement 0 %", TFT_WHITE, 0);
+      size_t lu = 0; uint32_t t0 = millis();
+      while (lu < 40 && millis() - t0 < 20000) { int n = st->available(); if (n > 0) lu += st->readBytes(buf + lu, (size_t)((int)(40 - lu) < n ? (int)(40 - lu) : n)); else delay(5); }
+      if (lu < 40) { err = "Le fichier n'arrive pas (connexion trop lente, M10)."; http.end(); continue; }
+      if (buf[0] != 0xE9 || buf[12] != 0 || buf[13] != 0 || buf[1] < 1 || buf[1] > 16 || buf[32] != 0x32 || buf[33] != 0x54 || buf[34] != 0xCD || buf[35] != 0xAB) { http.end(); return abandon("Ce fichier n'est pas un programme du Core2 : refusé (M11)."); }
+      if (!debute) { if (!Update.begin(total, U_FLASH)) { http.end(); return abandon(String("Pas de place pour l'installer : ") + Update.errorString() + " (M3, code " + String(Update.getError()) + ")."); } debute = true; }
+      mbedtls_sha256_update(&sha, buf, 40);
+      if (Update.write(buf, 40) != 40) { http.end(); return abandon(String("Écriture impossible : ") + Update.errorString() + " (M12, code " + String(Update.getError()) + ")."); }
+      fait = 40;
     }
+    uint32_t derniereOctet = millis(); err = "";
+    while (fait < total) {
+      int dispo = st->available();
+      if (dispo > 0) {
+        size_t reste = total - fait; size_t n = (size_t)dispo; if (n > 4096) n = 4096; if (n > reste) n = reste;
+        n = st->readBytes(buf, n);
+        if (n == 0) { delay(2); continue; }
+        mbedtls_sha256_update(&sha, buf, n);
+        if (Update.write(buf, n) != n) { http.end(); return abandon(String("Écriture impossible : ") + Update.errorString() + " (M12, code " + String(Update.getError()) + ")."); }
+        fait += n; derniereOctet = millis();
+        int p = (int)(100LL * fait / total);
+        if (p != dernier) { dernier = p; M5.Display.fillRect(0, 84, 320, 32, C(10, 12, 26)); M5.Display.setFont(&fonts::lgfxJapanGothic_16); M5.Display.setTextDatum(middle_center); M5.Display.setTextColor(TFT_WHITE); M5.Display.drawString("Téléchargement " + String(p) + " %", 160, 100); M5.Display.fillRoundRect(20, 130, 280 * p / 100, 22, 4, C(60, 220, 110)); M5.Display.setTextDatum(top_left); }
+      } else {
+        if (!http.connected() && !st->available()) { err = "La connexion s'est coupée à " + String((unsigned long)(100ULL * fait / total)) + " % (M13)."; break; }
+        if (millis() - derniereOctet > 20000) { err = "Le téléchargement est bloqué à " + String((unsigned long)(100ULL * fait / total)) + " % (M14)."; break; }
+        delay(2);
+      }
+    }
+    http.end();
+    if (fait < total) { traceMaj(err + " reprise dans 2 s"); ecranMaj(titre, "Connexion coupée, reprise...", C(255, 220, 120), (int)(100ULL * fait / total)); delay(2000); }
   }
-  if (err.length()) { Update.abort(); return err; }
+  if (fait < total) return abandon((err.length() ? err : String("Téléchargement incomplet")) + " Après 5 essais, " + String((unsigned long)fait) + " / " + String((unsigned long)total) + " octets.");
+  unsigned char res[32]; mbedtls_sha256_finish(&sha, res); mbedtls_sha256_free(&sha); free(buf);
+  ecranMaj(titre, "Vérification du fichier...", TFT_WHITE, 100);
+  if (shaAttendu.length()) {
+    char hex[65]; for (int i = 0; i < 32; i++) snprintf(hex + 2 * i, 3, "%02x", res[i]);
+    if (!shaAttendu.equalsIgnoreCase(String(hex))) { traceMaj(String("sha recu ") + hex + " attendu " + shaAttendu); Update.abort(); return "Le fichier reçu n'est pas celui qui a été publié (empreinte " + String(hex).substring(0, 8) + " au lieu de " + shaAttendu.substring(0, 8) + ", M15). Réessaie dans 5 minutes."; }
+  }
   ecranMaj(titre, "Installation...", TFT_WHITE, 100);
-  if (!Update.end(true)) { String e = String("Installation refusée : ") + Update.errorString(); Update.abort(); return e; }
+  if (!Update.end(true)) { String e = String("Installation refusée : ") + Update.errorString() + " (M16, code " + String(Update.getError()) + ")."; Update.abort(); return e; }
   return "";
 }
 void majDepuisInternet() {
   demandeMaj = false; etatVerif = 3;
-  if (!urlBinDispo.length() || WiFi.status() != WL_CONNECTED) { infoMaj = "Mise à jour impossible : pas d'Internet"; return; }
-  if (!urlBinDispo.startsWith(DEBUT_BIN)) { infoMaj = "Adresse du programme refusée."; return; }
-  if (canalTest && !empreinteValide(shaDispo)) { infoMaj = "Pas d'empreinte de sécurité : mise à jour refusée."; return; }
-  if (!brancheUsb && W.batterie < 30) { infoMaj = "Pile trop faible (" + String(W.batterie) + " %) : branche le Core2 ou recharge-le (30 % minimum)."; return; }
+  auto refus = [&](const String& m) { infoMaj = m; dernierEchec = m; traceMaj("refus : " + m); led::pauserPourMaj(false); };
+  if (!urlBinDispo.length() || WiFi.status() != WL_CONNECTED) { refus("Mise à jour impossible : pas d'Internet (WiFi " + String((int)WiFi.status()) + ", adresse " + String(urlBinDispo.length() ? "ok" : "vide") + ")."); return; }
+  if (!urlBinDispo.startsWith(DEBUT_BIN)) { refus("Adresse du programme refusée."); return; }
+  if (canalTest && !empreinteValide(shaDispo)) { refus("Pas d'empreinte de sécurité : mise à jour refusée."); return; }
+  if (!brancheUsb && W.batterie < 30) { refus("Pile trop faible (" + String(W.batterie) + " %) : branche le Core2 ou recharge-le (30 % minimum)."); return; }
   if (veille) reveillerEcran();
   const String cible = versionDispo, titre = "Mise à jour " + versionDispo;
   sauverPerso();
+  ecranMaj(titre, "Préparation...", TFT_WHITE, 0);
+  traceMaj("mise a jour vers " + cible + " : debut");
+  led::pauserPourMaj(true);      // Bluetooth de l'écran LED coupé : toute sa mémoire sert à la connexion sécurisée
+  serveur.stop();                // serveur web arrêté pendant l'installation (relancé en cas d'échec)
+  delay(300); traceMaj("memoire liberee");
   ecranMaj(titre, "Connexion au serveur...", TFT_WHITE, 0);
   WiFi.setSleep(false);
   esp_task_wdt_delete(NULL);
@@ -4014,10 +4071,12 @@ void majDepuisInternet() {
   if (!err.length()) {
     prefs.putInt("essais", 0); prefs.putString("majok", cible);      // au prochain démarrage : « Mis à jour en X.Y.Z »
     ecranMaj(titre, "Installée. Redémarrage...", C(120, 255, 150), 100);
-    delay(1200); esp_restart();
+    traceMaj("installee, redemarrage"); delay(1200); esp_restart();
   }
-  erreurMaj(err);
-  if (!wifiToujours) finMaj = millis();      // fin : le Wi-Fi reprend son réglage d'économie
+  dernierEchec = err; traceMaj("ECHEC : " + err);
+  serveur.begin(); led::pauserPourMaj(false);
+  erreurMaj(err + " " + memTexte() + ".");
+  if (!wifiToujours) finMaj = millis() + 60000UL;      // on garde le Wi-Fi une minute de plus pour pouvoir réessayer
   if (page != 5) page = 35;
 }
 

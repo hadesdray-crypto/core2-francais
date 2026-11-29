@@ -68,6 +68,7 @@ jobs:
             if [ "$code" = "3" ]; then echo "Rien a publier : une version plus recente est deja en ligne."; exit 0; fi
             if [ "$code" != "0" ]; then echo "Controle echoue : rien n'est publie."; exit 1; fi
             git add firmware/core2_francais.bin version.json
+            [ -f historique.json ] && git add historique.json || true
             if git diff --cached --quiet; then echo "Deja publie."; exit 0; fi
             git commit -m "Programme $VERSION compile automatiquement (canal test) [skip ci]"
             if git push origin HEAD:corbeau; then

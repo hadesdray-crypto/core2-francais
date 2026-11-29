@@ -789,12 +789,14 @@ inline void traiterCmds(bool bloquer) {
     else if (c.t == C_OUBLIER) { pOubli = true; pCo = -2; }
   }
 }
-inline bool enAttente() { return pScan || pDeco || pOubli || pCo != -2; }
+inline bool enAttente() { return pScan || pDeco || pOubli || pCo != -2 || pauseMaj; }
 // pause découpée en tranches : une demande l'interrompt
 inline void pause(uint32_t ms) { uint32_t fin = millis() + ms; while ((int32_t)(fin - millis()) > 0 && !enAttente()) traiterCmds(true); }
 
+inline volatile bool pauseMaj = false, bleArrete = false;      // 3.1.65 : mise à jour par Wi-Fi en cours : le Bluetooth est coupé pour libérer la mémoire (rien n'est effacé des réglages)
+inline bool bleInit = false;
 inline bool initBle() {
-  static bool ok = false; if (ok) return true;
+  bool& ok = bleInit; if (ok) return true;
   if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) < 40000) { strcpy(erreurTxt, "Mémoire insuffisante"); return false; }
   if (!NimBLEDevice::init("")) { strcpy(erreurTxt, "Bluetooth impossible"); return false; }
   NimBLEDevice::setMTU(512);
@@ -862,6 +864,14 @@ inline bool seConnecter(int& echecsDirects) {
 inline void tacheBle(void*) {
   int echecsDirects = 0, echecsImg = 0; uint32_t attente = 2000, dernierImg = 0;
   for (;;) {
+    if (pauseMaj) {      // mise à jour Wi-Fi : on rend toute la mémoire du Bluetooth, puis on attend la fin
+      if (bleInit) {
+        if (cli && cli->isConnected()) { cli->disconnect(); vTaskDelay(pdMS_TO_TICKS(300)); }
+        NimBLEDevice::deinit(true); bleInit = false; cli = nullptr; chW = chN = nullptr; etat = LE_ARRET; renvoyer = true;
+      }
+      bleArrete = true; vTaskDelay(pdMS_TO_TICKS(200)); continue;
+    }
+    bleArrete = false;
     traiterCmds(false);
     if (!initBle()) { etat = LE_INTROUVABLE; pause(30000); pScan = false; pCo = -2; continue; }
     const bool co = cli && cli->isConnected();
@@ -934,6 +944,13 @@ inline void demarrerTache() {
   if (tache) return;
   if (!preparer()) { strcpy(erreurTxt, "Mémoire insuffisante"); return; }
   xTaskCreatePinnedToCore(tacheBle, "ecranled", 8192, NULL, 1, &tache, 0);
+}
+// 3.1.65 : coupe (on = true) ou relance (on = false) le Bluetooth pendant une mise à jour par Wi-Fi ; attend au plus 12 s que ce soit fait
+inline void pauserPourMaj(bool on) {
+  pauseMaj = on;
+  if (!on) { bleArrete = false; return; }
+  if (!tache) { bleArrete = true; return; }
+  for (int i = 0; i < 120 && !bleArrete; i++) vTaskDelay(pdMS_TO_TICKS(100));
 }
 inline void activer() { if (!voulu) { voulu = true; prefs.putBool("ledon", true); } demarrerTache(); }
 inline void commande(uint8_t t, int v = 0) { if (!file) return; Cmd c = {t, (int16_t)v}; xQueueSend(file, &c, 0); }

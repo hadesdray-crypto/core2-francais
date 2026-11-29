@@ -43,6 +43,20 @@ def main():
     for c in changes[:2]:      # les changements les plus récents sont en tête de liste
         c = " ".join(str(c).split())
         notes.append(c if len(c) <= 150 else c[:147] + "...")
+    # 3.1.65 : version.json doit rester LEGER (le Core2 le lit par Wi-Fi avec peu de mémoire) : seulement les 10 derniers changements ;
+    # le reste part dans historique.json (à côté), que le Core2 ne lit jamais.
+    GARDER = 10
+    if len(changes) > GARDER:
+        chemin_hist = os.path.join(os.path.dirname(os.path.abspath(chemin_json)), "historique.json")
+        try:
+            hist = json.load(open(chemin_hist, "r", encoding="utf-8"))
+        except Exception:
+            hist = []
+        vus = set(hist)
+        hist += [c for c in changes[GARDER:] if c not in vus]
+        with open(chemin_hist, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(hist, f, ensure_ascii=False, indent=1); f.write("\n")
+        d["changes"] = changes[:GARDER]
     d["version"] = version
     d["bin"] = RAW + "firmware/core2_francais.bin?v=" + sha[:12]      # l'adresse change à chaque programme : jamais une vieille copie en cache
     d["sha256"] = sha
@@ -52,7 +66,7 @@ def main():
     d["build"] = {"version": version, "run": os.environ.get("GITHUB_RUN_ID", ""), "commit": os.environ.get("GITHUB_SHA", "")[:12]}
     # même ordre de clés qu'avant, les nouvelles à la suite
     with open(chemin_json, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(d, f, ensure_ascii=False, indent=4); f.write("\n")
+        json.dump(d, f, ensure_ascii=False, indent=1); f.write("\n")
     os.makedirs(os.path.dirname(chemin_bin) or ".", exist_ok=True)
     shutil.copyfile(binaire, chemin_bin)
     # relecture : ce qui est déposé doit être exactement ce qui a été compilé
