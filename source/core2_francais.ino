@@ -29,7 +29,7 @@
 #include "habitat.h"      // 3.1.48 : la pièce de chaque personnage (palettes, habitat automatique) ; en haut du fichier : le préprocesseur d'Arduino place les prototypes avant les types du programme
 #define NB_PERSOS 4      // personnages disponibles : Bulle, Enclume, Savant, Nano (4 emplacements en mémoire)
 
-#define VERSION_PROGRAMME "3.1.55"
+#define VERSION_PROGRAMME "3.1.56"
 #define SOURCE_MAJ "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/version.json"
 #define DEBUT_BIN "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/"
 #define SOURCE_MAJ_TEST "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/version.json"      // canal « test » (par défaut) : publié automatiquement après chaque compilation réussie de la branche corbeau
@@ -1273,39 +1273,54 @@ void dessinerEnclume(int px, int py, float e) {      // 3.1.50 : Enclume, petit,
     for (int k = 0; k < np; k++) { const float q = fmodf(t / (enerve ? 500.0f : 900.0f) + k / (float)np + (vi > 0 ? 0.4f : 0.0f), 1.0f);
       cv.fillCircle(vx + (int)(sinf(q * 6.0f + k) * 3), yTop - 6 - (int)(q * u * (enerve ? 1.3f : 0.9f)), 1 + (int)(q * (enerve ? 5 : 3)), mel565(C(225, 225, 235), C(70, 60, 80), (int)(q * 230))); }
   }
-  { const int ey = yTop + (int)(hb * 0.3f) + (int)(regardY * 2 * e), ex = (int)(Wd * 0.42f), eo = max(2, (int)((ph == BEBE ? 0.2f : 0.15f) * u)), rg = (int)(regardX * eo * 0.5f);      // visage : sourcils épais, petits yeux
+  { const int sy0 = yTop + (int)(hb * 0.5f), ex = (int)(Wd * 0.46f), eo = max(4, (int)((ph == BEBE ? 0.3f : 0.25f) * u)) + ((P.attitude == SURPRIS || P.attitude == PEUR) ? 1 : 0);      // visage : grands yeux bas, au niveau des épaules, qui disent l'humeur
+    const int ey = sy0 + (int)(regardY * 2 * e), rg = (int)(regardX * eo * 0.4f), rgy = (int)(regardY * eo * 0.3f), bw = max(2, (int)(0.15f * u));
     const bool dort = (P.attitude == SOMMEIL) || ((t % 3600) < 110);
+    const bool tris = (P.attitude == TRISTE || P.attitude == FROID), joie = (P.attitude == CONTENT || P.attitude == CHAUD), peur = (P.attitude == SURPRIS || P.attitude == PEUR);
     for (int s2 = -1; s2 <= 1; s2 += 2) {
-      const int cx = px + s2 * ex;
-      if (dort) cv.drawFastHLine(cx - eo, ey, eo * 2 + 1, noir);
-      else if (P.attitude == SURPRIS || P.attitude == PEUR) { cv.fillCircle(cx, ey, eo + 1, blanc); cv.fillCircle(cx, ey, max(1, eo / 3), noir); }
-      else if (P.attitude == ETOURDI) { cv.drawLine(cx - eo, ey - eo, cx + eo, ey + eo, noir); cv.drawLine(cx - eo, ey + eo, cx + eo, ey - eo, noir); }
-      else { cv.fillCircle(cx, ey, eo, enerve ? C(255, 240, 120) : blanc); cv.fillCircle(cx + rg, ey, max(1, eo / 2), enerve ? C(220, 20, 10) : noir); }
-      const int bw = max(2, (int)(0.15f * u)), inner = (P.attitude == TRISTE) ? -3 : (enerve ? 6 : 3), outer = (P.attitude == TRISTE) ? 3 : (enerve ? -2 : -1);
-      epais(cx + s2 * (eo + 3), ey - eo - 3 + outer, cx - s2 * (eo + 2), ey - eo - 3 + inner, bw, noir);      // le sourcil épais, penché vers le nez
+      const int cx = px + s2 * ex, ox = cx + s2 * (eo + 1), ix = cx - s2 * (eo + 1);      // ox : côté extérieur, ix : côté du nez
+      if (P.attitude == ETOURDI) { cv.fillCircle(cx, ey, eo, blanc); cv.drawLine(cx - eo, ey - eo, cx + eo, ey + eo, noir); cv.drawLine(cx - eo, ey + eo, cx + eo, ey - eo, noir); continue; }
+      cv.fillCircle(cx, ey, eo, enerve ? C(255, 240, 150) : blanc); cv.drawCircle(cx, ey, eo, noir);
+      if (!dort) {
+        const int pr = peur ? max(2, eo / 3) : max(2, (eo * 55) / 100);
+        cv.fillCircle(cx + rg, ey + rgy, pr, enerve ? C(210, 20, 10) : C(30, 20, 40)); cv.fillCircle(cx + rg, ey + rgy, max(1, pr / 2), noir);
+        cv.fillCircle(cx + rg - pr / 3, ey + rgy - pr / 3, max(1, pr / 3), blanc); cv.drawPixel(cx + rg + pr / 3, ey + rgy + pr / 3, blanc);      // les reflets
+      }
+      if (dort) { cv.fillRect(cx - eo - 1, ey - eo - 1, eo * 2 + 3, eo + 1, chair); cv.fillRect(cx - eo, ey - eo + 1, eo * 2 + 1, eo, blanc); cv.fillCircle(cx, ey, eo, chair); epais(cx - eo, ey + 1, cx + eo, ey + 1, 2, noir); }      // paupière fermée
+      else if (enerve) { cv.fillTriangle(ox, ey - eo - 2, ix, ey - eo - 2, ix, ey + eo / 4, chair); epais(ox, ey - eo - 2, ix, ey + eo / 4, bw, noir); }      // colère : la paupière tombe vers le nez
+      else if (tris) { cv.fillTriangle(ox, ey - eo - 2, ix, ey - eo - 2, ox, ey + eo / 4, chair); epais(ix, ey - eo - 5, ox, ey - eo + 1, bw, noir); }      // tristesse : sourcils tombants
+      else if (joie) { cv.fillRect(cx - eo - 1, ey + eo / 3, eo * 2 + 3, eo, chair); cv.drawArc(cx, ey + eo / 3, eo, eo + 2, 200, 340, noir); epais(ox, ey - eo - 3, ix, ey - eo - 5, bw, noir); }      // joie : joues remontées
+      else if (peur) { epais(ox, ey - eo - 6, ix, ey - eo - 9, bw, noir); }      // peur : sourcils très hauts
+      else { cv.fillRect(cx - eo - 1, ey - eo - 1, eo * 2 + 3, max(1, eo / 3), chair); epais(ox, ey - eo - 3, ix, ey - eo - 3, bw, noir); }
     }
-    const int my = yTop + (int)(hb * 0.62f), mw = (int)(Wd * 0.5f);
+    const int my = yTop + (int)(hb * 0.8f), mw = (int)(Wd * 0.5f);
     if (enerve) { cv.fillRect(px - mw, my, mw * 2, max(3, (int)(0.2f * u)), noir); for (int i = 0; i < 4; i++) cv.fillRect(px - mw + 2 + i * (mw / 2), my, max(2, mw / 3), 2, blanc); }
-    else if (P.attitude == CONTENT) cv.fillArc(px, my - 2, max(2, mw / 3), max(3, mw / 2), 20, 160, noir);
-    else if (P.attitude == TRISTE || P.attitude == FROID) cv.drawArc(px, my + 3, max(2, mw / 3), max(3, mw / 2), 200, 340, noir);
-    else if (P.attitude == SURPRIS || P.attitude == PEUR || P.attitude == AFFAME) cv.fillCircle(px, my, max(2, mw / 4), noir);
+    else if (joie) cv.fillArc(px, my - 2, max(2, mw / 3), max(3, mw / 2), 20, 160, noir);
+    else if (tris) cv.drawArc(px, my + 3, max(2, mw / 3), max(3, mw / 2), 200, 340, noir);
+    else if (peur || P.attitude == AFFAME) cv.fillCircle(px, my, max(2, mw / 4), noir);
     else cv.drawFastHLine(px - mw / 2, my, mw, noir);
     if (P.attitude == SOMMEIL) { cv.setTextColor(C(220, 220, 255)); cv.setFont(&fonts::lgfxJapanGothic_16); cv.drawString("z z", px + Wd - 6, yTop - 16); }
   }
-  { const int sy = yTop + (int)(hb * 0.45f), bl = (int)(0.34f * u), br = max(3, (int)(0.32f * u));      // bras courts et costauds
-    const bool haut = enerve || charge || (danse);
+  { const int sy = yTop + (int)(hb * 0.52f), br = max(6, (int)(0.55f * u)), hr = max(5, (int)(0.5f * u));      // TRÈS gros bras, presque plus gros que le corps ; mains énormes : 3 doigts devant, 1 pouce derrière
+    const bool haut = enerve || charge || danse;
     for (int s2 = -1; s2 <= 1; s2 += 2) {
-      const int sx = px + s2 * Wd; int hx = sx + s2 * (int)(0.3f * u), hy = sy + (int)(0.42f * u);
-      if (haut) { const bool alt = danse && ((int)((t / 300) % 2) == (s2 < 0 ? 0 : 1)); hx = sx + s2 * (int)(0.3f * u); hy = sy - (int)((alt ? 0.1f : 0.5f) * u) + (enerve ? (int)(3 * sinf(t / 55.0f + s2)) : 0); }
-      else if (geste == G_CROISE) { hx = px - s2 * (int)(0.15f * u); hy = yTop + (int)(hb * 0.72f); }
-      else if (geste == G_GRATTE && s2 > 0) { hx = px + (int)(0.45f * u); hy = yTop + 2; }
-      else if (geste == G_POINGS && P.x < -0.55f && s2 < 0) { hx = sx - (int)((0.3f + 0.5f * fabsf(sinf(pg * 12.566f))) * u); hy = sy; }      // à l'objet du mur : il cogne
-      epais(sx - s2 * 2, sy, hx, hy, br, chair); cv.fillCircle(hx, hy, max(3, (int)(0.2f * u)), neon);
+      const int sx = px + s2 * (Wd - (int)(0.05f * u)); int hx = sx + s2 * (int)(0.5f * u), hy = min(sy + (int)(1.0f * u), yPied - hr - 1);
+      if (haut) { const bool alt = danse && ((int)((t / 300) % 2) == (s2 < 0 ? 0 : 1)); hx = sx + s2 * (int)(0.55f * u); hy = sy - (int)((alt ? 0.1f : 0.65f) * u) + (enerve ? (int)(3 * sinf(t / 55.0f + s2)) : 0); }
+      else if (geste == G_CROISE) { hx = px - s2 * (int)(0.45f * u); hy = yTop + (int)(hb * 0.78f); }
+      else if (geste == G_GRATTE && s2 > 0) { hx = px + (int)(0.5f * u); hy = yTop + 3; }
+      else if (geste == G_POINGS && P.x < -0.55f && s2 < 0) { hx = sx - (int)((0.4f + 0.8f * fabsf(sinf(pg * 12.566f))) * u); hy = sy + (int)(0.2f * u); }      // à l'objet du mur : il cogne
+      else if (stomp) hy -= (int)(0.15f * u);
+      epais(sx, sy, hx, hy, br + 3, neon); epais(sx, sy, hx, hy, br, chair); epais(sx + s2 * 2, sy + 2, (sx + hx) / 2, (sy + hy) / 2, max(1, br / 6), lave);
+      cv.fillCircle(hx - s2 * (int)(hr * 0.75f), hy - (int)(hr * 0.45f), max(3, hr / 2), chair); cv.drawCircle(hx - s2 * (int)(hr * 0.75f), hy - (int)(hr * 0.45f), max(3, hr / 2), neon);      // le pouce, derrière
+      cv.fillCircle(hx, hy, hr, chair); cv.drawCircle(hx, hy, hr, neon); cv.drawCircle(hx, hy, hr - 1, neon);      // la paume
+      for (int k = -1; k <= 1; k++) { const int fx = hx + k * (int)(hr * 0.62f), fy = hy + (int)(hr * 0.72f), fr = max(3, (int)(hr * 0.4f)); cv.fillCircle(fx, fy, fr, chair); cv.drawCircle(fx, fy, fr, neon); cv.drawPixel(fx, fy - fr / 2, lave); }      // les trois doigts devant
     }
-    (void)bl;
+  }
+  if (enerve) for (int k = 0; k < 14; k++) {      // il crache de petits pixels carrés vers le haut
+    const float q = fmodf(t / 650.0f + k * 0.0714f, 1.0f); const int pxk = px + (int)((((k * 37) % 100) - 50) / 50.0f * Wd * 0.95f + sinf(t / 100.0f + k) * 2), pyk = yTop + 2 - (int)(q * u * 1.8f), sz = max(2, (int)(0.07f * u) + (k % 3 == 0 ? 1 : 0));
+    if (q < 0.92f) cv.fillRect(pxk, pyk, sz, sz, mel565(C(255, 235, 100), C(255, 50, 10), (int)(q * 255)));
   }
   if (P.attitude == PLUIE && !modeApercu) for (int i = 0; i < 8; i++) cv.drawLine(20 + (i * 41 + t / 8) % 280, 40 + (i * 29 + t / 5) % 120, 18 + (i * 41 + t / 8) % 280, 48 + (i * 29 + t / 5) % 120, C(130, 170, 255));
-  if (enerve) jetsEnergie(px, yTop + (int)(0.1f * u), 0.9f * u, 2, Wd * 0.7f);      // étincelles
   if (charge && !modeApercu) for (int k = 0; k < 6; k++) cv.fillCircle(px + random(-(Wd + 8), Wd + 9), yTop + random(0, hb + 1), 1, C(255, 230, 90));
   if (P.attitude == ETOURDI) { for (int i = 0; i < 3; i++) { float a = t / 150.0f + i * 2.1f; cv.fillCircle(px + (int)(cosf(a) * 24), yTop - 12 + (int)(sinf(a) * 5), 3, C(255, 230, 90)); } }
   if (!modeApercu && millis() - poussiere < 350) { int k = (millis() - poussiere) / 40; for (int s2 = -1; s2 <= 1; s2 += 2) cv.drawCircle(px + s2 * (Wd + k * 2), yPied - 2, 2 + k, C(110, 100, 140)); }
@@ -1463,14 +1478,15 @@ void dessinerDessus(int px, int py, float e) {
   int ombre = (FA.forme == 0) ? (int)(6 + 10 * P.z) : 3;          // Bulle vole : son ombre est plus loin
   if (FA.forme == 3) { dessinerFluideDessus(px, py, e); return; }      // Nano : un disque de grains qui tournent
   if (FA.forme == 1) {        // Enclume : le dessus du bloc, ses trois évents, ses deux gros poings
-    uint16_t neon = FA.couleurAuto ? C(40, 130, 255) : C(FA.r, FA.g, FA.b); if (FA.humeurCouleur) neon = couleurHumeur(P.attitude, neon);
+    uint16_t neon = FA.couleurAuto ? C(220, 60, 35) : C(FA.r, FA.g, FA.b); if (FA.humeurCouleur) neon = couleurHumeur(P.attitude, neon);
     uint16_t mid = (neon >> 1) & 0x7BEF, dark = (neon >> 2) & 0x39E7;
-    int Wd = (int)(0.95f * u), Hh = (int)(0.7f * u), fs = (int)(0.8f * u);
+    int Wd = (int)(0.95f * u), Hh = (int)(0.7f * u), fs = (int)(1.1f * u);      // de très gros poings
     cv.fillRoundRect(px - Wd + ombre, py - Hh + ombre, Wd * 2, Hh * 2, 6, C(30, 8, 46));
     float ps = enMarche ? sinf(pasPhase) : 0;
     for (int s = -1; s <= 1; s += 2) { int fy = py + (int)(Hh * 0.9f) + (int)(s * ps * 4 * e); cv.fillRoundRect(px + s * (int)(0.5f * u) - (int)(0.3f * u), fy, (int)(0.6f * u), (int)(0.25f * u), 3, mid); }   // les pieds dépassent devant
-    for (int s = -1; s <= 1; s += 2) { int fx = px + s * (Wd + fs / 2 + 2), fy = py + (int)(s * ps * -5 * e) + (P.attitude == ENERVE ? (int)(4 * sinf(t / 60.0f + s)) : 0); cv.fillRect(fx - fs / 2, fy - fs / 2, fs, fs, neon); cv.fillRect(fx - fs / 2 + 2, fy - fs / 2 + 2, fs - 4, fs - 4, mid); }
+    for (int s = -1; s <= 1; s += 2) { int fx = px + s * (Wd + fs / 2 + 2), fy = py + (int)(s * ps * -5 * e) + (P.attitude == ENERVE ? (int)(4 * sinf(t / 60.0f + s)) : 0); cv.fillRoundRect(fx - fs / 2, fy - fs / 2, fs, fs, 5, neon); cv.fillRoundRect(fx - fs / 2 + 2, fy - fs / 2 + 2, fs - 4, fs - 4, 4, mid); for (int k = -1; k <= 1; k++) cv.fillCircle(fx + k * fs / 3, fy - fs / 2 + 1, max(2, fs / 6), neon); cv.fillCircle(fx - s * fs / 2, fy + fs / 4, max(2, fs / 5), neon); }      // 3 doigts devant, le pouce sur le côté
     cv.fillRoundRect(px - Wd, py - Hh, Wd * 2, Hh * 2, 6, mid); cv.drawRoundRect(px - Wd, py - Hh, Wd * 2, Hh * 2, 6, neon);
+    if (P.attitude == ENERVE) for (int k = 0; k < 10; k++) { const float q = fmodf(t / 650.0f + k * 0.1f, 1.0f); cv.fillRect(px + (int)((((k * 37) % 100) - 50) / 50.0f * Wd * 0.9f), py - Hh - 2 - (int)(q * u), 3, 3, mel565(C(255, 235, 100), C(255, 50, 10), (int)(q * 255))); }      // pixels crachés
     int n = (ph == BEBE) ? 0 : (ph == ENFANT) ? 1 : (ph == ADO) ? 2 : 3;
     for (int i = 0; i < n; i++) { int vx = px + (int)((i - (n - 1) / 2.0f) * Wd * 0.55f); cv.fillRect(vx - 4, py - 4, 9, 9, dark); cv.drawRect(vx - 4, py - 4, 9, 9, neon); if (W.charge || P.attitude == ENERVE) cv.fillRect(vx - 2, py - 2, 5, 5, P.attitude == ENERVE ? C(255, 140, 40) : C(150, 225, 255)); }
   } else if (FA.forme == 2) {  // le Savant : ses épaules en blouse blanche et sa tête hérissée de cheveux blancs
