@@ -1,6 +1,7 @@
 // Core2 français - programme du M5Stack Core2 v1.1, entièrement en français.
 // Personnage : « Bulle », l'âme du boîtier. Naît œuf, grandit, vit dans une boîte en 3D.
 // Modules activables, protection contre les plantages, mise à jour sans câble avec retour arrière.
+#include <SD.h>            // 3.1.52 : avant M5Unified, pour que l écran sache dessiner les images de la carte SD
 #include <M5Unified.h>
 #include <WiFi.h>
 #include <WebServer.h>
