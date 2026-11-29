@@ -28,7 +28,7 @@
 #include "habitat.h"      // 3.1.48 : la pièce de chaque personnage (palettes, habitat automatique) ; en haut du fichier : le préprocesseur d'Arduino place les prototypes avant les types du programme
 #define NB_PERSOS 4      // personnages disponibles : Bulle, Enclume, Savant, Nano (4 emplacements en mémoire)
 
-#define VERSION_PROGRAMME "3.1.53"
+#define VERSION_PROGRAMME "3.1.54"
 #define SOURCE_MAJ "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/version.json"
 #define DEBUT_BIN "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/"
 #define SOURCE_MAJ_TEST "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/version.json"      // canal « test » (par défaut) : publié automatiquement après chaque compilation réussie de la branche corbeau
@@ -2485,18 +2485,19 @@ static const Tuile TUILES[] = {
   {"Détection", 9, 0x021F}, {"Météo", 10, 0x0C7A}, {"Horloge", 11, 0x6A1F},
   {"Niveau", 12, 0x05EB}, {"Sonomètre", 13, 0xFB40}, {"Lampe", 14, 0x8420},
   {"Réglages", 1, 0x4A4F}, {"Matériel", 5, 0x3269}, {"Apparence", 15, 0xC1E8}, {"Jeux", 20, 0x2D6B}, {"Wi-Fi", 2, 0x03B5},
-  {"Corbeaux", 32, 0x7000}, {"Dex", 33, 0x9000}, {"Écran LED", 36, 0x04B2},
+  {"Corbeaux", 32, 0x7000}, {"Dex", 33, 0x9000}, {"Écran LED", 36, 0x04B2}, {"Carte SD", 44, 0x5B0C},
 };
 static const int NB_TUILES = sizeof(TUILES) / sizeof(TUILES[0]);
 static int tuilesVis[24], nbVis = 0;
+static int pasTuiles() { return nbVis > 18 ? 30 : 35; }      // 3.1.51 : au-delà de 6 rangées, les tuiles se resserrent un peu pour tenir à l'écran
 static void listerTuiles() { nbVis = 0; for (int i = 0; i < NB_TUILES && nbVis < 24; i++) if (matVisible || TUILES[i].page != 31) tuilesVis[nbVis++] = i; }      // la Matinale est masquée tant que le réglage est coupé
 void dessinerMenu() {
   cadrePage("Menu - tout ce que je sais faire");
   listerTuiles();
   for (int k = 0; k < nbVis; k++) {
-    int i = tuilesVis[k]; int c = k % 3, r = k / 3; int x = 6 + c * 104, y = 26 + r * 35;
-    cv.fillRoundRect(x, y, 100, 32, 8, TUILES[i].coul); cv.drawRoundRect(x, y, 100, 32, 8, C(120, 160, 220));
-    cv.setFont(&fonts::lgfxJapanGothic_16); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString(TUILES[i].nom, x + 50, y + 16);
+    int i = tuilesVis[k]; int c = k % 3, r = k / 3; const int pas = pasTuiles(), h = pas - 3; int x = 6 + c * 104, y = 26 + r * pas;
+    cv.fillRoundRect(x, y, 100, h, 8, TUILES[i].coul); cv.drawRoundRect(x, y, 100, h, 8, C(120, 160, 220));
+    cv.setFont(&fonts::lgfxJapanGothic_16); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString(TUILES[i].nom, x + 50, y + h / 2);
   }
   cv.setTextDatum(top_left); pousser();
 }
@@ -3473,6 +3474,7 @@ static void ajouterMesuresEcran(JsonDocument& d) {
   for (int p = 0; p < 36; p++) if (ST[p].n > 5) { JsonObject e = o[nomEcran(p)].to<JsonObject>(); e["fps"] = ST[p].ecart > 0 ? 1000.0f / ST[p].ecart : 0.0f; e["ms"] = ST[p].ms; e["envoi"] = ST[p].msEnvoi; e["max"] = ST[p].pire ? ST[p].pire : ST[p].pireCourant; e["pct"] = (int)ST[p].pct; }
 }
 
+#include "carte_sd.h"      // 3.1.54 : page Carte SD (page 44) : fichiers, musique, images, textes, mémoire
 void dessinerPage() {
   switch (page) {
     case 0: dessinerAccueil(); break;
@@ -3481,6 +3483,7 @@ void dessinerPage() {
     case 34: dessinerRecevoir(); break;
     case 35: dessinerMajAuto(); break;
     case 36: led::dessinerPage(); break;
+    case 44: sdc::dessiner(); break;
     case 6: dessinerMenu(); break;
     case 7: dessinerRadarWifi(); break;
     case 8: dessinerAnalyseur(); break;
@@ -3524,11 +3527,12 @@ void gererTactilePages(const m5::touch_detail_t& t) {
   if (page == 36) { led::toucher(t); return; }
   if (page == 38) { if (clic) toucherRepas(x, y); return; }
   if (page == 39 || page == 40) { jeuToucher(t); return; }
+  if (page == 44) { sdc::toucher(t); return; }
   if (page == 37) { if (clic) { if (y >= 206) { if (x < 104) { page = 24; bip(700, 40); } } else if (y < 110) jrDecal = max(0, jrDecal - 3); else jrDecal = min(max(0, jrN - 5), jrDecal + 3); } return; }
   if (page == 6) {
     if (!clic) return;
     listerTuiles();
-    for (int k = 0; k < nbVis; k++) { int i = tuilesVis[k]; int c = k % 3, r = k / 3; int tx = 6 + c * 104, ty = 26 + r * 35; if (x >= tx && x < tx + 100 && y >= ty && y < ty + 32) { page = TUILES[i].page; pageRetourPerso = 6; retourSous = 15; if (page == 2) lancerScan(); if (page == 31 && matEtat != 2) matCommande = 1; bip(700, 40); return; } }
+    for (int k = 0; k < nbVis; k++) { int i = tuilesVis[k]; int c = k % 3, r = k / 3; int tx = 6 + c * 104, ty = 26 + r * pasTuiles(); if (x >= tx && x < tx + 100 && y >= ty && y < ty + pasTuiles() - 3) { page = TUILES[i].page; if (page == 44) sdc::monte = -1; pageRetourPerso = 6; retourSous = 15; if (page == 2) lancerScan(); if (page == 31 && matEtat != 2) matCommande = 1; bip(700, 40); return; } }
     return;
   }
   if (page == 14) { if (clic && y >= 180 && y < 206 && x < 100) { page = 6; bip(700, 40); } else if (t.isPressed()) lampeNiveau = constrain((int)(255.0f * x / 320.0f), 10, 255); return; }
@@ -4243,6 +4247,7 @@ void loop() {
   }
   serveur.handleClient();
   led::tick(); led::serie();      // écran LED : jamais bloquant (le Bluetooth vit dans sa propre tâche)
+  sdc::tick();      // carte SD : la musique suivante quand une piste est finie
   validerSiStable();
   { static uint32_t bCourant = 0, bT0 = 0; const uint32_t dl = millis() - m; if (dl > bCourant) bCourant = dl; if (millis() - bT0 > 5000u) { bT0 = millis(); boucleMsMax = bCourant; bCourant = 0; } transNote(dl); }      // duree du tour de boucle (sans l'attente finale)
   delay(veille ? 40 : ((brancheUsb || (page == 32 && palierEco == 0)) ? (page == 32 && !brancheUsb ? 2 : 1) : (palierEco >= 2 ? 25 : (palierEco == 1 ? 12 : 4))));      // corbeaux en plein régime : attente courte (2 ms sur pile) pour ne pas retarder l'image suivante

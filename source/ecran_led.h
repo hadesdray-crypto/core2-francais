@@ -1,6 +1,6 @@
 #pragma once
 // Module « Écran LED » (3.1.47) : pilote un écran B.K.Light ACT1026 32x32 par Bluetooth basse énergie (NimBLE).
-// Modes : horloge, météo, compagnon (petit corbeau), texte défilant, image reçue, éteint.
+// Modes : horloge, météo, compagnon (le personnage du Core2), texte, image, dessin, son, bille, 9 animations, éteint (3.1.54).
 // Entrées : page « Écran LED » du Core2, liaison USB série (lignes « LED ... »), serveur web (/api/led/...).
 // Le Bluetooth vit dans une tâche à part (cœur 0) : la boucle principale ne l'attend jamais.
 // Première partie (dessin, police, PNG, base64) : du C++ pur, testable sur un ordinateur (LED_HOTE).
@@ -264,6 +264,277 @@ inline void rendreCorbeau(int hum, uint32_t ms, int ev) {
   if (hum == HU_AFFAME && ev == EVL_AUCUN) { px(27, 5, LED_RVB(255, 200, 80)); px(28, 4, LED_RVB(255, 200, 80)); px(29, 4, LED_RVB(255, 200, 80)); px(29, 6, LED_RVB(255, 200, 80)); px(28, 7, LED_RVB(255, 200, 80)); px(28, 9, LED_RVB(255, 200, 80)); }
 }
 
+// ---------------------------------------------------------------- 3.1.54 : couleurs, animations, personnages du Core2
+inline uint32_t teinte(float h, float s = 1.0f, float v = 1.0f) {      // h, s, v de 0 à 1
+  h -= floorf(h); const int i = (int)(h * 6.0f); const float f = h * 6.0f - i, p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
+  float r, g, b;
+  switch (i % 6) { case 0: r = v; g = t; b = p; break; case 1: r = q; g = v; b = p; break; case 2: r = p; g = v; b = t; break; case 3: r = p; g = q; b = v; break; case 4: r = t; g = p; b = v; break; default: r = v; g = p; b = q; }
+  return LED_RVB((int)(r * 255), (int)(g * 255), (int)(b * 255));
+}
+inline uint32_t melange(uint32_t a, uint32_t b, float k) {
+  if (k < 0) k = 0;
+  if (k > 1) k = 1;
+  int r = (int)(((a >> 16) & 255) * (1 - k) + ((b >> 16) & 255) * k), g = (int)(((a >> 8) & 255) * (1 - k) + ((b >> 8) & 255) * k), bl = (int)((a & 255) * (1 - k) + (b & 255) * k);
+  return LED_RVB(r, g, bl);
+}
+inline uint32_t lirePx(int x, int y) { if ((unsigned)x >= 32u || (unsigned)y >= 32u) return 0; const uint8_t* p = fb + (y * 32 + x) * 3; return LED_RVB(p[0], p[1], p[2]); }
+inline void assombrir(float k) { for (int i = 0; i < 3072; i++) fb[i] = (uint8_t)(fb[i] * k); }
+inline uint32_t graine = 12345u;
+inline uint32_t alea() { graine ^= graine << 13; graine ^= graine >> 17; graine ^= graine << 5; return graine; }
+inline float aleaF() { return (alea() & 0xFFFF) / 65535.0f; }
+inline void degrade(uint32_t haut, uint32_t bas, int y0 = 0, int y1 = 32) { for (int y = y0; y < y1; y++) { uint32_t c = melange(haut, bas, (float)(y - y0) / (float)(y1 - y0 - 1 > 0 ? y1 - y0 - 1 : 1)); for (int x = 0; x < 32; x++) px(x, y, c); } }
+
+// ---- modes animés (numéros des modes : voir MO_* plus bas, mêmes valeurs)
+enum { AN_FEU = 0, AN_PLUIE, AN_COULEURS, AN_ETOILES, AN_PSYCHE, AN_CODE, AN_PLASMA, AN_COEUR, AN_VAGUES, AN_NB };
+inline void animFeu() {
+  static uint8_t ch[32 * 33]; static bool init = false; if (!init) { memset(ch, 0, sizeof(ch)); init = true; }
+  for (int pas = 0; pas < 3; pas++) {
+    for (int x = 0; x < 32; x++) ch[32 * 32 + x] = (uint8_t)(150 + (alea() % 106));
+    for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {      // flammes : chaque point monte d'une ligne, se décale un peu et refroidit au hasard
+      const uint32_t r = alea() % 4; const int v = ch[(y + 1) * 32 + x] - (int)((r & 1) * 16 + (alea() % 6));
+      const int dx = (x - (int)r + 1 + 32) % 32; ch[y * 32 + dx] = (uint8_t)(v < 0 ? 0 : v);
+    }
+  }
+  for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
+    float v = ch[y * 32 + x] / 255.0f; uint32_t c;
+    if (v < 0.30f) c = melange(0, LED_RVB(160, 0, 0), v / 0.30f);
+    else if (v < 0.60f) c = melange(LED_RVB(160, 0, 0), LED_RVB(255, 120, 0), (v - 0.30f) / 0.30f);
+    else if (v < 0.85f) c = melange(LED_RVB(255, 120, 0), LED_RVB(255, 230, 40), (v - 0.60f) / 0.25f);
+    else c = melange(LED_RVB(255, 230, 40), LED_RVB(255, 255, 220), (v - 0.85f) / 0.15f);
+    px(x, y, c);
+  }
+}
+inline void animPluie(uint32_t ms) {
+  struct G { float x, y, v; }; static G g[22]; static bool init = false;
+  if (!init) { for (auto& d : g) { d.x = aleaF() * 32; d.y = aleaF() * 30; d.v = 3 + aleaF() * 3; } init = true; }
+  degrade(LED_RVB(6, 10, 34), LED_RVB(14, 28, 70), 0, 29); rect(0, 29, 32, 3, LED_RVB(10, 40, 80));
+  for (auto& d : g) {
+    d.y += d.v; if (d.y > 29) { int sx = (int)d.x; px(sx - 1, 28, LED_RVB(140, 200, 255)); px(sx + 1, 28, LED_RVB(140, 200, 255)); d.y = -(aleaF() * 8); d.x = aleaF() * 32; d.v = 3 + aleaF() * 3; }
+    int x = (int)d.x, y = (int)d.y; px(x, y, LED_RVB(150, 210, 255)); px(x, y - 1, LED_RVB(70, 130, 220)); px(x, y - 2, LED_RVB(30, 70, 150));
+  }
+  if (((ms / 500u) % 23u) == 0u) for (int x = 0; x < 32; x++) for (int y = 0; y < 29; y++) px(x, y, melange(lirePx(x, y), LED_RVB(200, 210, 255), 0.5f));      // un éclair de temps en temps
+}
+inline void animCouleurs(uint32_t ms) { const float t = ms / 1000.0f; for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) px(x, y, teinte((x + y) / 64.0f + t * 0.15f, 1.0f, 0.9f)); }
+inline void animEtoiles() {
+  struct E { float x, y, z; }; static E e[44]; static bool init = false;
+  auto neuve = [](E& s, bool loin) { s.x = aleaF() * 2 - 1; s.y = aleaF() * 2 - 1; s.z = loin ? 1.0f : 0.1f + aleaF() * 0.9f; };
+  if (!init) { for (auto& s : e) neuve(s, false); init = true; }
+  effacer(LED_RVB(0, 0, 8));
+  for (auto& s : e) {
+    s.z -= 0.06f; if (s.z <= 0.05f) neuve(s, true);
+    int x = (int)(16 + s.x / s.z * 16), y = (int)(16 + s.y / s.z * 16);
+    if ((unsigned)x >= 32u || (unsigned)y >= 32u) { neuve(s, true); continue; }
+    int v = (int)(255 * (1.0f - s.z)); if (v < 40) v = 40; px(x, y, LED_RVB(v, v, v > 200 ? 255 : v + 40));
+    if (s.z < 0.35f) { px(x + 1, y, LED_RVB(v / 2, v / 2, v / 2)); px(x, y + 1, LED_RVB(v / 2, v / 2, v / 2)); }
+  }
+}
+inline void animPsyche(uint32_t ms) {
+  const float t = ms / 1000.0f;
+  for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
+    float dx = x - 15.5f, dy = y - 15.5f, r = sqrtf(dx * dx + dy * dy), a = atan2f(dy, dx);
+    float h = r * 0.05f + a / 6.2832f * 2.0f + t * 0.35f, v = 0.55f + 0.45f * sinf(r * 0.9f - t * 5.0f);
+    px(x, y, teinte(h, 1.0f, v));
+  }
+}
+inline void animCode() {
+  struct C { float y, v; int l; }; static C c[32]; static bool init = false;
+  if (!init) { for (auto& k : c) { k.y = -(aleaF() * 30); k.v = 1 + aleaF() * 2; k.l = 4 + (int)(alea() % 10); } init = true; }
+  assombrir(0.62f);
+  for (int x = 0; x < 32; x++) {
+    C& k = c[x]; k.y += k.v; if (k.y - k.l > 32) { k.y = -(aleaF() * 12); k.v = 1 + aleaF() * 2; k.l = 4 + (int)(alea() % 10); }
+    int y = (int)k.y; px(x, y, LED_RVB(200, 255, 200)); px(x, y - 1, LED_RVB(40, 255, 80));
+    if (alea() % 9 == 0) px(x, (int)(alea() % 32), LED_RVB(0, 120, 30));
+  }
+}
+inline void animPlasma(uint32_t ms) {
+  const float t = ms / 1000.0f;
+  for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
+    float dx = x - 16 + 8 * sinf(t * 0.7f), dy = y - 16 + 8 * cosf(t * 0.5f);
+    float v = sinf(x * 0.30f + t) + sinf(y * 0.25f + t * 1.3f) + sinf((x + y) * 0.18f + t * 0.8f) + sinf(sqrtf(dx * dx + dy * dy) * 0.35f);
+    px(x, y, teinte(v * 0.125f + t * 0.05f, 0.9f, 0.85f));
+  }
+}
+inline void animCoeur(uint32_t ms) {
+  const int bat = (int)((ms / 250u) % 4u); const float k = (bat == 0 || bat == 2) ? 1.12f : 0.96f;
+  effacer(LED_RVB(18, 0, 10));
+  for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
+    float u = (x - 15.5f) / (11.5f * k), v = -(y - 14.5f) / (11.0f * k), a = u * u + v * v - 1.0f;
+    if (a * a * a - u * u * v * v * v <= 0.0f) px(x, y, ((u + 0.45f) * (u + 0.45f) + (v - 0.45f) * (v - 0.45f) < 0.04f) ? LED_RVB(255, 170, 190) : LED_RVB(235, 20, 60));
+  }
+  for (int i = 0; i < 5; i++) px((int)(alea() % 32), (int)(alea() % 32), LED_RVB(255, 120, 160));
+}
+inline void animVagues(uint32_t ms) {
+  const float t = ms / 1000.0f;
+  degrade(LED_RVB(255, 120, 60), LED_RVB(255, 200, 120), 0, 16);
+  ellipse(22, 11, 4, 4, LED_RVB(255, 245, 180));
+  const uint32_t mer[3] = {LED_RVB(20, 90, 170), LED_RVB(10, 60, 140), LED_RVB(5, 35, 100)};
+  for (int c = 0; c < 3; c++) for (int x = 0; x < 32; x++) {
+    int h = (int)(15 + c * 5 + 2.2f * sinf(x * (0.35f - c * 0.07f) + t * (1.6f + c * 0.6f) + c));
+    for (int y = h; y < 32; y++) px(x, y, (y == h) ? melange(mer[c], 0xFFFFFF, 0.55f) : mer[c]);
+  }
+}
+inline void rendreAnim(int a, uint32_t ms) {
+  switch (a) {
+    case AN_FEU: animFeu(); break; case AN_PLUIE: animPluie(ms); break; case AN_COULEURS: animCouleurs(ms); break;
+    case AN_ETOILES: animEtoiles(); break; case AN_PSYCHE: animPsyche(ms); break; case AN_CODE: animCode(); break;
+    case AN_PLASMA: animPlasma(ms); break; case AN_COEUR: animCoeur(ms); break; default: animVagues(ms); break;
+  }
+}
+
+// ---- son : le niveau du micro (0 à 1) dessine une courbe de barres qui défile
+inline void rendreSon(float niv) {
+  static float hist[32]; memmove(hist, hist + 1, sizeof(float) * 31); hist[31] = niv < 0 ? 0 : (niv > 1 ? 1 : niv);
+  effacer(0);
+  for (int x = 0; x < 32; x++) { int h = (int)(hist[x] * 30 + 0.5f); if (h < 1) h = 1; for (int j = 0; j < h; j++) px(x, 31 - j, teinte(0.33f - 0.33f * j / 30.0f, 1.0f, 0.95f)); }
+}
+// ---- bille : elle roule selon l'inclinaison du Core2 (ax, ay en g) et laisse une traînée
+inline void rendreBille(float ax, float ay, uint32_t ms) {
+  static float x = 16, y = 16, vx = 0, vy = 0;
+  vx += ax * 3.0f; vy += ay * 3.0f; vx *= 0.92f; vy *= 0.92f; x += vx; y += vy;
+  if (x < 1) { x = 1; vx = -vx * 0.6f; } if (x > 30) { x = 30; vx = -vx * 0.6f; }
+  if (y < 1) { y = 1; vy = -vy * 0.6f; } if (y > 30) { y = 30; vy = -vy * 0.6f; }
+  assombrir(0.6f);
+  const uint32_t c = teinte(ms / 6000.0f, 0.8f, 1.0f);
+  rect((int)x - 1, (int)y - 1, 3, 3, c); px((int)x - 1, (int)y - 1, 0xFFFFFF);
+}
+
+// ---- personnages du Core2 en petit (32x32) : formes 0 Bulle, 1 Enclume, 2 Savant fou, 3 Nano ; phase 0 = œuf
+inline void yeux(int x1, int x2, int y, int type, uint32_t blanc = 0xFFFFFF) {      // 0 ouvert, 1 fermé, 2 content, 3 triste, 4 grand, 5 en colère
+  const int xs[2] = {x1, x2};
+  for (int k = 0; k < 2; k++) {
+    int ex = xs[k];
+    switch (type) {
+      case 1: px(ex, y + 1, blanc); px(ex + 1, y + 1, blanc); break;
+      case 2: px(ex, y + 1, blanc); px(ex + 1, y, blanc); px(ex + 2, y + 1, blanc); break;
+      case 3: rect(ex, y, 2, 2, blanc); px(ex + (k ? 0 : 1), y + 1, 0); px(ex + 1, y + 3, LED_RVB(90, 170, 255)); break;
+      case 4: rect(ex, y - 1, 3, 3, blanc); px(ex + 1, y, 0); break;
+      case 5: rect(ex, y, 2, 2, LED_RVB(255, 230, 80)); px(k ? ex + 1 : ex, y - 1, 0); break;
+      default: rect(ex, y, 2, 2, blanc); px(ex + 1, y + 1, 0); break;
+    }
+  }
+}
+inline int oeilDe(int hum, int ev, uint32_t ms) {
+  int o = 0;
+  switch (hum) { case HU_CONTENT: o = 2; break; case HU_TRISTE: o = 3; break; case HU_PEUR: case HU_SURPRIS: case HU_ETOURDI: o = 4; break; case HU_SOMMEIL: o = 1; break; case HU_ENERVE: o = 5; break; default: break; }
+  if (ev == EVL_NOURRI || ev == EVL_CARESSE) o = 2; else if (ev == EVL_SECOUSSE || ev == EVL_BRUIT) o = 4;
+  if (o == 0 && ((ms / 500u) % 9u) == 8u) o = 1;      // clignement
+  return o;
+}
+inline void decorsHumeur(int hum, int ev, int seq) {      // cœurs, nourriture, sommeil, surprise : communs à tous
+  static const char* const coeur[4] = {".#.#.", "#####", ".###.", "..#.."};
+  static const char* const zz[3] = {"###", ".#.", "###"};
+  if (ev == EVL_CARESSE || ev == EVL_NOURRI || (hum == HU_CONTENT && ev == EVL_AUCUN)) { motif(26, 1 + seq, coeur, 4, LED_RVB(255, 90, 150)); if (ev != EVL_AUCUN) motif(1, 2 - seq, coeur, 4, LED_RVB(255, 90, 150)); }
+  if (ev == EVL_NOURRI) { rect(25, 26, 3, 2, LED_RVB(230, 190, 60)); px(26, 25, LED_RVB(230, 190, 60)); }
+  if (hum == HU_SOMMEIL && ev == EVL_AUCUN) { motif(26, 2 + seq, zz, 3, LED_RVB(150, 180, 255)); motif(29, 0 + seq, zz, 3, LED_RVB(110, 140, 230)); }
+  if (hum == HU_SURPRIS || hum == HU_PEUR || ev == EVL_SECOUSSE || ev == EVL_BRUIT) { rect(29, 1, 2, 5, LED_RVB(255, 220, 60)); rect(29, 7, 2, 2, LED_RVB(255, 220, 60)); }
+  if (hum == HU_PLUIE) for (int i = 0; i < 6; i++) { int x = (i * 6 + 2 + seq * 3) % 32, y = (i * 5 + seq * 4) % 14; px(x, y, LED_RVB(80, 160, 255)); }
+  if (hum == HU_FROID) for (int i = 0; i < 5; i++) px((i * 7 + 3 + seq * 2) % 32, (i * 5 + seq * 3) % 14, 0xFFFFFF);
+}
+inline void rendreOeuf(uint32_t ms, uint32_t c) {
+  effacer(LED_RVB(8, 8, 20)); rect(0, 27, 32, 5, LED_RVB(30, 30, 50));
+  const int bal = ((ms / 500u) % 6u == 0u) ? 1 : 0;
+  ellipse(16.0f + bal, 18.0f, 7.0f, 9.0f, LED_RVB(235, 230, 215)); ellipse(14.0f + bal, 14.0f, 2.0f, 3.0f, 0xFFFFFF);
+  px(18 + bal, 20, c); px(19 + bal, 20, c); px(13 + bal, 22, c); px(17 + bal, 15, c);
+}
+inline void rendreBulle(int hum, uint32_t ms, int ev, uint32_t c) {
+  const int seq = (int)((ms / 500u) & 1u);
+  degrade(LED_RVB(16, 0, 34), LED_RVB(50, 10, 70), 0, 32);
+  static const int8_t IMM[8][2] = {{0, 7}, {4, 12}, {9, 5}, {13, 9}, {18, 6}, {22, 11}, {26, 4}, {29, 8}};      // ville néon : immeubles et fenêtres
+  for (int i = 0; i < 8; i++) { int x = IMM[i][0], h = IMM[i][1]; rect(x, 32 - h, 4, h, LED_RVB(20, 14, 40)); for (int j = 32 - h + 1; j < 31; j += 3) px(x + 1 + (j & 1), j, ((j + i + seq) % 3) ? LED_RVB(255, 60, 200) : LED_RVB(0, 230, 255)); }
+  const float bob = (hum == HU_SOMMEIL) ? 2.0f : sinf(ms / 400.0f) * 1.6f;
+  const float cy = 14.0f + bob; uint32_t clair = melange(c, 0xFFFFFF, 0.45f);
+  ellipse(16, cy, 8.0f, 7.5f, c); ellipse(13.5f, cy - 3.0f, 3.0f, 2.0f, clair);
+  const int mh = (ev == EVL_CARESSE || hum == HU_CONTENT) ? -3 + seq : 1;      // mains carrées : elles se lèvent quand il est content
+  rect(5, (int)cy + mh, 3, 3, c); rect(24, (int)cy + mh, 3, 3, c);
+  yeux(12, 18, (int)cy - 1, oeilDe(hum, ev, ms));
+  if (hum == HU_CONTENT || ev != EVL_AUCUN) { px(14, (int)cy + 3, 0xFFFFFF); px(15, (int)cy + 4, 0xFFFFFF); px(16, (int)cy + 4, 0xFFFFFF); px(17, (int)cy + 3, 0xFFFFFF); }
+  decorsHumeur(hum, ev, seq);
+}
+inline void rendreEnclume(int hum, uint32_t ms, int ev, uint32_t c) {
+  const int seq = (int)((ms / 500u) & 1u); const bool rage = (hum == HU_ENERVE);
+  effacer(LED_RVB(30, 12, 8));
+  for (int y = 1; y < 25; y += 4) for (int x = ((y / 4) & 1) * 3; x < 32; x += 6) rect(x, y, 5, 3, LED_RVB(52, 22, 14));      // briques de la forge
+  rect(0, 26, 32, 6, LED_RVB(40, 36, 40)); rect(0, 26, 32, 1, LED_RVB(70, 64, 70));
+  rect(26, 18, 5, 8, LED_RVB(60, 60, 64)); rect(27, 20, 3, 4, seq ? LED_RVB(255, 120, 20) : LED_RVB(255, 170, 40));      // le four
+  const uint32_t corps = rage ? LED_RVB(230, 30, 10) : c, fente = rage ? LED_RVB(255, 230, 60) : LED_RVB(255, 140, 20);
+  const int sx = (rage && seq) ? 1 : 0;      // il tape du pied
+  if (rage) for (int i = 0; i < 9; i++) { int fx = 9 + (int)(alea() % 14), fh = 3 + (int)(alea() % 6); for (int j = 0; j < fh; j++) px(fx, 11 - j, j < 2 ? LED_RVB(255, 230, 60) : (j < 4 ? LED_RVB(255, 120, 0) : LED_RVB(200, 30, 0))); }      // le dos prend feu
+  rect(9 + sx, 12, 14, 14, corps); rect(10 + sx, 11, 12, 1, corps);
+  rect(6 + sx, 16 - seq * (ev == EVL_CARESSE), 3, 5, corps); rect(23 + sx, 16, 3, 5, corps);      // bras courts et costauds
+  ligne(12 + sx, 21, 14 + sx, 24, fente); ligne(19 + sx, 14, 21 + sx, 18, fente); px(11 + sx, 15, fente);      // fissures rougeoyantes
+  rect(11 + sx, 13, 4, 1, 0); rect(17 + sx, 13, 4, 1, 0); if (rage) { px(14 + sx, 14, 0); px(17 + sx, 14, 0); }      // gros sourcils
+  yeux(12 + sx, 18 + sx, 15, oeilDe(hum, ev, ms), rage ? LED_RVB(255, 240, 120) : 0xFFFFFF);
+  rect(10 + sx, 26, 4, 1, LED_RVB(60, 20, 10)); rect(18 + sx, 26, 4, 1, LED_RVB(60, 20, 10));
+  if (rage && seq) { px(8, 9, LED_RVB(120, 120, 120)); px(24, 8, LED_RVB(120, 120, 120)); }      // il fume
+  decorsHumeur(hum, ev, seq);
+}
+inline void rendreSavant(int hum, uint32_t ms, int ev, uint32_t c) {
+  const int seq = (int)((ms / 500u) & 1u); (void)c;
+  effacer(LED_RVB(24, 34, 32));
+  for (int x = 0; x < 32; x += 4) for (int y = 0; y < 26; y++) px(x, y, LED_RVB(34, 48, 46));
+  for (int y = 0; y < 26; y += 4) for (int x = 0; x < 32; x++) px(x, y, LED_RVB(34, 48, 46));
+  rect(0, 26, 32, 6, LED_RVB(70, 70, 80));
+  const float t = ms / 1000.0f;      // le portail temporel, toujours là
+  for (int y = 2; y < 18; y++) for (int x = 18; x < 32; x++) { float dx = x - 25.0f, dy = y - 10.0f, r = sqrtf(dx * dx + dy * dy); if (r < 6.5f && r > 3.5f) px(x, y, teinte(0.33f + 0.1f * sinf(atan2f(dy, dx) * 3 + t * 4), 0.8f, 0.9f)); else if (r <= 3.5f) px(x, y, LED_RVB(10, 60 + (int)(40 * sinf(t * 3 + r)), 40)); }
+  rect(4, 18, 12, 9, LED_RVB(235, 235, 240)); rect(9, 18, 2, 9, LED_RVB(190, 190, 200));      // blouse blanche
+  ellipse(10, 12, 4.5f, 5.0f, LED_RVB(235, 190, 160));
+  for (int i = 0; i < 5; i++) { int hx = 5 + i * 2 + seq * (i & 1); ligne(hx, 7, hx + (i < 2 ? -2 : 2), 4 - (i & 1), LED_RVB(240, 240, 250)); }      // cheveux en bataille
+  const int o = oeilDe(hum, ev, ms);
+  rect(6, 11, 3, 3, LED_RVB(255, 200, 40)); rect(11, 11, 3, 3, LED_RVB(255, 200, 40)); yeux(7, 12, 11, o == 0 ? 0 : o, LED_RVB(255, 255, 255));      // lunettes
+  if (hum == HU_CONTENT || ev != EVL_AUCUN) ligne(8, 15, 12, 15, LED_RVB(120, 40, 40));
+  rect(16, 20 - seq, 2, 4, LED_RVB(200, 230, 255)); rect(15, 23 - seq, 4, 3, teinte(t * 0.2f, 1.0f, 1.0f));      // la fiole qui change de couleur
+  decorsHumeur(hum, ev, seq);
+}
+inline void rendreNano(int hum, uint32_t ms, int ev, uint32_t c) {
+  const int seq = (int)((ms / 500u) & 1u); const float t = ms / 1000.0f;
+  effacer(LED_RVB(14, 18, 24)); rect(0, 27, 32, 5, LED_RVB(30, 36, 44));
+  for (int x = 0; x < 32; x += 8) for (int y = 0; y < 27; y++) px(x, y, LED_RVB(24, 30, 38));
+  px(3, 3, seq ? LED_RVB(255, 60, 60) : LED_RVB(60, 255, 90)); px(28, 3, LED_RVB(255, 200, 40));      // voyants
+  const uint32_t clair = melange(c, 0xFFFFFF, 0.5f);
+  for (int i = 0; i < 70; i++) {      // les grains : la forme dépend de l'humeur
+    float a = i * 2.39996f, r = 7.5f * sqrtf((i + 0.5f) / 70.0f), x, y;
+    if (hum == HU_ENERVE) r *= 1.0f + 0.45f * fabsf(sinf(a * 4 + t * 6));      // pointes
+    x = 16 + cosf(a + t * 0.8f) * r; y = 15 + sinf(a + t * 0.8f) * r;
+    if (hum == HU_TRISTE || hum == HU_SOMMEIL) { y = 25 - fabsf(sinf(a)) * r * 0.45f; x = 16 + cosf(a) * r * 1.6f; }      // flaque
+    else if (hum == HU_PEUR || ev == EVL_SECOUSSE) { x += sinf(i * 7.1f + t * 9) * 4; y += cosf(i * 5.3f + t * 8) * 4; }      // nuage
+    else if (hum == HU_CONTENT || ev == EVL_CARESSE) { x = 3 + (i % 26) + 0.0f; y = 15 + sinf(x * 0.5f - t * 5) * 4 + ((i / 26) - 1) * 1.5f; }      // serpent qui ondule
+    px((int)x, (int)y, (i % 5) ? c : clair);
+  }
+  if (hum != HU_TRISTE && hum != HU_SOMMEIL && hum != HU_CONTENT && ev != EVL_CARESSE) yeux(13, 18, 13, oeilDe(hum, ev, ms));
+  decorsHumeur(hum, ev, seq);
+}
+inline void rendrePerso(int forme, int phase, int hum, uint32_t ms, int ev, uint32_t c) {
+  if (phase == 0) { rendreOeuf(ms, c); return; }
+  switch (forme) { case 0: rendreBulle(hum, ms, ev, c); break; case 1: rendreEnclume(hum, ms, ev, c); break; case 2: rendreSavant(hum, ms, ev, c); break; case 3: rendreNano(hum, ms, ev, c); break; default: rendreCorbeau(hum, ms, ev); break; }
+}
+
+// ---- dessin au doigt : 16 couleurs (indices), gardé en 4 bits (512 octets)
+inline const uint32_t PAL16[16] = {0x000000, 0xFFFFFF, 0xFF2020, 0xFF8C00, 0xFFE020, 0x40E040, 0x00A060, 0x00E0FF,
+                                   0x2060FF, 0x8040FF, 0xFF40C0, 0xFFB0C0, 0x8B4513, 0x808080, 0x404040, 0x203040};
+inline uint8_t dessin[1024];
+inline void rendreDessin() { for (int i = 0; i < 1024; i++) px(i % 32, i / 32, PAL16[dessin[i] & 15]); }
+inline void remplirDessin(int x, int y, uint8_t c) {      // remplissage de la zone de même couleur (pile simple)
+  if ((unsigned)x >= 32u || (unsigned)y >= 32u) return;
+  const uint8_t a = dessin[y * 32 + x];
+  if (a == c) return;
+  static uint16_t pile[1024]; int n = 0; pile[n++] = (uint16_t)(y * 32 + x);
+  while (n) { int p = pile[--n]; if (dessin[p] != a) continue; dessin[p] = c; int px_ = p % 32, py = p / 32;
+    if (px_ > 0 && n < 1024) pile[n++] = (uint16_t)(p - 1);
+    if (px_ < 31 && n < 1024) pile[n++] = (uint16_t)(p + 1);
+    if (py > 0 && n < 1024) pile[n++] = (uint16_t)(p - 32);
+    if (py < 31 && n < 1024) pile[n++] = (uint16_t)(p + 32);
+  }
+}
+inline void paquer(uint8_t* o) { for (int i = 0; i < 512; i++) o[i] = (uint8_t)((dessin[2 * i] & 15) | ((dessin[2 * i + 1] & 15) << 4)); }
+inline void depaquer(const uint8_t* o) { for (int i = 0; i < 512; i++) { dessin[2 * i] = o[i] & 15; dessin[2 * i + 1] = o[i] >> 4; } }
+// BMP 24 bits 32x32 de l'image courante (pour la carte SD) : 3126 octets
+#define LED_BMP_TAILLE 3126
+inline size_t bmpDepuis(const uint8_t* rvb, uint8_t* o) {
+  memset(o, 0, 54); o[0] = 'B'; o[1] = 'M'; uint32_t t = LED_BMP_TAILLE; memcpy(o + 2, &t, 4); o[10] = 54; o[14] = 40; o[18] = 32; o[22] = 32; o[26] = 1; o[28] = 24; uint32_t im = 3072; memcpy(o + 34, &im, 4);
+  for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) { const uint8_t* p = rvb + ((31 - y) * 32 + x) * 3; uint8_t* q = o + 54 + (y * 32 + x) * 3; q[0] = p[2]; q[1] = p[1]; q[2] = p[0]; }
+  return LED_BMP_TAILLE;
+}
+
 // ---------------------------------------------------------------- PNG minimal (RVB 8 bits, zlib en blocs « stockés »)
 inline uint32_t crcTab[256]; inline bool crcPret = false;
 inline void crcInit() { if (crcPret) return; for (uint32_t n = 0; n < 256; n++) { uint32_t c = n; for (int k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1); crcTab[n] = c; } crcPret = true; }
@@ -337,26 +608,38 @@ void autoriserCors();      // défini plus loin dans le programme principal
 namespace led {
 
 enum { LE_ARRET = 0, LE_CHERCHE, LE_CONNEXION, LE_CONNECTE, LE_INTROUVABLE };
-enum { MO_HORLOGE = 0, MO_METEO, MO_COMPAGNON, MO_TEXTE, MO_IMAGE, MO_ETEINT, MO_NB };
-inline const char* const NOMS_MODES[MO_NB] = {"horloge", "meteo", "compagnon", "texte", "image", "eteint"};
-inline const char* const LIB_MODES[MO_NB] = {"Horloge", "Météo", "Compagnon", "Texte", "Image", "Éteint"};
+// numéros gardés en mémoire : les 6 premiers ne changent jamais (versions 3.1.47 à 3.1.50)
+enum { MO_HORLOGE = 0, MO_METEO, MO_COMPAGNON, MO_TEXTE, MO_IMAGE, MO_ETEINT, MO_SON, MO_BILLE, MO_DESSIN,
+       MO_FEU, MO_PLUIE, MO_COULEURS, MO_ETOILES, MO_PSYCHE, MO_CODE, MO_PLASMA, MO_COEUR, MO_VAGUES, MO_NB };
+inline const char* const NOMS_MODES[MO_NB] = {"horloge", "meteo", "compagnon", "texte", "image", "eteint", "son", "bille", "dessin",
+                                              "feu", "pluie", "couleurs", "etoiles", "psyche", "code", "plasma", "coeur", "vagues"};
+inline const char* const LIB_MODES[MO_NB] = {"Horloge", "Météo", "Compagnon", "Texte", "Image", "Éteint", "Son", "Bille", "Dessin",
+                                             "Feu", "Pluie", "Couleurs", "Étoiles", "Psyché", "Code", "Plasma", "Cœur", "Vagues"};
+inline const uint8_t ORDRE_MODES[MO_NB] = {MO_HORLOGE, MO_METEO, MO_COMPAGNON, MO_TEXTE, MO_IMAGE, MO_DESSIN, MO_SON, MO_BILLE, MO_FEU,
+                                           MO_PLUIE, MO_COULEURS, MO_ETOILES, MO_PSYCHE, MO_CODE, MO_PLASMA, MO_COEUR, MO_VAGUES, MO_ETEINT};
 #define LED_UUID_ECRIT "0000fa02-0000-1000-8000-00805f9b34fb"
 #define LED_UUID_NOTIF "0000fa03-0000-1000-8000-00805f9b34fb"
 #define LED_TAMPON 16400      // PNG reçu : 16 Ko au plus ; trame = PNG + 15 octets
 
 // ---- état partagé entre la boucle principale et la tâche Bluetooth (valeurs simples, volatiles)
 inline volatile int etat = LE_ARRET;
-inline volatile bool voulu = false;            // le Bluetooth est demandé (gardé en mémoire permanente)
-inline volatile bool chercherVite = false;     // « Chercher l'écran » : on oublie les pauses et on refait une recherche par le nom
+inline volatile bool voulu = false;            // reconnexion automatique demandée (gardée en mémoire permanente)
 inline volatile bool renvoyer = true;          // la tâche demande que l'image courante soit renvoyée (connexion, échec)
 inline volatile bool adresseNouvelle = false;  // la tâche a trouvé un écran : la boucle garde son adresse
+inline volatile bool oubliFait = false;        // « Oublier » : la boucle efface l'adresse gardée
 inline volatile uint32_t nbImages = 0, nbErreurs = 0;
 inline volatile int lumVoulue = 80;            // 0..100
 inline volatile bool lumAEnvoyer = false;
-inline char nomEcran[24] = "", adrEcran[20] = "", erreurTxt[40] = "";
+inline char nomEcran[24] = "", adrEcran[20] = "", erreurTxt[48] = "";
 inline volatile uint8_t typeAdr = 0;
 inline uint8_t mode = MO_HORLOGE;
 inline char texteDefil[130] = "BONJOUR"; inline uint32_t couleurTexte = LED_RVB(0, 255, 120);
+
+// ---- appareils vus pendant la dernière recherche (rangés : écrans LED d'abord, puis par force du signal)
+struct Vu { char nom[24]; char adr[20]; uint8_t type; int8_t rssi; bool led; };
+#define LED_NVUS 10
+inline Vu vus[LED_NVUS]; inline volatile int nbVus = 0, nbTotal = -1;      // nbTotal : -1 = jamais cherché
+inline volatile bool balayage = false;
 
 // ---- tampons (alloués seulement au premier besoin, de préférence en PSRAM)
 inline uint8_t* tampon(size_t n) {
@@ -367,7 +650,7 @@ inline uint8_t *slot = nullptr, *envoi = nullptr, *travail = nullptr;      // sl
 inline size_t slotN = 0; inline volatile bool slotNouveau = false;
 inline SemaphoreHandle_t mtx = nullptr; inline QueueHandle_t file = nullptr; inline EventGroupHandle_t evt = nullptr;
 inline TaskHandle_t tache = nullptr;
-enum { C_CHERCHER = 1 };
+enum { C_CHERCHER = 1, C_CONNECTER, C_DECO, C_OUBLIER };
 struct Cmd { uint8_t t; int16_t v; };
 
 // ---------------------------------------------------------------- Bluetooth : tout se passe dans la tâche
@@ -415,16 +698,27 @@ inline void envoyerLum() {
   if (ecrireBle(c, 5, avecReponse)) { attendre(EV_LUM, 3000); vTaskDelay(pdMS_TO_TICKS(200)); }
 }
 inline bool nomEcranOk(const std::string& n) { return n.size() > 8 && n.compare(0, 8, "LED_BLE_") == 0; }
+inline bool nomLed(const std::string& n) {      // LED_BLE_..., ou un nom qui contient « LED »
+  if (nomEcranOk(n)) return true;
+  for (size_t i = 0; i + 2 < n.size(); i++) if ((n[i] | 32) == 'l' && (n[i + 1] | 32) == 'e' && (n[i + 2] | 32) == 'd') return true;
+  return false;
+}
 
+// demandes en attente (posées par la file de commandes, lues seulement par la tâche)
+inline bool pScan = false, pDeco = false, pOubli = false; inline int pCo = -2;      // pCo : -2 aucune, -1 le meilleur écran, sinon le numéro dans la liste
 inline void traiterCmds(bool bloquer) {
-  Cmd c;
-  if (xQueueReceive(file, &c, bloquer ? pdMS_TO_TICKS(100) : 0) == pdTRUE) {
-    if (c.t == C_CHERCHER) chercherVite = true;
-    while (xQueueReceive(file, &c, 0) == pdTRUE) if (c.t == C_CHERCHER) chercherVite = true;
+  Cmd c; TickType_t w = bloquer ? pdMS_TO_TICKS(100) : 0;
+  while (xQueueReceive(file, &c, w) == pdTRUE) {
+    w = 0;
+    if (c.t == C_CHERCHER) pScan = true;
+    else if (c.t == C_CONNECTER) pCo = c.v;
+    else if (c.t == C_DECO) { pDeco = true; pCo = -2; }
+    else if (c.t == C_OUBLIER) { pOubli = true; pCo = -2; }
   }
 }
-// pause découpée en tranches : une demande de recherche l'interrompt
-inline void pause(uint32_t ms) { uint32_t fin = millis() + ms; while ((int32_t)(fin - millis()) > 0 && !chercherVite) traiterCmds(true); }
+inline bool enAttente() { return pScan || pDeco || pOubli || pCo != -2; }
+// pause découpée en tranches : une demande l'interrompt
+inline void pause(uint32_t ms) { uint32_t fin = millis() + ms; while ((int32_t)(fin - millis()) > 0 && !enAttente()) traiterCmds(true); }
 
 inline bool initBle() {
   static bool ok = false; if (ok) return true;
@@ -434,55 +728,89 @@ inline bool initBle() {
   ok = true; erreurTxt[0] = 0; return true;
 }
 
-inline bool seConnecter(int& echecsDirects) {
-  etat = LE_CHERCHE;
-  NimBLEAddress adr; bool trouve = false; std::string nom;
-  if (adrEcran[0] && !chercherVite && echecsDirects < 2) {
-    adr = NimBLEAddress(std::string(adrEcran), typeAdr); trouve = true; nom = nomEcran;
-  } else {
-    chercherVite = false;
-    NimBLEScan* sc = NimBLEDevice::getScan();
-    sc->setActiveScan(true); sc->setInterval(100); sc->setWindow(90);
-    NimBLEScanResults r = sc->getResults(7000, false);
-    int meilleur = -1000;
-    for (int i = 0; i < r.getCount(); i++) {
-      const NimBLEAdvertisedDevice* d = r.getDevice(i); if (!d) continue;
-      std::string n = d->getName(); if (!nomEcranOk(n)) continue;
-      int rssi = d->getRSSI(); if (!trouve || rssi > meilleur) { meilleur = rssi; adr = d->getAddress(); nom = n; trouve = true; }
-    }
-    sc->clearResults();
-    if (!trouve) { strcpy(erreurTxt, "Écran introuvable"); etat = LE_INTROUVABLE; return false; }
-    echecsDirects = 0;
+// recherche de 6 secondes : tous les appareils vus sont gardés (les 10 premiers)
+inline void balayer() {
+  balayage = true;
+  NimBLEScan* sc = NimBLEDevice::getScan();
+  sc->setActiveScan(true); sc->setInterval(100); sc->setWindow(90);
+  NimBLEScanResults r = sc->getResults(6000, false);
+  static Vu tmp[LED_NVUS]; int n = 0; const int tot = r.getCount();
+  for (int i = 0; i < tot; i++) {
+    const NimBLEAdvertisedDevice* d = r.getDevice(i); if (!d) continue;
+    Vu v; std::string nm = d->getName(), ad = d->getAddress().toString();
+    v.led = nomLed(nm); int rs = d->getRSSI(); v.rssi = (int8_t)(rs < -127 ? -127 : (rs > 0 ? 0 : rs)); v.type = d->getAddress().getType();
+    if (nm.empty()) snprintf(v.nom, sizeof(v.nom), "sans nom %s", ad.size() > 9 ? ad.c_str() + 9 : ad.c_str()); else { strncpy(v.nom, nm.c_str(), sizeof(v.nom) - 1); v.nom[sizeof(v.nom) - 1] = 0; }
+    strncpy(v.adr, ad.c_str(), sizeof(v.adr) - 1); v.adr[sizeof(v.adr) - 1] = 0;
+    const int note = (v.led ? 1000 : 0) + v.rssi;
+    int pos = n; while (pos > 0 && ((tmp[pos - 1].led ? 1000 : 0) + tmp[pos - 1].rssi) < note) pos--;
+    if (pos >= LED_NVUS) continue;
+    int fin = n < LED_NVUS ? n : LED_NVUS - 1; for (int j = fin; j > pos; j--) tmp[j] = tmp[j - 1];
+    tmp[pos] = v; if (n < LED_NVUS) n++;
   }
+  sc->clearResults();
+  if (xSemaphoreTake(mtx, pdMS_TO_TICKS(500)) == pdTRUE) { memcpy(vus, tmp, sizeof(Vu) * n); nbVus = n; nbTotal = tot; xSemaphoreGive(mtx); }
+  balayage = false;
+}
+inline int meilleurEcran() { for (int i = 0; i < nbVus; i++) if (vus[i].led) return i; return -1; }
+
+inline bool connecterA(const NimBLEAddress& adr, const char* nom) {
   etat = LE_CONNEXION;
   if (!cli) { cli = NimBLEDevice::createClient(); if (!cli) { strcpy(erreurTxt, "Mémoire insuffisante"); etat = LE_INTROUVABLE; return false; } cli->setConnectTimeout(8000); }
   if (cli->isConnected()) cli->disconnect();
-  if (!cli->connect(adr)) { echecsDirects++; strcpy(erreurTxt, "Connexion refusée"); etat = LE_INTROUVABLE; return false; }
+  if (!cli->connect(adr)) { strcpy(erreurTxt, "Connexion refusée par l'appareil"); etat = LE_INTROUVABLE; return false; }
   chW = chN = nullptr;
   NimBLEUUID uW(LED_UUID_ECRIT), uN(LED_UUID_NOTIF);
   const std::vector<NimBLERemoteService*>& sv = cli->getServices(true);
   for (NimBLERemoteService* s : sv) { if (!chW) chW = s->getCharacteristic(uW); if (!chN) chN = s->getCharacteristic(uN); }
-  if (!chW || !chN || !chN->subscribe(true, surNotif, true)) { strcpy(erreurTxt, "Ce n'est pas le bon écran"); cli->disconnect(); chW = chN = nullptr; etat = LE_INTROUVABLE; echecsDirects++; return false; }
+  if (!chW || !chN || !chN->subscribe(true, surNotif, true)) { strcpy(erreurTxt, "Cet appareil n'est pas un écran LED"); cli->disconnect(); chW = chN = nullptr; etat = LE_INTROUVABLE; return false; }
   uint16_t mtu = cli->getMTU(); taille = mtu > 23 ? (uint16_t)(mtu - 3) : 20; if (taille > 509) taille = 509;
-  if (!poigneeDeMain()) { strcpy(erreurTxt, "Pas de réponse de l'écran"); cli->disconnect(); etat = LE_INTROUVABLE; return false; }
-  strncpy(nomEcran, nom.c_str(), sizeof(nomEcran) - 1); nomEcran[sizeof(nomEcran) - 1] = 0;
+  if (!poigneeDeMain()) { strcpy(erreurTxt, "L'écran ne répond pas"); cli->disconnect(); etat = LE_INTROUVABLE; return false; }
+  strncpy(nomEcran, nom, sizeof(nomEcran) - 1); nomEcran[sizeof(nomEcran) - 1] = 0;
   std::string as = adr.toString(); strncpy(adrEcran, as.c_str(), sizeof(adrEcran) - 1); adrEcran[sizeof(adrEcran) - 1] = 0;
   typeAdr = adr.getType(); adresseNouvelle = true;
-  erreurTxt[0] = 0; echecsDirects = 0; lumAEnvoyer = true; renvoyer = true; etat = LE_CONNECTE;
+  erreurTxt[0] = 0; lumAEnvoyer = true; renvoyer = true; etat = LE_CONNECTE;
   return true;
+}
+inline bool connecterVu(int k) { if (k < 0 || k >= nbVus) return false; Vu v = vus[k]; return connecterA(NimBLEAddress(std::string(v.adr), v.type), v.nom); }
+// reconnexion automatique : l'écran gardé (deux essais), sinon une recherche d'écran par le nom
+inline bool seConnecter(int& echecsDirects) {
+  etat = LE_CHERCHE;
+  if (adrEcran[0] && echecsDirects < 2) {
+    char nom[24]; strncpy(nom, nomEcran, sizeof(nom)); nom[sizeof(nom) - 1] = 0;
+    if (connecterA(NimBLEAddress(std::string(adrEcran), typeAdr), nom)) { echecsDirects = 0; return true; }
+    echecsDirects++; return false;
+  }
+  balayer(); echecsDirects = 0;
+  const int k = meilleurEcran();
+  if (k < 0) { strcpy(erreurTxt, "Écran introuvable"); etat = LE_INTROUVABLE; return false; }
+  return connecterVu(k);
 }
 
 inline void tacheBle(void*) {
   int echecsDirects = 0, echecsImg = 0; uint32_t attente = 2000, dernierImg = 0;
   for (;;) {
     traiterCmds(false);
-    if (!initBle()) { etat = LE_INTROUVABLE; pause(30000); continue; }
-    if (!cli || !cli->isConnected()) {
-      if (etat == LE_CONNECTE) { etat = LE_CHERCHE; renvoyer = true; }
-      bool force = chercherVite;
+    if (!initBle()) { etat = LE_INTROUVABLE; pause(30000); pScan = false; pCo = -2; continue; }
+    const bool co = cli && cli->isConnected();
+    if (!co && etat == LE_CONNECTE) { etat = voulu ? LE_CHERCHE : LE_ARRET; renvoyer = true; }
+    if (pOubli || pDeco) {
+      const bool oubli = pOubli; pOubli = pDeco = false;
+      if (co) cli->disconnect();
+      if (oubli) { adrEcran[0] = 0; nomEcran[0] = 0; oubliFait = true; }
+      etat = LE_ARRET; erreurTxt[0] = 0; continue;
+    }
+    if (pScan) { pScan = false; erreurTxt[0] = 0; balayer(); continue; }
+    if (pCo != -2) {
+      int k = pCo; pCo = -2; erreurTxt[0] = 0;
+      if (k < 0 || k >= nbVus) { if (meilleurEcran() < 0) { etat = LE_CHERCHE; balayer(); } k = meilleurEcran(); }
+      if (k < 0) { strcpy(erreurTxt, "Aucun écran LED trouvé"); etat = LE_INTROUVABLE; continue; }
+      if (connecterVu(k)) { attente = 2000; echecsImg = 0; dernierImg = 0; echecsDirects = 0; }
+      continue;
+    }
+    if (!co) {
+      if (!voulu) { if (etat != LE_INTROUVABLE) etat = LE_ARRET; traiterCmds(true); continue; }
       if (seConnecter(echecsDirects)) { attente = 2000; echecsImg = 0; dernierImg = 0; continue; }
       nbErreurs = nbErreurs + 1;
-      if (force) attente = 2000;
       pause(attente); if (attente < 300000u) attente *= 2; if (attente > 300000u) attente = 300000u;      // pauses croissantes : 2 s, 4 s ... 5 min
       continue;
     }
@@ -494,7 +822,7 @@ inline void tacheBle(void*) {
         bool ok = envoyerTrame(envoi, n);
         if (!ok) { ok = poigneeDeMain() && envoyerTrame(envoi, n); }      // une fois de plus, après une nouvelle poignée de main
         dernierImg = millis();
-        if (ok) { nbImages = nbImages + 1; echecsImg = 0; vTaskDelay(pdMS_TO_TICKS(200)); }
+        if (ok) { nbImages = nbImages + 1; echecsImg = 0; vTaskDelay(pdMS_TO_TICKS(120)); }
         else {
           nbErreurs = nbErreurs + 1; renvoyer = true; echecsImg++;
           if (echecsImg >= 2 && !avecReponse) avecReponse = true;      // repli : écriture avec réponse
@@ -508,14 +836,14 @@ inline void tacheBle(void*) {
 }
 
 // ---------------------------------------------------------------- côté boucle principale : images, modes, commandes
-inline M5Canvas* apercu = nullptr;      // 32x32 : aperçu agrandi sur la page, et décodage des PNG reçus
+inline M5Canvas* apercu = nullptr;      // 32x32 : aperçu agrandi sur la page, et décodage des images reçues
 inline uint8_t* fbRecu = nullptr;       // dernière image reçue (3072 octets)
 inline bool recuValide = false;
 inline uint32_t crcDepose = 0; inline bool rafraichir = true;
 inline uint32_t tImage = 0; inline int decal = 0; inline int cleMinute = -1, cleMeteo = -1000;
 inline int evType = EVL_AUCUN; inline uint32_t evFin = 0;
 inline uint32_t sauveLe = 0; inline bool initFait = false;
-inline int nbRend = 0;
+inline bool dessinSale = true;
 
 inline bool preparer() {      // réserve ce qu'il faut, une seule fois, au premier besoin
   if (!mtx) mtx = xSemaphoreCreateMutex();
@@ -535,7 +863,11 @@ inline void demarrerTache() {
 }
 inline void activer() { if (!voulu) { voulu = true; prefs.putBool("ledon", true); } demarrerTache(); }
 inline void commande(uint8_t t, int v = 0) { if (!file) return; Cmd c = {t, (int16_t)v}; xQueueSend(file, &c, 0); }
-inline void chercher() { activer(); chercherVite = true; commande(C_CHERCHER); }
+inline void chercherListe() { demarrerTache(); commande(C_CHERCHER); }                // la liste seulement
+inline void connecter(int k = -1) { activer(); commande(C_CONNECTER, k); }            // l'appareil n° k de la liste, ou le meilleur écran
+inline void chercher() { connecter(-1); }                                             // ancienne commande « chercher » (PC, téléphone) : trouve et se connecte
+inline void deconnecter() { if (voulu) { voulu = false; prefs.putBool("ledon", false); } if (tache) commande(C_DECO); else etat = LE_ARRET; }
+inline void oublier() { if (voulu) { voulu = false; prefs.putBool("ledon", false); } if (tache) commande(C_OUBLIER); else { adrEcran[0] = 0; nomEcran[0] = 0; oubliFait = true; } }
 
 inline void majApercu() {      // recopie l'image courante dans le petit écran du Core2
   if (!apercu) return;
@@ -544,7 +876,7 @@ inline void majApercu() {      // recopie l'image courante dans le petit écran 
 // l'image du tampon fb est prête : aperçu, puis dépôt pour la tâche (jamais deux fois la même)
 inline void publier() {
   majApercu();
-  if (!voulu || !slot) return;
+  if (!slot || etat != LE_CONNECTE) return;
   static uint8_t png[3300];
   size_t n = pngDepuis(fb, png); uint32_t c = crc32(png, n);
   if (c == crcDepose && !renvoyer) return;
@@ -554,7 +886,7 @@ inline void publier() {
 }
 inline void fixerMode(int m) {
   if (m < 0 || m >= MO_NB) return;
-  mode = (uint8_t)m; rafraichir = true; decal = 0; cleMinute = -1; cleMeteo = -1000; sauveLe = millis() + 2000; if (!sauveLe) sauveLe = 1;
+  mode = (uint8_t)m; rafraichir = true; decal = 0; cleMinute = -1; cleMeteo = -1000; dessinSale = true; sauveLe = millis() + 2000; if (!sauveLe) sauveLe = 1;
 }
 inline void fixerLum(int v) { if (v < 0) v = 0; if (v > 100) v = 100; lumVoulue = v; lumAEnvoyer = true; sauveLe = millis() + 2000; if (!sauveLe) sauveLe = 1; }
 inline void evenement(int e) { evType = e; evFin = millis() + 3000; if (mode == MO_COMPAGNON) rafraichir = true; }
@@ -566,6 +898,13 @@ inline int humeurActuelle() {
 }
 
 // image reçue (PNG 32x32 de n'importe quel type) : on la décode puis on la renvoie en PNG simple
+inline void depuisApercu() {      // l'aperçu 32x32 (où l'on vient de dessiner une image) devient l'image reçue
+  for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
+    uint16_t c = apercu->readPixel(x, y); uint8_t r = (c >> 11) & 31, g = (c >> 5) & 63, b = c & 31, *p = fbRecu + (y * 32 + x) * 3;
+    p[0] = (uint8_t)((r << 3) | (r >> 2)); p[1] = (uint8_t)((g << 2) | (g >> 4)); p[2] = (uint8_t)((b << 3) | (b >> 2));
+  }
+  recuValide = true;
+}
 inline const char* afficherPng(const uint8_t* d, size_t n) {
   if (n < 33 || memcmp(d, "\x89PNG\r\n\x1a\n", 8) != 0) return "Ce n'est pas un PNG";
   uint32_t w = ((uint32_t)d[16] << 24) | ((uint32_t)d[17] << 16) | ((uint32_t)d[18] << 8) | d[19];
@@ -574,11 +913,7 @@ inline const char* afficherPng(const uint8_t* d, size_t n) {
   if (!preparer() || !apercu) return "Mémoire insuffisante";
   apercu->fillScreen(0);
   if (!apercu->drawPng(d, (uint32_t)n, 0, 0)) return "PNG illisible";
-  for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
-    uint16_t c = apercu->readPixel(x, y); uint8_t r = (c >> 11) & 31, g = (c >> 5) & 63, b = c & 31, *p = fbRecu + (y * 32 + x) * 3;
-    p[0] = (uint8_t)((r << 3) | (r >> 2)); p[1] = (uint8_t)((g << 2) | (g >> 4)); p[2] = (uint8_t)((b << 3) | (b >> 2));
-  }
-  recuValide = true; activer(); fixerMode(MO_IMAGE); return nullptr;
+  depuisApercu(); activer(); fixerMode(MO_IMAGE); return nullptr;
 }
 inline const char* afficherRvb(const uint8_t* d, size_t n) {
   if (n != 3072) return "Il faut 3072 octets (32 x 32 x 3)";
@@ -586,7 +921,8 @@ inline const char* afficherRvb(const uint8_t* d, size_t n) {
   memcpy(fbRecu, d, 3072); recuValide = true; activer(); fixerMode(MO_IMAGE); return nullptr;
 }
 
-inline void rendre() {      // fabrique l'image du mode courant dans fb ; rend true si on a quelque chose à publier
+inline float niveauMicro() { float v = log10f(1.0f + W.niveauSon) / 3.9f; return v < 0 ? 0 : (v > 1 ? 1 : v); }      // 0 à 1 (environ 8000 = 1)
+inline void rendre() {      // fabrique l'image du mode courant dans fb, puis la publie
   const uint32_t m = millis();
   struct tm tm; bool heureOk = getLocalTime(&tm, 0);
   switch (mode) {
@@ -598,10 +934,10 @@ inline void rendre() {      // fabrique l'image du mode courant dans fb ; rend t
       int cle = W.meteoValide ? ((int)lroundf(W.temperature) * 100 + W.codeMeteo + 5000) : -1;
       if (cle == cleMeteo && !rafraichir) return; cleMeteo = cle; rafraichir = false;
       rendreMeteo(W.meteoValide, W.temperature, W.codeMeteo); break; }
-    case MO_COMPAGNON: {
+    case MO_COMPAGNON: {      // le personnage affiché sur le Core2 (Bulle, Enclume, Savant, Nano), avec son humeur et ses réactions
       if (m - tImage < 500 && !rafraichir) return; rafraichir = false;
       if (evType != EVL_AUCUN && (int32_t)(m - evFin) > 0) evType = EVL_AUCUN;
-      rendreCorbeau(humeurActuelle(), m, evType); break; }
+      rendrePerso(FA.forme, (int)phase(), humeurActuelle(), m, evType, LED_RVB(FA.r, FA.g, FA.b)); break; }
     case MO_TEXTE: {
       int w = largTexte(texteDefil, 2);
       if (w <= 32) { if (!rafraichir) return; rafraichir = false; }
@@ -610,36 +946,50 @@ inline void rendre() {      // fabrique l'image du mode courant dans fb ; rend t
     case MO_IMAGE: {
       if (!rafraichir) return; rafraichir = false;
       if (recuValide && fbRecu) memcpy(fb, fbRecu, 3072); else rendreMot("IMAGE", LED_RVB(160, 160, 200)); break; }
-    default: {
-      if (!rafraichir) return; rafraichir = false; effacer(0); break; }
+    case MO_DESSIN: {
+      if (!dessinSale && !rafraichir) return; if (m - tImage < 300 && !rafraichir) return; dessinSale = false; rafraichir = false;
+      rendreDessin(); break; }
+    case MO_SON: { if (m - tImage < 450 && !rafraichir) return; rafraichir = false; rendreSon(niveauMicro()); break; }
+    case MO_BILLE: { if (m - tImage < 450 && !rafraichir) return; rafraichir = false; rendreBille(-ax, ay, m); break; }
+    case MO_ETEINT: { if (!rafraichir) return; rafraichir = false; effacer(0); break; }
+    default: { if (m - tImage < 480 && !rafraichir) return; rafraichir = false; rendreAnim(mode - MO_FEU, m); break; }      // animations
   }
   tImage = m; publier();
 }
 
+inline void sauverDessin(int s) { uint8_t b[512]; paquer(b); char k[8]; snprintf(k, sizeof(k), "ledd%d", s); prefs.putBytes(k, b, 512); }
+inline bool chargerDessin(int s) { uint8_t b[512]; char k[8]; snprintf(k, sizeof(k), "ledd%d", s); if (prefs.getBytes(k, b, 512) != 512) return false; depaquer(b); dessinSale = true; return true; }
+inline bool dessinGarde(int s) { char k[8]; snprintf(k, sizeof(k), "ledd%d", s); return prefs.isKey(k); }
+bool sdGarderBmp(const uint8_t* rvb);      // carte_sd.h : copie du dessin sur la carte SD (si elle est là)
+
+inline uint8_t onglet = 255;      // page « Écran LED » : 0 Liaison, 1 Modes, 2 Dessin (255 = pas encore choisi)
 // appelée à chaque tour de la boucle : ne fait rien tant que l'écran LED n'est ni demandé ni affiché sur le Core2
 inline void tick() {
   if (!initFait) return;
   const uint32_t m = millis();
   if (adresseNouvelle) { adresseNouvelle = false; prefs.putString("ledad", adrEcran); prefs.putString("ledno", nomEcran); prefs.putUChar("ledat", typeAdr); }
-  if (sauveLe && (int32_t)(m - sauveLe) > 0) { sauveLe = 0; prefs.putUChar("ledmo", mode); prefs.putUChar("ledlu", (uint8_t)lumVoulue); }
-  if (!voulu && page != 36) return;
+  if (oubliFait) { oubliFait = false; prefs.remove("ledad"); prefs.remove("ledno"); prefs.remove("ledat"); }
+  if (sauveLe && (int32_t)(m - sauveLe) > 0) { sauveLe = 0; prefs.putUChar("ledmo", mode); prefs.putUChar("ledlu", (uint8_t)lumVoulue); if (mode == MO_DESSIN) sauverDessin(0); }
+  if (etat != LE_CONNECTE && page != 36) return;
   static uint32_t t0 = 0; if (m - t0 < 100) return; t0 = m;
-  if (voulu && !apercu) preparer();
-  if (!apercu && page == 36) preparer();
-  if (renvoyer && voulu) { renvoyer = false; crcDepose = 0; rafraichir = true; }
+  if (!apercu) preparer();
+  if (renvoyer && etat == LE_CONNECTE) { renvoyer = false; crcDepose = 0; rafraichir = true; }
   rendre();
 }
 
 // ---------------------------------------------------------------- commandes (USB série et Wi-Fi)
 inline void jsonEtat(char* o, size_t n) {
   const char* e = etat == LE_CONNECTE ? "connecte" : (etat == LE_ARRET ? "arret" : (etat == LE_INTROUVABLE ? "introuvable" : "cherche"));
-  snprintf(o, n, "{\"connecte\":%s,\"etat\":\"%s\",\"nom\":\"%s\",\"adresse\":\"%s\",\"taille\":\"32x32\",\"mode\":\"%s\",\"lum\":%d,\"images\":%u,\"erreurs\":%u,\"version\":\"1\"}",
+  snprintf(o, n, "{\"connecte\":%s,\"etat\":\"%s\",\"nom\":\"%s\",\"adresse\":\"%s\",\"taille\":\"32x32\",\"mode\":\"%s\",\"lum\":%d,\"images\":%u,\"erreurs\":%u,\"version\":\"2\"}",
            etat == LE_CONNECTE ? "true" : "false", e, nomEcran, adrEcran, NOMS_MODES[mode], (int)lumVoulue, (unsigned)nbImages, (unsigned)nbErreurs);
 }
 inline int indexMode(const char* s) {
   char b[16]; size_t i = 0; for (; s[i] && s[i] != ' ' && i < 15; i++) b[i] = (char)tolower((unsigned char)s[i]); b[i] = 0;
-  if (!strcmp(b, "meteo") || !strcmp(b, "météo")) return MO_METEO;
-  if (!strcmp(b, "eteint") || !strcmp(b, "éteint")) return MO_ETEINT;
+  if (!strcmp(b, "météo")) return MO_METEO;
+  if (!strcmp(b, "éteint")) return MO_ETEINT;
+  if (!strcmp(b, "étoiles")) return MO_ETOILES;
+  if (!strcmp(b, "psyché")) return MO_PSYCHE;
+  if (!strcmp(b, "cœur")) return MO_COEUR;
   for (int k = 0; k < MO_NB; k++) if (!strcmp(b, NOMS_MODES[k])) return k;
   return -1;
 }
@@ -679,6 +1029,7 @@ inline bool traiterLigne(char* l, char* rep, size_t nrep) {
   if (!strcmp(mot, "MODE")) { int m = indexMode(arg); if (m < 0) { snprintf(rep, nrep, "mode inconnu"); return false; } activer(); fixerMode(m); snprintf(rep, nrep, "%s", NOMS_MODES[m]); return true; }
   if (!strcmp(mot, "LUM")) { if (!*arg) { snprintf(rep, nrep, "valeur manquante"); return false; } activer(); fixerLum(atoi(arg)); snprintf(rep, nrep, "%d", (int)lumVoulue); return true; }
   if (!strcmp(mot, "CHERCHER")) { chercher(); return true; }
+  if (!strcmp(mot, "DECO")) { deconnecter(); return true; }
   snprintf(rep, nrep, "commande inconnue"); return false;
 }
 
@@ -763,53 +1114,152 @@ inline void init() {
   String a = prefs.getString("ledad", ""), n = prefs.getString("ledno", "");
   strncpy(adrEcran, a.c_str(), sizeof(adrEcran) - 1); strncpy(nomEcran, n.c_str(), sizeof(nomEcran) - 1); typeAdr = prefs.getUChar("ledat", 0);
   Serial.end(); Serial.setRxBufferSize(8192); Serial.begin(115200);      // la liaison série reçoit jusqu'à 8 Ko par ligne : tampon agrandi
+  { uint8_t b[512]; if (prefs.getBytes("ledd0", b, 512) == 512) depaquer(b); }      // le dessin en cours (gardé tout seul)
   initFait = true;
   if (voulu) demarrerTache();
 }
 
-// ---------------------------------------------------------------- page « Écran LED » (page 36)
-inline void dessinerPage() {
-  cadrePage("Écran LED");
+// ---------------------------------------------------------------- page « Écran LED » (page 36) : onglets Liaison, Modes, Dessin
+inline Vu vusUI[LED_NVUS]; inline int nbVusUI = 0, nbTotalUI = -1, selUI = -1;
+inline uint8_t coulDessin = 1; inline bool gomme = false, remplir = false, garder = false;
+inline const char* const TEXTES_PRETS[6] = {"BONJOUR", "BIENVENUE", "JE T'AIME", "SILENCE SVP", "OCCUPÉ", "BONNE NUIT"};
+inline uint8_t texteChoisi = 0;
+inline void ecrireLignes(const char* t, int x, int y, int w, int maxL) {      // texte coupé en lignes (police 12)
+  String s(t); int l = 0;
+  while (s.length() && l < maxL) {
+    int fin = s.length();
+    if (cv.textWidth(s) > w) { fin = 0; for (int i = 1; i <= (int)s.length(); i++) { if (i == (int)s.length() || s[i] == ' ') { if (cv.textWidth(s.substring(0, i)) <= w) fin = i; else break; } } if (fin == 0) fin = s.length() / 2; }
+    cv.drawString(s.substring(0, fin), x, y + l * 15); s = s.substring(fin); s.trim(); l++;
+  }
+}
+inline void bouton(int x, int y, int w, int h, const char* lib, uint16_t fond, bool actif = false, const lgfx::IFont* f = &fonts::lgfxJapanGothic_16) {
+  cv.fillRoundRect(x, y, w, h, 7, fond); if (actif) cv.drawRoundRect(x, y, w, h, 7, C(255, 255, 255));
+  cv.setFont(f); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString(lib, x + w / 2, y + h / 2 + 1); cv.setTextDatum(top_left);
+}
+inline const char* const ONGLETS[4] = {"Liaison", "Modes", "Dessin", "Retour"};
+inline void pageLiaison() {
   const uint16_t gris = C(150, 160, 210);
-  if (apercu) { cv.fillRect(6, 26, 134, 134, C(20, 22, 40)); apercu->pushRotateZoom(&cv, 73, 93, 0.0f, 4.0f, 4.0f); }
-  cv.drawRect(6, 26, 134, 134, C(0, 230, 255));
-  cv.setTextDatum(top_left); cv.setFont(&fonts::lgfxJapanGothic_16);
-  const char* e; uint16_t ce;
-  switch (etat) {
-    case LE_CONNECTE: e = "Connecté"; ce = C(120, 255, 150); break;
-    case LE_CHERCHE: e = "Je cherche..."; ce = C(255, 210, 110); break;
-    case LE_CONNEXION: e = "Connexion..."; ce = C(255, 210, 110); break;
-    case LE_INTROUVABLE: e = "Introuvable"; ce = C(255, 130, 110); break;
-    default: e = "Pas encore cherché"; ce = gris; break;
+  if (mtx && xSemaphoreTake(mtx, 0) == pdTRUE) { memcpy(vusUI, vus, sizeof(vus)); nbVusUI = nbVus; nbTotalUI = nbTotal; xSemaphoreGive(mtx); }
+  if (selUI >= nbVusUI) selUI = -1;
+  const char* e; uint16_t ce; char b[80];
+  if (balayage) { e = "Je cherche autour (6 s)..."; ce = C(255, 210, 110); }
+  else switch (etat) {
+    case LE_CONNECTE: snprintf(b, sizeof(b), "Connecté : %s", nomEcran); e = b; ce = C(120, 255, 150); break;
+    case LE_CHERCHE: e = "Je cherche l'écran..."; ce = C(255, 210, 110); break;
+    case LE_CONNEXION: e = "Connexion en cours..."; ce = C(255, 210, 110); break;
+    case LE_INTROUVABLE: e = "Pas connecté"; ce = C(255, 130, 110); break;
+    default: e = adrEcran[0] ? "Déconnecté" : "Aucun écran choisi"; ce = gris; break;
   }
-  cv.setTextColor(ce); cv.drawString(e, 148, 27);
+  cv.setFont(&fonts::lgfxJapanGothic_16); cv.setTextColor(ce); cv.drawString(e, 6, 50);
   cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(gris);
-  cv.drawString(nomEcran[0] ? nomEcran : "aucun écran gardé", 148, 46);
-  if (erreurTxt[0] && etat != LE_CONNECTE) { cv.setTextColor(C(255, 170, 130)); cv.drawString(erreurTxt, 148, 59); }
-  for (int k = 0; k < MO_NB; k++) {
-    int x = 148 + (k % 2) * 86, y = 76 + (k / 2) * 34; bool a = (mode == k);
-    cv.fillRoundRect(x, y, 80, 30, 8, a ? C(40, 150, 90) : C(52, 56, 96)); if (a) cv.drawRoundRect(x, y, 80, 30, 8, C(255, 255, 255));
-    cv.setFont(&fonts::lgfxJapanGothic_16); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString(LIB_MODES[k], x + 40, y + 15);
+  String msg;
+  if (balayage) msg = "Garde l'écran LED allumé, près du Core2.";
+  else if (etat == LE_CONNECTE) msg = "C'est bon ! Va dans Modes pour choisir ce qui s'affiche.";
+  else if (erreurTxt[0] && etat == LE_INTROUVABLE) msg = String(erreurTxt) + ". Ferme les applis de l'écran sur le téléphone, puis réessaie.";
+  else if (nbTotalUI == 0) msg = "Le Core2 ne voit aucun appareil Bluetooth. Redémarre-le, puis Chercher.";
+  else if (nbTotalUI > 0 && (nbVusUI == 0 || !vusUI[0].led)) { snprintf(b, sizeof(b), "Je vois %d appareils, aucun écran LED.", (int)nbTotalUI); msg = String(b) + " Ferme les applis Écran LED et d'origine du téléphone (elles le gardent), débranche et rebranche l'écran, puis Chercher."; }
+  else if (nbVusUI > 0) msg = "Touche ton écran dans la liste, puis Se connecter.";
+  else msg = adrEcran[0] ? String("Écran gardé : ") + nomEcran + ". Se connecter pour le reprendre." : String("Touche Chercher : je liste tout ce que je vois.");
+  cv.setTextColor(etat == LE_INTROUVABLE ? C(255, 170, 130) : gris); ecrireLignes(msg.c_str(), 6, 70, 308, 2);
+  cv.drawRect(4, 102, 202, 134, C(60, 70, 120));
+  if (!nbVusUI) { cv.setTextColor(C(110, 115, 150)); cv.drawString(nbTotalUI < 0 ? "La liste apparaît ici" : "Rien de trouvé", 12, 112); }
+  for (int i = 0; i < nbVusUI && i < 6; i++) {
+    const Vu& v = vusUI[i]; const int y = 104 + i * 22; const bool s = (i == selUI) || (selUI < 0 && v.led && i == 0);
+    if (s) cv.fillRoundRect(6, y, 198, 20, 5, C(40, 110, 80));
+    cv.setTextColor(v.led ? C(140, 255, 170) : C(220, 225, 240)); String n = v.nom; if (n.length() > 20) n = n.substring(0, 20); cv.drawString(n, 10, y + 4);
+    const int barres = v.rssi > -60 ? 4 : (v.rssi > -70 ? 3 : (v.rssi > -80 ? 2 : 1));
+    for (int k = 0; k < 4; k++) cv.fillRect(178 + k * 6, y + 15 - k * 3 - 3, 4, k * 3 + 3, k < barres ? C(120, 230, 255) : C(50, 55, 80));
   }
-  cv.setTextDatum(top_left);
-  cv.fillRoundRect(6, 166, 38, 34, 8, C(52, 56, 96)); cv.fillRoundRect(102, 166, 38, 34, 8, C(52, 56, 96));
-  cv.setFont(&fonts::lgfxJapanGothic_24); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255));
-  cv.drawString("-", 25, 183); cv.drawString("+", 121, 183);
-  char b[24]; snprintf(b, sizeof(b), "%d %%", (int)lumVoulue); cv.setFont(&fonts::lgfxJapanGothic_16); cv.drawString(b, 73, 183);
-  cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(top_left); cv.setTextColor(gris);
-  cv.drawString("Luminosité de l'écran", 148, 186);
-  snprintf(b, sizeof(b), "Images envoyées : %u", (unsigned)nbImages); cv.drawString(b, 148, 172);
-  boutonBas(4, 78, "Retour", C(52, 56, 96)); boutonBas(86, 232, "Chercher l'écran", C(50, 130, 80));
+  bouton(212, 102, 104, 30, "Chercher", C(52, 56, 96));
+  bouton(212, 136, 104, 30, "Se connecter", C(40, 140, 80));
+  bouton(212, 170, 104, 30, "Déconnecter", C(90, 70, 50));
+  bouton(212, 204, 104, 30, "Oublier", C(100, 45, 55));
+}
+inline void pageModes() {
+  const uint16_t gris = C(150, 160, 210);
+  if (apercu) { cv.fillRect(4, 48, 98, 98, C(20, 22, 40)); apercu->pushRotateZoom(&cv, 53, 97, 0.0f, 3.0f, 3.0f); }
+  cv.drawRect(4, 48, 98, 98, C(0, 230, 255));
+  bouton(4, 150, 30, 28, "-", C(52, 56, 96), false, &fonts::lgfxJapanGothic_24); bouton(72, 150, 30, 28, "+", C(52, 56, 96), false, &fonts::lgfxJapanGothic_24);
+  char b[24]; snprintf(b, sizeof(b), "%d %%", (int)lumVoulue); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString(b, 53, 164); cv.setTextDatum(top_left);
+  cv.setTextColor(gris); cv.drawString("Luminosité", 22, 181);
+  if (etat == LE_CONNECTE) { cv.setTextColor(C(120, 255, 150)); cv.drawString("Sur l'écran LED", 6, 199); snprintf(b, sizeof(b), "%u images", (unsigned)nbImages); cv.setTextColor(gris); cv.drawString(b, 6, 215); }
+  else { cv.setTextColor(C(255, 150, 120)); cv.drawString("Pas connecté :", 6, 199); cv.drawString("onglet Liaison", 6, 215); }
+  for (int k = 0; k < MO_NB; k++) {
+    const int md = ORDRE_MODES[k], x = 106 + (k % 3) * 70, y = 48 + (k / 3) * 31;
+    const char* lib = (md == MO_TEXTE && mode == MO_TEXTE) ? "Texte >" : LIB_MODES[md];
+    bouton(x, y, 66, 28, lib, mode == md ? C(40, 150, 90) : (md >= MO_FEU && md != MO_ETEINT ? C(70, 50, 100) : C(52, 56, 96)), mode == md, &fonts::lgfxJapanGothic_12);
+  }
+}
+inline void pageDessin() {
+  for (int i = 0; i < 1024; i++) { uint32_t c = PAL16[dessin[i] & 15]; cv.fillRect(4 + (i % 32) * 5, 48 + (i / 32) * 5, 5, 5, cv.color565((c >> 16) & 255, (c >> 8) & 255, c & 255)); }
+  cv.drawRect(3, 47, 162, 162, C(0, 230, 255));
+  for (int k = 0; k < 16; k++) {
+    const int x = 170 + (k % 4) * 37, y = 48 + (k / 4) * 22; uint32_t c = PAL16[k];
+    cv.fillRoundRect(x, y, 34, 20, 4, cv.color565((c >> 16) & 255, (c >> 8) & 255, c & 255));
+    if (k == coulDessin && !gomme) { cv.drawRoundRect(x - 1, y - 1, 36, 22, 4, C(255, 255, 255)); cv.drawRoundRect(x, y, 34, 20, 4, C(0, 0, 0)); }
+  }
+  bouton(170, 140, 70, 26, "Gomme", gomme ? C(40, 150, 90) : C(52, 56, 96), gomme, &fonts::lgfxJapanGothic_12);
+  bouton(244, 140, 70, 26, "Effacer", C(100, 45, 55), false, &fonts::lgfxJapanGothic_12);
+  bouton(170, 170, 70, 26, "Remplir", remplir ? C(40, 150, 90) : C(52, 56, 96), remplir, &fonts::lgfxJapanGothic_12);
+  bouton(244, 170, 70, 26, "Garder", garder ? C(200, 140, 40) : C(52, 56, 96), garder, &fonts::lgfxJapanGothic_12);
+  for (int s = 1; s <= 4; s++) { char b[4]; snprintf(b, sizeof(b), "%d", s); bouton(170 + (s - 1) * 37, 200, 34, 24, b, dessinGarde(s) ? C(40, 110, 140) : C(36, 38, 60), false, &fonts::lgfxJapanGothic_16); }
+  cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(C(150, 160, 210));
+  cv.drawString(garder ? "Touche 1 à 4 pour garder" : "1 à 4 : ouvrir un dessin", 170, 226);
+}
+inline void dessinerPage() {
+  if (onglet == 255) onglet = (etat == LE_CONNECTE || adrEcran[0]) ? 1 : 0;
+  cadrePage("Écran LED");
+  for (int k = 0; k < 4; k++) bouton(4 + k * 79, 25, 75, 20, ONGLETS[k], (k == onglet) ? C(0, 120, 160) : (k == 3 ? C(70, 40, 60) : C(36, 40, 76)), k == onglet, &fonts::lgfxJapanGothic_12);
+  if (onglet == 0) pageLiaison(); else if (onglet == 1) pageModes(); else pageDessin();
   pousser();
 }
+inline void toucherDessin(const m5::touch_detail_t& t) {
+  const int x = t.x, y = t.y;
+  if (x >= 4 && x < 164 && y >= 48 && y < 208 && (t.isPressed() || t.wasPressed())) {
+    const int gx = (x - 4) / 5, gy = (y - 48) / 5; const uint8_t c = gomme ? 0 : coulDessin;
+    if (remplir) { if (t.wasPressed()) remplirDessin(gx, gy, c); }
+    else { dessin[gy * 32 + gx] = c; }
+    dessinSale = true; if (mode != MO_DESSIN) fixerMode(MO_DESSIN); sauveLe = millis() + 3000; if (!sauveLe) sauveLe = 1;
+    return;
+  }
+  if (!t.wasPressed()) return;
+  if (x >= 170 && y >= 48 && y < 136) { int k = ((x - 170) / 37) + ((y - 48) / 22) * 4; if (k >= 0 && k < 16) { coulDessin = (uint8_t)k; gomme = false; bip(800, 20); } return; }
+  if (y >= 140 && y < 166) { if (x >= 170 && x < 240) gomme = !gomme; else if (x >= 244) { memset(dessin, 0, sizeof(dessin)); dessinSale = true; } bip(700, 30); return; }
+  if (y >= 170 && y < 196) { if (x >= 170 && x < 240) remplir = !remplir; else if (x >= 244) garder = !garder; bip(700, 30); return; }
+  if (y >= 200 && y < 224 && x >= 170) {
+    int s = (x - 170) / 37 + 1; if (s < 1 || s > 4) return;
+    if (garder) { sauverDessin(s); rendreDessin(); sdGarderBmp(fb); garder = false; bip(1200, 60); }
+    else if (chargerDessin(s)) { if (mode != MO_DESSIN) fixerMode(MO_DESSIN); bip(900, 40); } else bip(300, 60);
+  }
+}
 inline void toucher(const m5::touch_detail_t& t) {
+  if (onglet == 2 && t.y >= 46) { toucherDessin(t); return; }
   if (!t.wasPressed()) return;
   const int x = t.x, y = t.y;
-  if (y >= 206) { if (x < 84) page = 6; else { chercher(); } bip(700, 40); return; }
-  for (int k = 0; k < MO_NB; k++) { int bx = 148 + (k % 2) * 86, by = 76 + (k / 2) * 34; if (x >= bx && x < bx + 80 && y >= by && y < by + 30) { activer(); fixerMode(k); bip(700, 40); return; } }
-  if (y >= 166 && y < 200) {
-    if (x >= 6 && x < 44) { activer(); fixerLum(lumVoulue - 10); bip(600, 30); }
-    else if (x >= 102 && x < 140) { activer(); fixerLum(lumVoulue + 10); bip(800, 30); }
+  if (y >= 22 && y < 46) { int k = (x - 4) / 79; if (k < 0) k = 0; if (k > 3) k = 3; if (k == 3) page = 6; else onglet = (uint8_t)k; bip(700, 30); return; }
+  if (onglet == 0) {
+    if (x >= 212) {
+      if (y >= 102 && y < 132) { selUI = -1; chercherListe(); }
+      else if (y >= 136 && y < 166) { int k = selUI; if (k < 0 && nbVusUI > 0 && vusUI[0].led) k = 0; connecter(k); }
+      else if (y >= 170 && y < 200) deconnecter();
+      else if (y >= 204) { oublier(); selUI = -1; }
+      bip(700, 40); return;
+    }
+    if (x < 206 && y >= 104 && y < 236) { int i = (y - 104) / 22; if (i < nbVusUI) { selUI = i; bip(800, 20); } }
+    return;
+  }
+  // onglet Modes
+  if (y >= 150 && y < 178) {
+    if (x >= 4 && x < 34) { fixerLum(lumVoulue - 10); bip(600, 30); }
+    else if (x >= 72 && x < 102) { fixerLum(lumVoulue + 10); bip(800, 30); }
+    if (x < 104) return;
+  }
+  if (x >= 106 && y >= 48) {
+    int k = ((x - 106) / 70) + ((y - 48) / 31) * 3; if (k < 0 || k >= MO_NB || (x - 106) % 70 > 66) return;
+    const int md = ORDRE_MODES[k];
+    if (md == MO_TEXTE && mode == MO_TEXTE) { texteChoisi = (uint8_t)((texteChoisi + 1) % 6); fixerTexte(TEXTES_PRETS[texteChoisi], teinte(texteChoisi / 6.0f, 0.9f, 1.0f)); }
+    else { if (etat == LE_CONNECTE || adrEcran[0]) activer(); fixerMode(md); }
+    bip(700, 40);
   }
 }
 

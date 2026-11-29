@@ -1,0 +1,261 @@
+#pragma once
+// Page « Carte SD » (page 44, 3.1.54) : voir tout ce qu'il y a sur la carte micro SD du Core2, écouter la musique (MP3, WAV),
+// lire les textes, voir les images (et les envoyer sur l'écran LED), et s'en servir comme mémoire (dossier /Core2).
+// La prise USB du Core2 ne sait pas lire une clé USB (le processeur ESP32 n'a pas d'USB « hôte ») : la carte SD la remplace.
+// Le fabricant garantit les cartes jusqu'à 16 Go, formatées en FAT32.
+#include <SD.h>
+#include <AudioFileSourceSD.h>
+#include <AudioGeneratorWAV.h>
+#include <vector>
+#include <algorithm>
+
+namespace sdc {
+
+struct Ent { String nom; bool dos; uint32_t taille; };
+static std::vector<Ent> L;
+static String chemin = "/";
+static int haut = 0;                 // première ligne affichée
+static int8_t monte = -1;            // -1 pas encore essayé, 0 pas de carte, 1 carte prête
+static uint8_t vue = 0;              // 0 liste, 1 texte, 2 image
+static String fichierVu; static std::vector<String> lignes; static int texteHaut = 0;
+static String info; static uint32_t infoFin = 0;
+static M5Canvas* imgSd = nullptr; static bool imgOk = false;
+// musique : la lecture vit dans sa propre tâche (cœur 0)
+static volatile int cmdSon = 0;      // 1 jouer fichierSon, 2 arrêter
+static volatile bool joue = false, finPiste = false;
+static String fichierSon, titreSon, dossierSon;
+static TaskHandle_t hSon = nullptr;
+
+enum { T_DOS = 0, T_SON, T_IMG, T_TXT, T_AUTRE };
+static String extension(const String& n) { int p = n.lastIndexOf('.'); if (p < 0) return ""; String e = n.substring(p + 1); e.toLowerCase(); return e; }
+static int typeDe(const Ent& e) {
+  if (e.dos) return T_DOS;
+  const String x = extension(e.nom);
+  if (x == "mp3" || x == "wav") return T_SON;
+  if (x == "jpg" || x == "jpeg" || x == "png" || x == "bmp") return T_IMG;
+  if (x == "txt" || x == "md" || x == "csv" || x == "json" || x == "log" || x == "ini" || x == "htm" || x == "html" || x == "xml") return T_TXT;
+  return T_AUTRE;
+}
+static String joindre(const String& d, const String& n) { return d.endsWith("/") ? d + n : d + "/" + n; }
+static String tailleTexte(uint64_t o) {
+  char b[24];
+  if (o < 1024) snprintf(b, sizeof(b), "%u o", (unsigned)o);
+  else if (o < 1048576ULL) snprintf(b, sizeof(b), "%u Ko", (unsigned)(o / 1024));
+  else if (o < 1073741824ULL) snprintf(b, sizeof(b), "%.1f Mo", o / 1048576.0);
+  else snprintf(b, sizeof(b), "%.1f Go", o / 1073741824.0);
+  String s(b); s.replace(".", ","); return s;
+}
+static void message(const String& m) { info = m; infoFin = millis() + 3500; }
+
+static bool monter() {
+  if (monte == 1) return true;
+  SPI.begin(18, 38, 23, -1);      // bus partagé avec l'écran du Core2 (lecture sur la broche 38)
+  bool ok = SD.begin(GPIO_NUM_4, SPI, 25000000);
+  if (ok && SD.cardType() == CARD_NONE) { SD.end(); ok = false; }
+  monte = ok ? 1 : 0; return ok;
+}
+static void lister() {
+  L.clear(); haut = 0;
+  File d = SD.open(chemin);
+  if (!d || !d.isDirectory()) { if (d) d.close(); chemin = "/"; d = SD.open("/"); }
+  if (!d) { monte = 0; return; }
+  while (L.size() < 300) {
+    File f = d.openNextFile(); if (!f) break;
+    String n = f.name(); int sl = n.lastIndexOf('/'); if (sl >= 0) n = n.substring(sl + 1);
+    if (n.length() && n[0] != '.' && n != "System Volume Information") L.push_back({n, f.isDirectory(), (uint32_t)f.size()});
+    f.close();
+  }
+  d.close();
+  std::sort(L.begin(), L.end(), [](const Ent& a, const Ent& b) { if (a.dos != b.dos) return a.dos; return strcasecmp(a.nom.c_str(), b.nom.c_str()) < 0; });
+}
+static void entrer() { if (monter()) lister(); }      // à l'ouverture de la page
+
+// ---- musique
+static void tacheSon(void*) {
+  AudioGenerator* gen = nullptr; AudioFileSourceSD* src = nullptr; AudioFileSourceBuffer* tamp = nullptr; SortieM5* sortie = nullptr;
+  auto arreter = [&]() {
+    if (gen) { if (gen->isRunning()) gen->stop(); delete gen; gen = nullptr; }
+    if (tamp) { delete tamp; tamp = nullptr; }
+    if (src) { src->close(); delete src; src = nullptr; }
+    if (joue) { joue = false; lectureEnCours = false; M5.Speaker.end(); M5.Mic.begin(); }
+  };
+  for (;;) {
+    const int c = cmdSon;
+    if (c) {
+      cmdSon = 0; arreter();
+      if (c == 1) {
+        if (lectureEnCours) { matCommande = 4; vTaskDelay(pdMS_TO_TICKS(250)); }      // la Matinale se tait
+        src = new AudioFileSourceSD(fichierSon.c_str());
+        if (!src->isOpen()) { delete src; src = nullptr; message("Ce fichier ne s'ouvre pas"); }
+        else {
+          tamp = new AudioFileSourceBuffer(src, 8192);
+          if (!sortie) sortie = new SortieM5(&M5.Speaker, 6);
+          M5.Mic.end(); M5.Speaker.begin(); M5.Speaker.setVolume(R.volume ? R.volume : 120);
+          lectureEnCours = true; joue = true;
+          if (extension(fichierSon) == "wav") gen = new AudioGeneratorWAV(); else gen = new AudioGeneratorMP3();
+          if (!gen->begin(tamp, sortie)) { message("Son illisible"); arreter(); }
+        }
+      }
+    }
+    if (gen && gen->isRunning()) { if (!gen->loop()) { arreter(); finPiste = true; } vTaskDelay(1); }
+    else { if (gen) { arreter(); finPiste = true; } vTaskDelay(pdMS_TO_TICKS(30)); }
+  }
+}
+static void jouer(const String& dossier, const String& nom) {
+  fichierSon = joindre(dossier, nom); titreSon = nom; dossierSon = dossier; finPiste = false; cmdSon = 1;
+  if (!hSon) xTaskCreatePinnedToCore(tacheSon, "carte-son", 12288, NULL, 2, &hSon, 0);
+}
+static void arreterSon() { cmdSon = 2; finPiste = false; titreSon = ""; }
+static void suivante() {      // la musique suivante du même dossier (dans l'ordre de la liste)
+  if (dossierSon != chemin) return;
+  int i = -1; for (int k = 0; k < (int)L.size(); k++) if (L[k].nom == titreSon) { i = k; break; }
+  for (int k = i + 1; k < (int)L.size(); k++) if (typeDe(L[k]) == T_SON) { jouer(chemin, L[k].nom); return; }
+  titreSon = "";
+}
+static void tick() { if (finPiste) { finPiste = false; if (titreSon.length()) suivante(); } }
+
+// ---- textes et images
+static void ouvrirTexte(const String& n) {      // le texte est coupé en lignes une seule fois, à l'ouverture
+  File f = SD.open(joindre(chemin, n)); if (!f) { message("Ce fichier ne s'ouvre pas"); return; }
+  String t; t.reserve(4100); int k = 0;
+  while (f.available() && k < 4000) { char c = (char)f.read(); if (c != '\r' && c != '\t') t += c; else if (c == '\t') t += ' '; k++; }
+  const bool coupe = f.available(); f.close();
+  cv.setFont(&fonts::lgfxJapanGothic_12); lignes.clear();
+  int pos = 0; const int n_ = t.length();
+  while (pos < n_ && lignes.size() < 400) {
+    int fin = t.indexOf('\n', pos); if (fin < 0) fin = n_;
+    String l = t.substring(pos, fin); pos = fin + 1;
+    while (cv.textWidth(l) > 308) {
+      int c = l.length() - 1; while (c > 1 && cv.textWidth(l.substring(0, c)) > 308) c--;
+      int esp = l.lastIndexOf(' ', c); if (esp > c / 2) c = esp;
+      lignes.push_back(l.substring(0, c)); l = l.substring(c); l.trim();
+    }
+    lignes.push_back(l);
+  }
+  if (coupe) lignes.push_back("[... fichier trop long : début seulement]");
+  fichierVu = n; texteHaut = 0; vue = 1;
+}
+static bool dessinerFichierImage(LovyanGFX* g, const String& p, int w, int h) {
+  const String x = extension(p);
+  if (x == "png") return g->drawPngFile(SD, p.c_str(), 0, 0, w, h, 0, 0, 0.0f, 0.0f, middle_center);
+  if (x == "bmp") return g->drawBmpFile(SD, p.c_str(), 0, 0, w, h, 0, 0, 0.0f, 0.0f, middle_center);
+  return g->drawJpgFile(SD, p.c_str(), 0, 0, w, h, 0, 0, 0.0f, 0.0f, middle_center);
+}
+static void ouvrirImage(const String& n) {
+  if (!imgSd) { imgSd = new M5Canvas(&M5.Display); imgSd->setColorDepth(16); imgSd->setPsram(true); if (!imgSd->createSprite(320, 182)) { delete imgSd; imgSd = nullptr; } }
+  if (!imgSd) { message("Mémoire insuffisante"); return; }
+  imgSd->fillScreen(0); imgOk = dessinerFichierImage(imgSd, joindre(chemin, n), 320, 182);
+  fichierVu = n; vue = 2;
+}
+static void imageVersLed() {
+  if (!led::preparer() || !led::apercu) { message("Mémoire insuffisante"); return; }
+  led::apercu->fillScreen(0);
+  if (!dessinerFichierImage(led::apercu, joindre(chemin, fichierVu), 32, 32)) { message("Image illisible"); return; }
+  led::depuisApercu(); if (led::etat == led::LE_CONNECTE || led::adrEcran[0]) led::activer(); led::fixerMode(led::MO_IMAGE);
+  message(led::etat == led::LE_CONNECTE ? "Envoyée sur l'écran LED" : "Prête : connecte l'écran LED (page Écran LED)");
+}
+static void creerMemoire() {      // le dossier de mémoire du Core2
+  const char* const D[5] = {"/Core2", "/Core2/Musique", "/Core2/Images", "/Core2/Dessins", "/Core2/Textes"};
+  bool ok = true; for (const char* d : D) if (!SD.exists(d) && !SD.mkdir(d)) ok = false;
+  if (ok && !SD.exists("/Core2/LISEZ-MOI.txt")) {
+    File f = SD.open("/Core2/LISEZ-MOI.txt", FILE_WRITE);
+    if (f) { f.print("Dossier du Core2.\nMusique : MP3 ou WAV, ecoutes depuis la page Carte SD.\nImages : JPG, PNG ou BMP, a voir et a envoyer sur l'ecran LED.\nDessins : les dessins de l'ecran LED, gardes ici aussi.\nTextes : TXT, a lire sur le Core2.\n"); f.close(); }
+  }
+  message(ok ? "Dossier Core2 prêt" : "Impossible d'écrire sur la carte"); chemin = "/Core2"; lister();
+}
+
+// ---- affichage
+static void dessiner() {
+  if (monte < 0) entrer();
+  cadrePage("Carte SD");
+  const uint16_t gris = C(150, 160, 210);
+  cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(top_left);
+  if (monte != 1) {
+    cv.setFont(&fonts::lgfxJapanGothic_16); cv.setTextColor(C(255, 170, 130)); cv.drawString("Pas de carte SD", 10, 34);
+    cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(gris);
+    cv.drawString("Glisse une carte micro SD dans la fente", 10, 62); cv.drawString("sur le côté du Core2 (16 Go au plus,", 10, 78);
+    cv.drawString("formatée en FAT32), puis Réessayer.", 10, 94);
+    cv.drawString("La prise USB du Core2 ne lit pas les clés :", 10, 122); cv.drawString("elle sert seulement à le recharger.", 10, 138);
+    boutonBas(4, 78, "Retour", C(52, 56, 96)); boutonBas(196, 120, "Réessayer", C(50, 130, 80)); pousser(); return;
+  }
+  if (vue == 1) {      // texte
+    cv.setTextColor(C(0, 230, 255)); cv.drawString(fichierVu, 6, 26);
+    cv.setTextColor(C(230, 232, 245));
+    for (int i = 0; i < 10 && texteHaut + i < (int)lignes.size(); i++) cv.drawString(lignes[texteHaut + i], 6, 44 + i * 15);
+    boutonBas(4, 78, "Retour", C(52, 56, 96)); boutonBas(86, 112, "Monter", C(52, 56, 96)); boutonBas(204, 112, "Descendre", C(52, 56, 96)); pousser(); return;
+  }
+  if (vue == 2) {      // image
+    cv.fillRect(0, 23, 320, 183, 0);
+    if (imgSd && imgOk) imgSd->pushSprite(&cv, 0, 24); else { cv.setTextColor(C(255, 170, 130)); cv.drawString("Image illisible", 10, 40); }
+    boutonBas(4, 78, "Retour", C(52, 56, 96)); boutonBas(86, 230, "Sur l'écran LED", C(0, 110, 140));
+    if ((int32_t)(infoFin - millis()) > 0) { cv.fillRect(0, 184, 320, 20, C(24, 28, 60)); cv.setTextColor(C(255, 220, 120)); cv.drawString(info, 6, 188); }
+    pousser(); return;
+  }
+  // liste
+  String ch = chemin; if (ch.length() > 30) ch = "..." + ch.substring(ch.length() - 27);
+  cv.setTextColor(C(0, 230, 255)); cv.drawString(ch, 6, 26);
+  { uint64_t tot = SD.totalBytes(), pris = SD.usedBytes(); String e = tailleTexte(tot - pris) + " libres / " + tailleTexte(tot); cv.setTextDatum(top_right); cv.setTextColor(gris); cv.drawString(e, 314, 26); cv.setTextDatum(top_left); }
+  static const char* const TAG[5] = {"Dossier", "Musique", "Image", "Texte", "Fichier"};
+  const uint16_t COUL[5] = {C(200, 160, 40), C(200, 60, 140), C(40, 150, 200), C(80, 170, 90), C(90, 90, 110)};
+  if (L.empty()) { cv.setTextColor(C(110, 115, 150)); cv.drawString("Dossier vide", 12, 50); }
+  for (int i = 0; i < 7 && haut + i < (int)L.size(); i++) {
+    const Ent& e = L[haut + i]; const int y = 42 + i * 23, t = typeDe(e);
+    const bool enCours = (t == T_SON && joue && titreSon == e.nom && dossierSon == chemin);
+    cv.fillRoundRect(4, y, 266, 21, 5, enCours ? C(60, 40, 80) : C(26, 30, 56));
+    cv.fillRoundRect(6, y + 3, 54, 15, 4, COUL[t]); cv.setTextColor(C(255, 255, 255)); cv.setTextDatum(middle_center); cv.drawString(TAG[t], 33, y + 11); cv.setTextDatum(top_left);
+    String n = e.nom; while (n.length() > 3 && cv.textWidth(n) > (e.dos ? 200 : 150)) n = n.substring(0, n.length() - 1); if (n != e.nom) n += "...";
+    cv.setTextColor(C(230, 232, 245)); cv.drawString(n, 64, y + 5);
+    if (!e.dos) { cv.setTextDatum(top_right); cv.setTextColor(gris); cv.drawString(tailleTexte(e.taille), 266, y + 5); cv.setTextDatum(top_left); }
+  }
+  const bool plusHaut = haut > 0, plusBas = haut + 7 < (int)L.size();
+  cv.fillRoundRect(274, 42, 42, 76, 6, plusHaut ? C(52, 56, 96) : C(26, 28, 46)); cv.fillTriangle(295, 70, 285, 88, 305, 88, C(255, 255, 255));
+  cv.fillRoundRect(274, 122, 42, 78, 6, plusBas ? C(52, 56, 96) : C(26, 28, 46)); cv.fillTriangle(295, 172, 285, 154, 305, 154, C(255, 255, 255));
+  if ((int32_t)(infoFin - millis()) > 0) { cv.fillRect(0, 184, 320, 20, C(24, 28, 60)); cv.setTextColor(C(255, 220, 120)); cv.drawString(info, 6, 188); }
+  else if (joue && titreSon.length()) { cv.fillRect(0, 186, 270, 18, C(30, 20, 44)); String t = "Musique : " + titreSon; if (t.length() > 44) t = t.substring(0, 44); cv.setTextColor(C(255, 170, 230)); cv.drawString(t, 6, 189); }
+  boutonBas(4, 78, "Retour", C(52, 56, 96)); boutonBas(86, 92, "Remonter", chemin == "/" ? C(30, 32, 50) : C(52, 56, 96));
+  if (joue) boutonBas(184, 132, "Arrêter le son", C(140, 50, 70)); else boutonBas(184, 132, "Dossier Core2", C(50, 130, 80));
+  pousser();
+}
+static void toucher(const m5::touch_detail_t& t) {
+  if (!t.wasPressed()) return;
+  const int x = t.x, y = t.y;
+  if (monte != 1) { if (y >= 206) { if (x < 84) page = 6; else if (x >= 196) { SD.end(); monte = -1; entrer(); } bip(700, 40); } return; }
+  if (vue == 1) {
+    if (y >= 206) { if (x < 84) vue = 0; else if (x < 200) texteHaut = max(0, texteHaut - 8); else if (texteHaut + 10 < (int)lignes.size()) texteHaut += 8; bip(700, 30); }
+    return;
+  }
+  if (vue == 2) { if (y >= 206) { if (x < 84) vue = 0; else imageVersLed(); bip(700, 40); } return; }
+  if (y >= 206) {
+    if (x < 84) page = 6;
+    else if (x < 180) { if (chemin != "/") { int p = chemin.lastIndexOf('/'); chemin = (p <= 0) ? "/" : chemin.substring(0, p); lister(); } }
+    else if (joue) arreterSon(); else creerMemoire();
+    bip(700, 40); return;
+  }
+  if (x >= 274) { if (y >= 42 && y < 118) haut = max(0, haut - 6); else if (y >= 122 && y < 200 && haut + 7 < (int)L.size()) haut += 6; bip(800, 20); return; }
+  if (y >= 42 && y < 203 && x < 270) {
+    const int i = haut + (y - 42) / 23; if (i >= (int)L.size()) return;
+    const Ent e = L[i];
+    switch (typeDe(e)) {
+      case T_DOS: chemin = joindre(chemin, e.nom); lister(); break;
+      case T_SON: if (joue && titreSon == e.nom && dossierSon == chemin) arreterSon(); else jouer(chemin, e.nom); break;
+      case T_IMG: ouvrirImage(e.nom); break;
+      case T_TXT: ouvrirTexte(e.nom); break;
+      default: message(e.nom + " : " + tailleTexte(e.taille) + ", je ne sais pas l'ouvrir"); break;
+    }
+    bip(800, 30);
+  }
+}
+
+}  // namespace sdc
+
+namespace led {
+bool sdGarderBmp(const uint8_t* rvb) {      // un dessin gardé l'est aussi sur la carte SD, dans /Core2/Dessins
+  if (sdc::monte == -1) sdc::monter();
+  if (sdc::monte != 1) return false;
+  if (!SD.exists("/Core2/Dessins")) { SD.mkdir("/Core2"); SD.mkdir("/Core2/Dessins"); }
+  char n[40]; int k = 1; do { snprintf(n, sizeof(n), "/Core2/Dessins/dessin_%03d.bmp", k++); } while (SD.exists(n) && k < 1000);
+  static uint8_t bmp[LED_BMP_TAILLE]; bmpDepuis(rvb, bmp);
+  File f = SD.open(n, FILE_WRITE); if (!f) return false;
+  const bool ok = f.write(bmp, LED_BMP_TAILLE) == LED_BMP_TAILLE; f.close(); return ok;
+}
+}  // namespace led
