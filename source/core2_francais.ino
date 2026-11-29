@@ -29,7 +29,7 @@
 #include "habitat.h"      // 3.1.48 : la pièce de chaque personnage (palettes, habitat automatique) ; en haut du fichier : le préprocesseur d'Arduino place les prototypes avant les types du programme
 #define NB_PERSOS 4      // personnages disponibles : Bulle, Enclume, Savant, Nano (4 emplacements en mémoire)
 
-#define VERSION_PROGRAMME "3.1.54"
+#define VERSION_PROGRAMME "3.1.55"
 #define SOURCE_MAJ "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/version.json"
 #define DEBUT_BIN "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/"
 #define SOURCE_MAJ_TEST "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/version.json"      // canal « test » (par défaut) : publié automatiquement après chaque compilation réussie de la branche corbeau
@@ -174,7 +174,12 @@ bool cafe = false;                                      // on regarde la cafét�
 enum { CF_ABS = 0, CF_ENTRE, CF_ATTEND, CF_MANGE, CF_PARLE, CF_PART, CF_FUIT, CF_PRET };
 struct CafeP { int8_t etat, siege; float x, y; uint32_t t0, colereFin; uint8_t bouchees, dit; };
 static CafeP CF[NMAX_PERSOS];
-int renaisPerso = -1; uint32_t renaisT0 = 0;      // renaissance : le personnage mort revient par le portail du Savant (qui) et depuis quand
+uint32_t renaisT[NMAX_PERSOS]; int8_t renaisSorte[NMAX_PERSOS];      // plusieurs personnages peuvent renaître ou arriver en même temps ; sorte : 0 renaissance suivie, 1 arrivée par le portail, 2 accident de labo, 3 renaissance ailleurs
+int arrMasque = 15;      // 3.1.54 : qui est déjà arrivé (bit 0 Bulle, 1 Enclume, 2 Savant, 3 Nano)
+bool arrive(int j) { return j >= 0 && j < NB_PERSOS && ((arrMasque >> j) & 1); }
+bool enRenaissance(int j) { return j >= 0 && j < NMAX_PERSOS && renaisT[j] != 0; }
+void arriveesCharger();
+      // renaissance : le personnage mort revient par le portail du Savant (qui) et depuis quand
 #define AGE_MORT 73440UL      // minutes d'éveil : l'ancien s'éteint au bout de 21 jours d'éveil de plus, puis renaît
 void renaissance(int c);
 float copieX = 0, copieY = 0; int copieVar = 0;      // Nano copie un objet : sa place (mise à jour par objetsPhysique) et lequel (0 balle, 1 caisse, 2 gamelle)
@@ -594,10 +599,12 @@ void vieDuPerso() {
     if (W.charge) { P.joie = min(100.0f, P.joie + 3); P.energie = min(100.0f, P.energie + 5); }   // le courant lui fait du bien
     P.energie = (R.actif[M_HEURE] && W.nuit) ? min(100.0f, P.energie + 3) : max(0.0f, P.energie - 0.3f);
     if (P.ageMin % 5 == 0) sauverPerso();
-    if (P.ageMin >= AGE_MORT && phase() == ANCIEN && renaisPerso < 0) { renaissance(R.perso); return; }      // il s'éteint de vieillesse : il renaît par le portail
+    for (int j = 0; j < NB_PERSOS; j++) if (j != R.perso && arrive(j) && !enRenaissance(j)) { if (PSL[j].ageMin < 0xFFFFFF && (PSL[j].ageMin < FIN_PHASE_MIN[0] || !(R.actif[M_HEURE] && W.nuit))) PSL[j].ageMin++; if (PSL[j].ageMin >= AGE_MORT) renaissance(j); }      // ceux qu'on ne regarde pas vivent aussi
+    if (P.ageMin >= AGE_MORT && phase() == ANCIEN && !enRenaissance(R.perso)) { renaissance(R.perso); return; }      // il s'éteint de vieillesse : il renaît par le portail
   }
   histoireTick();
-  if (renaisPerso >= 0 && m - renaisT0 > 6500) { const int c = renaisPerso; renaisPerso = -1; if (c != 2 && R.perso == 2 && page == 0) changerPieceGlisse(0, c); }      // il rejoint sa pièce
+  arriveesTick();
+  for (int j = 0; j < NB_PERSOS; j++) if (renaisT[j] && m - renaisT[j] > 6500) { renaisT[j] = 0; if (renaisSorte[j] != 3 && j != 2 && R.perso == 2 && !cafe && page == 0) changerPieceGlisse(0, j); }      // il rejoint sa pièce
   {   // son histoire de vie : de temps en temps une phrase selon son âge ; le soir (21 h) un récit croisé dans le journal
     static uint32_t prochaineHist = 0; if (!prochaineHist) prochaineHist = m + 90000;
     if (m > prochaineHist) { prochaineHist = m + 180000 + random(180000); if (phase() != OEUF && !veille && page == 0 && m > finParole && !pr::calme() && P.attitude != SOMMEIL) dire(histLigne(R.perso, (int)phase()), 4500); }
@@ -1729,20 +1736,47 @@ void pousserAccueil() {          // en hauteur, l'image tourne avec l'écran
 }
 static void sonInterrupteur() { uint8_t ck = pr::consommerClic(); if (ck && !veille && R.actif[M_SON]) bip(ck == 1 ? 1500 : 900, 16); }      // le clic de l'interrupteur
 void changerPerso(int n) {      // passe à un autre personnage : la vie de l'ancien est rangée dans PS, celle du nouveau est reprise
-  n = ((n % NB_PERSOS) + NB_PERSOS) % NB_PERSOS; if (n == R.perso) return;
+  n = ((n % NB_PERSOS) + NB_PERSOS) % NB_PERSOS; if (n == R.perso || !arrive(n)) return;
   PSL[R.perso] = P; R.perso = n; P = PSL[n];
   P.attitude = NORMALE; P.finAttitude = 0; P.porte = false; P.vx = P.vy = 0; geste = G_AUCUN; parole = ""; finParole = 0;
   miroirFin = 0; murFin = 0; phasePrecVie = -1; prochainGeste = millis() + 8000;
   sauverPerso();
 }
-void renaissance(int c) {      // un personnage s'éteint : sa vie repart de zéro et il ressort comme un œuf du portail du Savant ; ses souvenirs restent dans le journal
+void renaissance(int c) {      // un personnage s'éteint : sa vie repart de zéro et il ressort comme un œuf du portail du Savant ; ses souvenirs restent dans le journal (plusieurs peuvent renaître en même temps)
+  const bool suit = (c == R.perso);
   noterJournal(c, String(FI[c].nom) + " s'éteint, content. Il renaît !");
   noterJournal(c, String("Dernier souvenir : ") + histLigne(c, 5));
-  P.ageMin = 0; P.faim = 20; P.joie = 70; P.energie = 80; P.attitude = NORMALE; P.finAttitude = 0; sauverPerso();
-  CF[c].etat = CF_ABS; cafe = false;
-  if (c != 2) changerPerso(2);      // on voit la renaissance dans le laboratoire
-  page = 0; renaisPerso = c; renaisT0 = millis(); portailDebut = renaisT0; portailFin = renaisT0 + 7500; objT.actif = false;
-  dire("Un œuf sort du portail !", 4500); jouer(S_RENAIS);
+  { Perso& q = suit ? P : PSL[c]; q.ageMin = 0; q.faim = 20; q.joie = 70; q.energie = 80; q.attitude = NORMALE; q.finAttitude = 0; }
+  sauverPerso(); CF[c].etat = CF_ABS;
+  const bool vue2 = suit || (R.perso == 2 && !cafe && page == 0);
+  if (suit) { cafe = false; if (c != 2) changerPerso(2); page = 0; objT.actif = false; }      // on voit la renaissance dans le laboratoire
+  renaisT[c] = millis(); renaisSorte[c] = suit ? 0 : 3; portailDebut = renaisT[c]; portailFin = renaisT[c] + 7500;
+  if (vue2) dire("Un œuf sort du portail !", 4500); if (!veille) jouer(S_RENAIS);
+}
+void arrivee(int c, int sorte) {      // un personnage arrive pour la première fois : Enclume par le portail du temps, Nano par un accident de laboratoire
+  arrMasque |= (1 << c); prefs.putInt("arr", arrMasque);
+  { Perso& q = (c == R.perso) ? P : PSL[c]; q.ageMin = 15; q.faim = 20; q.joie = 70; q.energie = 80; }
+  if (sorte == 1) { noterJournal(c, String(FI[c].nom) + " arrive par le portail du temps ! On l'installe dans la forge."); }
+  else { noterJournal(c, "Accident de labo : une fiole explose... et Nano, le liquide, prend vie !"); }
+  sauverPerso(); CF[c].etat = CF_ABS;
+  const bool suit = (page == 0 && !cafe);
+  if (suit && R.perso != 2) changerPerso(2);
+  renaisT[c] = millis(); renaisSorte[c] = sorte; if (sorte == 1) { portailDebut = renaisT[c]; portailFin = renaisT[c] + 7500; } else { vibrer(300); }
+  if (suit) dire(sorte == 1 ? "Un nouveau vient du portail du temps !" : "Oups ! Une fiole a explosé... c'est vivant !", 5000);
+  if (!veille) jouer(sorte == 1 ? S_PORTAIL : S_TRANSFORME);
+}
+void arriveesTick() {      // les arrivées suivent l'âge du Savant : Enclume quand il devient ado, Nano quand il est adulte
+  static uint32_t d = 0; if (millis() - d < 2000) return; d = millis();
+  if (!arrive(2) || enRenaissance(1) || enRenaissance(3)) return;
+  const uint32_t a = (R.perso == 2) ? P.ageMin : PSL[2].ageMin;
+  if (!arrive(1) && a >= FIN_PHASE_MIN[2]) arrivee(1, 1);
+  else if (!arrive(3) && a >= FIN_PHASE_MIN[3]) arrivee(3, 2);
+}
+void arriveesCharger() {      // nouvelle partie : Bulle et le Savant seuls ; partie en cours : tous sont là et le journal raconte l'origine
+  if (prefs.isKey("arr")) arrMasque = prefs.getInt("arr", 15);
+  else if (prefs.isKey("perso") || prefs.isKey("pa0")) { arrMasque = 15; prefs.putInt("arr", 15); noterJournal(2, "Au début, le Savant est arrivé au labo avec Bulle, le robot déjà là."); noterJournal(1, "Enclume est venu par le portail du temps, installé dans la forge."); noterJournal(3, "Un accident de labo a créé Nano, le liquide."); }
+  else { arrMasque = 5; prefs.putInt("arr", 5); noterJournal(2, "Le Savant arrive au labo avec Bulle, le robot qui était déjà là."); dire("Voici le Savant et Bulle, son robot !", 5000); }
+  if (!arrive(R.perso)) { R.perso = 0; P = PSL[0]; }
 }
 
 // ---------- Glisser de pièce en pièce (3.1.49) : un glissement franc du doigt à gauche ou à droite sur le fond change de personnage et de pièce ----------
@@ -1757,6 +1791,7 @@ void changerPieceGlisse(int dir, int vers) {
   }
   const int nb = NB_PERSOS + 1, cur = cafe ? NB_PERSOS : R.perso;      // les pièces : Bulle, Enclume, Savant, Nano, puis la cafétéria
   int cible = (vers >= 0) ? vers : cur + dir; cible = ((cible % nb) + nb) % nb;
+  for (int k = 0; k < nb && cible != NB_PERSOS && !arrive(cible); k++) { if (vers >= 0 || dir == 0) return; cible = ((cible + dir) % nb + nb) % nb; }      // les pièces pas encore arrivées sont sautées
   if (cible == NB_PERSOS) cafe = true; else { cafe = false; changerPerso(cible); }
   sauverReglages();
   trDir = copie ? dir : 0; trT0 = millis(); bip(dir > 0 ? 700 : 600, 30);
@@ -1782,7 +1817,7 @@ static void boutonParler() {
 static void parlerAppui() { parlerFin = millis() + 3000; dire("Je t'écoute...", 3000); jouer(S_PARLER); }
 static void pointsPieces() {      // petits points en bas : la pièce où l'on est (4 personnages, puis la cafétéria)
   const int cur = cafe ? NB_PERSOS : R.perso;
-  for (int i = 0; i <= NB_PERSOS; i++) { const int x = 160 + (i * 2 - NB_PERSOS) * 7; if (i == cur) { cv.fillCircle(x, 195, 3, C(255, 255, 255)); cv.drawCircle(x, 195, 4, C(0, 230, 255)); } else cv.fillCircle(x, 195, 2, i == NB_PERSOS ? C(230, 170, 90) : C(110, 120, 150)); }
+  for (int i = 0; i <= NB_PERSOS; i++) { const int x = 160 + (i * 2 - NB_PERSOS) * 7; if (i < NB_PERSOS && !arrive(i)) { cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(middle_center); cv.setTextColor(C(120, 125, 150)); cv.drawString("?", x, 195); cv.setTextDatum(top_left); } else if (i == cur) { cv.fillCircle(x, 195, 3, C(255, 255, 255)); cv.drawCircle(x, 195, 4, C(0, 230, 255)); } else cv.fillCircle(x, 195, 2, i == NB_PERSOS ? C(230, 170, 90) : C(110, 120, 150)); }
 }
 int pageRetourRepas = 0;
 // ---------- Cafétéria (3.1.51) : pièce commune où les personnages vont manger aux heures de repas, se rencontrer et se raconter leur journée ----------
@@ -1796,7 +1831,7 @@ static int tableDe(int s) { return (s < 2 || s == 4) ? 0 : 1; }
 static uint32_t ageDe(int j) { return (j == R.perso) ? P.ageMin : PSL[j].ageMin; }
 static int phaseDe(int j) { const uint32_t a = ageDe(j); for (int i = 0; i < 6; i++) if (a < FIN_PHASE_MIN[i]) return i; return 5; }
 static float faimDe(int j) { return (j == R.perso) ? P.faim : PSL[j].faim; }
-static bool cafeApte(int j) { return phaseDe(j) >= 1 && renaisPerso != j; }      // ni œuf, ni personnage en renaissance
+static bool cafeApte(int j) { return arrive(j) && phaseDe(j) >= 1 && !enRenaissance(j); }      // ni œuf, ni personnage en renaissance
 bool cafeAbsentDeSaPiece(int j) { return repasT0 != 0 && j >= 0 && j < NMAX_PERSOS && CF[j].etat != CF_ABS; }
 static void cafeCharger() { for (int i = 0; i < 3; i++) { char k[8]; snprintf(k, sizeof(k), "rep%d", i); repasMin[i] = constrain(prefs.getInt(k, repasMin[i]), 0, 1439); } }
 static void cafeSauver() { for (int i = 0; i < 3; i++) { char k[8]; snprintf(k, sizeof(k), "rep%d", i); prefs.putInt(k, repasMin[i]); } }
@@ -2120,7 +2155,7 @@ void dessinerAccueil() {
   if (!sol && !pesanteur && !W.charge && !miroir) { int rr = (int)(30 * e) + (int)(3 * sinf(m / 400.0f)); cv.drawEllipse(px, py + (int)(46 * e), rr, 5, C(0, 230, 255)); cv.drawEllipse(px, py + (int)(46 * e), rr - 8, 3, C(255, 40, 170)); }   // anneau de lévitation
   if (!sol && m < finVol) { int fy = py + (int)(38 * e), l = 8 + (int)((m / 40) % 8); cv.fillTriangle(px - 14, fy, px - 6, fy, px - 10, fy + l, C(255, 200, 60)); cv.fillTriangle(px + 6, fy, px + 14, fy, px + 10, fy + l, C(255, 200, 60)); }   // petits réacteurs quand il vole
   if (habEff() == 1) dessinerPortail();      // le portail est permanent dans le laboratoire
-  if (renaisPerso >= 0 && R.perso == 2 && m - renaisT0 > 1500 && habEff() == 1) { int sx, sy; float e2; const float pr = constrain((m - renaisT0 - 1500) / 4000.0f, 0.0f, 1.0f); ecranSol(PORTAIL_X + 0.4f * pr, PORTAIL_Y - 0.45f * pr, 14, sx, sy, e2); dessinerOeufDe(renaisPerso, sx, sy - (int)(14 * e2), e2 * 0.6f); }      // l'œuf sort du portail
+  for (int j = 0; j < NB_PERSOS; j++) if (renaisT[j] && R.perso == 2 && m - renaisT[j] > 1500 && habEff() == 1) { int sx, sy; float e2; const float pr = constrain((m - renaisT[j] - 1500) / 4000.0f, 0.0f, 1.0f); ecranSol(PORTAIL_X + 0.4f * pr + 0.5f * j, PORTAIL_Y - 0.45f * pr, 14, sx, sy, e2); dessinerOeufDe(j, sx, sy - (int)(14 * e2), e2 * 0.6f); if (renaisSorte[j] == 2) for (int k = 0; k < 8; k++) cv.fillCircle(sx + (int)(cosf(k * 0.785f + m / 200.0f) * (10 + 14 * pr)), sy - 8 + (int)(sinf(k * 0.785f + m / 200.0f) * (10 + 14 * pr)), 2, C(255, 230, 90)); }      // l'œuf sort du portail
   dessinerObjets(false); dessinerPersonnage(px, py, e); dessinerObjets(true);
   if (miroir && contreVitre) {     // contre la vitre : sa buée, et pour Bulle ses mains à plat
     int bx = px, by = sol ? py - (int)(14 * e) : py + (int)(12 * e), rr = (int)(12 * e) + (int)(3 * sinf(m / 600.0f));
@@ -3707,7 +3742,7 @@ void gererTactile() {
     if (y >= 204) { int b = constrain((x - 4) / 106, 0, 2); if (b == 1 && x >= 161) { pageRetourPerso = 24; page = 24; bip(700, 40); } else actionBarre(b); return; }
     if (hypot(x - 296, y - 178) < 20) { parlerAppui(); return; }      // le bouton micro « Parler »
     if (x >= 6 && x < 60 && y >= 150 && y < 174) { jeuOuvrir(R.perso, 0); return; }      // le bouton « Jouer » : le jeu de ce personnage
-    if (y >= 186 && y < 203 && abs(x - 160) <= 40) { for (int i = 0; i <= NB_PERSOS; i++) if (abs(x - (160 + (i * 2 - NB_PERSOS) * 7)) < 7 && i != R.perso) { changerPieceGlisse(i > R.perso ? 1 : -1, i); return; } }      // les points sont des boutons
+    if (y >= 186 && y < 203 && abs(x - 160) <= 40) { for (int i = 0; i <= NB_PERSOS; i++) if (abs(x - (160 + (i * 2 - NB_PERSOS) * 7)) < 7 && i != R.perso && (i == NB_PERSOS || arrive(i))) { changerPieceGlisse(i > R.perso ? 1 : -1, i); return; } }      // les points sont des boutons
     swOk = true; swX = x; swY = y; swT = m;      // armé ; désarmé si le doigt prend un objet, le personnage, le mur ou le portail
     int oSous = -1;
     if (R.objets) for (int i = 0; i < 2; i++) { int sx, sy; float e2; ecranSol(objs[i].x, objs[i].y, 0, sx, sy, e2); int r = max(6, (int)(objs[i].rayon * e2 * 1.15f)); int cy = (vue == 1) ? sy : sy - r; if (hypot(x - sx, y - cy) < r + 8) oSous = i; }
@@ -4080,7 +4115,7 @@ void setup() {
   debutDemarrage = millis();
   brancheUsb = M5.Power.getVBUSVoltage() > 4000;
   M5.Display.setBrightness(160);
-  chargerReglages(); chargerFiches(); chargerPerso(); chargerCerveau();
+  chargerReglages(); chargerFiches(); chargerPerso(); chargerCerveau(); arriveesCharger();
   W.gravite = prefs.getBool("grav", true);
   M5.Display.setBrightness(R.luminosite);
   gererDemarrageSecurise();

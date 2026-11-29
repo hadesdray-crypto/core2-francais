@@ -50,7 +50,7 @@ static void jxDepart() {
   else if (jxId == 3) { jxManche = 0; jxVies = 3; jxManchePrep(); }
   else { for (int i = 0; i < 4; i++) { jxQui[i] = -1; jxPat[i] = 1; } jxAtt = -1; jxDrag = -1; jxArrT = millis() + 1200; }
 }
-void jeuOuvrir(int g, int retour) { jxId = constrain(g, 0, 4); jxRetour = retour; jxEt = 0; page = 40; bip(700, 40); }
+void jeuOuvrir(int g, int retour) { if (g < 4 && !arrive(g)) { bip(300, 60); return; } jxId = constrain(g, 0, 4); jxRetour = retour; jxEt = 0; page = 40; bip(700, 40); }
 static void jxEntete() {
   cadrePage(JX_NOM[jxId]); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(top_right); cv.setTextColor(C(255, 230, 120));
   cv.drawString(String("Score ") + jxSc + "  Record " + jxBest[jxId], 316, 6); cv.setTextDatum(top_left);
@@ -135,7 +135,7 @@ void dessinerJeuPerso() {
   }
   else {      // Service à la cafétéria
     const auto t = M5.Touch.getDetail();
-    if (jxAtt < 0 && m > jxArrT) { int n = 0, cand[4]; for (int j = 0; j < 4; j++) { bool dedans = false; for (int s = 0; s < 4; s++) if (jxQui[s] == j) dedans = true; if (!dedans) cand[n++] = j; } if (n) { jxAtt = cand[random(n)]; } jxArrT = m + 3500; }
+    if (jxAtt < 0 && m > jxArrT) { int n = 0, cand[4]; for (int j = 0; j < 4; j++) { bool dedans = false; for (int s = 0; s < 4; s++) if (jxQui[s] == j) dedans = true; if (!dedans && arrive(j)) cand[n++] = j; } if (n) { jxAtt = cand[random(n)]; } jxArrT = m + 3500; }
     for (int s = 0; s < 4; s++) { cv.fillRoundRect(s * 80 + 4, 44, 72, 96, 8, C(28, 30, 60)); cv.drawRoundRect(s * 80 + 4, 44, 72, 96, 8, (jxAtt >= 0 && jxQui[s] < 0) ? C(120, 255, 150) : C(70, 75, 120)); }
     for (int s = 0; s < 4; s++) if (jxQui[s] >= 0) {
       const int j = jxQui[s]; bool rival = false; for (int o = s - 1; o <= s + 1; o += 2) if (o >= 0 && o < 4 && jxQui[o] >= 0 && (REL[j][jxQui[o]][RL_RIV] >= 40 || REL[jxQui[o]][j][RL_RIV] >= 40)) rival = true;
@@ -160,6 +160,7 @@ void dessinerJeuPerso() {
 void jeuToucher(const m5::touch_detail_t& t) {
   const int x = t.x, y = t.y;
   if (t.wasPressed() && y >= 206 && x < 104) { page = (page == 39) ? 20 : jxRetour; bip(700, 40); return; }
+  if (page == 39 && t.wasPressed() && y < 22) { static int nt = 0; static uint32_t tt0 = 0; if (millis() - tt0 > 4000) nt = 0; tt0 = millis(); if (++nt >= 5) { nt = 0; arrMasque = 15; prefs.putInt("arr", 15); noterJournal(R.perso, "Tous les personnages sont là !"); bip(1200, 120); } return; }      // réglage caché : tous les personnages tout de suite
   if (page == 39) { if (t.wasPressed()) for (int i = 0; i < 5; i++) { const int yy = 28 + i * 34; if (y >= yy && y < yy + 30) jeuOuvrir(i, 39); } return; }
   if (page == 40 && jxEt != 1 && t.wasPressed() && y < 206 && millis() - jxDern > 500) jxDepart();
 }
