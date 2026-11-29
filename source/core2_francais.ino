@@ -165,6 +165,7 @@ int dominant() { int b = 0; for (int i = 1; i < 5; i++) if (FA.carac[i] > FA.car
 static const char* NOMS_CARACT[5] = {"Curieux", "Câlin", "Farceur", "Bougon", "Timide"};
 enum Geste { G_AUCUN = 0, G_REGARDE, G_BAILLE, G_ETIRE, G_SAUT, G_CACHE, G_POINGS, G_EPAULES, G_CROISE, G_ASSIS, G_GRATTE, G_LOUPE, G_FIOLE, G_PORTAIL, G_EUREKA, G_NOTE,
   G_SERPENT, G_MAIN, G_OISEAU, G_CUBE, G_VAGUE, G_POINTES, G_NUAGE, G_COPIE };      // les 8 derniers sont les gestes de Nano (il se transforme)
+void jeuOuvrir(int g, int retour);      // 3.1.53 : défini dans mini_jeux.h, appelé plus haut
 enum { FL_BOULE = 0, FL_SERPENT, FL_MAIN, FL_OISEAU, FL_CUBE, FL_VAGUE, FL_POINTES, FL_NUAGE, FL_COPIE, FL_FLAQUE, FL_NB };      // les formes de Nano (fluide.h)
 void changerPieceGlisse(int dir, int vers = -1);      // 3.1.50 : déclarée ici (appelée plus haut que sa définition)
 extern uint32_t prochaineMarche;      // défini plus bas (marche au sol)
