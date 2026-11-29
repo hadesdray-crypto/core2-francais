@@ -1,6 +1,6 @@
 {
     "version": "3.1.55",
-    "bin": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/firmware/core2_francais.bin?v=6bb680c87807",
+    "bin": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/firmware/core2_francais.bin?v=39e621b4f9ce",
     "changes": [
         "3.1.55 : L'HISTOIRE D'ORIGINE. Dans une nouvelle partie, le Savant arrive au laboratoire avec Bulle, le robot qui était déjà là. Quand le Savant devient ado, Enclume arrive par le portail du temps et on l'installe dans une autre pièce, la forge, qui apparaît alors quand on glisse le doigt. Plus tard, quand le Savant est adulte, un accident de laboratoire crée Nano, le liquide, et sa pièce apparaît à son tour. Les pièces pas encore arrivées sont sautées quand on glisse et marquées d'un « ? » grisé parmi les petits points. Chaque étape a sa petite scène (portail ou explosion de fiole) et son entrée dans le journal. Les personnages qu'on ne regarde pas continuent maintenant de vieillir, et plusieurs peuvent mourir puis renaître par le portail en même temps. Une partie déjà en cours garde tous ses personnages, et le journal raconte cette origine. Réglage caché pour ne pas attendre : dans Jeux > Jeux des personnages, toucher 5 fois de suite le bandeau du titre fait arriver tout le monde.",
         "3.1.54 : ÉCRAN LED REFAIT ET CARTE SD. Page Écran LED en trois onglets. Liaison : Chercher liste tout ce que le Core2 voit en Bluetooth (écrans LED en vert, force du signal), on touche son écran puis Se connecter ; Déconnecter, Oublier, et un message qui explique pourquoi rien n'est trouvé (écran gardé par le téléphone, etc.). Modes : 18 choix avec aperçu : horloge, météo, compagnon (le personnage du Core2 en petit : Bulle, Enclume dont le dos prend feu, le Savant et son portail, Nano en grains, et l'œuf), texte (re-toucher change le message), image, dessin, son (le micro fait danser l'écran), bille (on penche le Core2), feu, pluie, couleurs, étoiles, psyché, code, plasma, cœur, vagues, éteint. Dessin : grille 32x32 au doigt, 16 couleurs, gomme, remplir, 4 dessins gardés (et copiés sur la carte SD). Nouvelle tuile Carte SD : tous les fichiers et dossiers, place libre, musique MP3 et WAV (la suivante s'enchaîne), textes, images (et envoi sur l'écran LED), dossier Core2 pour s'en servir comme mémoire. Corbeaux : en mode Fronde, on choisit une nourriture dans la barre, on tire en arrière depuis un endroit vide et on lâche : elle part à l'opposé et les corbeaux foncent dessus.",
@@ -172,17 +172,17 @@
         "version": "1.1",
         "html": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/app/index.html"
     },
-    "sha256": "6bb680c87807506a2a015cfcb70c9ae73155b15ff1f85b8796aa17f992b44c2e",
-    "size": 5617920,
+    "sha256": "39e621b4f9cec8a569cce96c086d7c04baae50d9ee851e43d5303a181414e33b",
+    "size": 5620656,
     "canal": "test",
     "notes": [
-        "3.1.54 : nouveautés",
-        "3.1.54 : ÉCRAN LED REFAIT ET CARTE SD. Page Écran LED en trois onglets. Liaison : Chercher liste tout ce que le Core2 voit en Bluetooth (écrans LED...",
-        "3.1.53 : UN JEU PAR PERSONNAGE ET LA CROISSANCE. Chaque personnage a son jeu, accessible par le bouton Jouer de sa pièce, par le bouton Jouer de la..."
+        "L'histoire d'origine : arrivées d'Enclume et de Nano, pièces cachées, renaissances multiples",
+        "3.1.55 : L'HISTOIRE D'ORIGINE. Dans une nouvelle partie, le Savant arrive au laboratoire avec Bulle, le robot qui était déjà là. Quand le Savant de...",
+        "3.1.54 : ÉCRAN LED REFAIT ET CARTE SD. Page Écran LED en trois onglets. Liaison : Chercher liste tout ce que le Core2 voit en Bluetooth (écrans LED..."
     ],
     "build": {
-        "version": "3.1.54",
-        "run": "46206418825",
-        "commit": "a82f7c72ece1"
+        "version": "3.1.55",
+        "run": "46206792232",
+        "commit": "a43b221b50b6"
     }
 }
