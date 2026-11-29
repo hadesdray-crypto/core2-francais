@@ -287,7 +287,7 @@ inline void degrade(uint32_t haut, uint32_t bas, int y0 = 0, int y1 = 32) { for 
 // ---- modes animés (numéros des modes : voir MO_* plus bas, mêmes valeurs)
 enum { AN_FEU = 0, AN_PLUIE, AN_COULEURS, AN_ETOILES, AN_PSYCHE, AN_CODE, AN_PLASMA, AN_COEUR, AN_VAGUES, AN_NB };
 inline void animFeu() {
-  static uint8_t ch[32 * 33]; static bool init = false; if (!init) { memset(ch, 0, sizeof(ch)); init = true; }
+  static uint8_t* ch = nullptr; if (!ch) { ch = (uint8_t*)calloc(32 * 33, 1); if (!ch) return; }      // hors de la mémoire fixe (la DRAM est pleine)
   for (int pas = 0; pas < 3; pas++) {
     for (int x = 0; x < 32; x++) ch[32 * 32 + x] = (uint8_t)(150 + (alea() % 106));
     for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {      // flammes : chaque point monte d'une ligne, se décale un peu et refroidit au hasard
@@ -517,13 +517,14 @@ inline void remplirDessin(int x, int y, uint8_t c) {      // remplissage de la z
   if ((unsigned)x >= 32u || (unsigned)y >= 32u) return;
   const uint8_t a = dessin[y * 32 + x];
   if (a == c) return;
-  static uint16_t pile[1024]; int n = 0; pile[n++] = (uint16_t)(y * 32 + x);
+  uint16_t* pile = (uint16_t*)malloc(1024 * sizeof(uint16_t)); if (!pile) return; int n = 0; pile[n++] = (uint16_t)(y * 32 + x);
   while (n) { int p = pile[--n]; if (dessin[p] != a) continue; dessin[p] = c; int px_ = p % 32, py = p / 32;
     if (px_ > 0 && n < 1024) pile[n++] = (uint16_t)(p - 1);
     if (px_ < 31 && n < 1024) pile[n++] = (uint16_t)(p + 1);
     if (py > 0 && n < 1024) pile[n++] = (uint16_t)(p - 32);
     if (py < 31 && n < 1024) pile[n++] = (uint16_t)(p + 32);
   }
+  free(pile);
 }
 inline void paquer(uint8_t* o) { for (int i = 0; i < 512; i++) o[i] = (uint8_t)((dessin[2 * i] & 15) | ((dessin[2 * i + 1] & 15) << 4)); }
 inline void depaquer(const uint8_t* o) { for (int i = 0; i < 512; i++) { dessin[2 * i] = o[i] & 15; dessin[2 * i + 1] = o[i] >> 4; } }

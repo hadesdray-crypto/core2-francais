@@ -254,8 +254,8 @@ bool sdGarderBmp(const uint8_t* rvb) {      // un dessin gardé l'est aussi sur 
   if (sdc::monte != 1) return false;
   if (!SD.exists("/Core2/Dessins")) { SD.mkdir("/Core2"); SD.mkdir("/Core2/Dessins"); }
   char n[40]; int k = 1; do { snprintf(n, sizeof(n), "/Core2/Dessins/dessin_%03d.bmp", k++); } while (SD.exists(n) && k < 1000);
-  static uint8_t bmp[LED_BMP_TAILLE]; bmpDepuis(rvb, bmp);
-  File f = SD.open(n, FILE_WRITE); if (!f) return false;
-  const bool ok = f.write(bmp, LED_BMP_TAILLE) == LED_BMP_TAILLE; f.close(); return ok;
+  uint8_t* bmp = tampon(LED_BMP_TAILLE); if (!bmp) return false; bmpDepuis(rvb, bmp);
+  File f = SD.open(n, FILE_WRITE); if (!f) { free(bmp); return false; }
+  const bool ok = f.write(bmp, LED_BMP_TAILLE) == LED_BMP_TAILLE; f.close(); free(bmp); return ok;
 }
 }  // namespace led
