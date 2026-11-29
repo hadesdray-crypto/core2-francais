@@ -2,6 +2,7 @@
 // Personnage : « Bulle », l'âme du boîtier. Naît œuf, grandit, vit dans une boîte en 3D.
 // Modules activables, protection contre les plantages, mise à jour sans câble avec retour arrière.
 #define AVEC_CORBEAU 0      // 3.1.72 : 1 = mode Corbeaux compile (corbeau.h, monde.h, famille.h, nature.h, sons, oeil_pal.h) ; 0 = exclu pour liberer la memoire interne
+#define AVEC_SHARINGAN 0      // 3.1.72 : 1 = Dex des yeux (page 33 : dex.h, dex_textes.h, narr_data.h, sons_pouvoirs.h) ; 0 = exclu
 #include <SD.h>            // 3.1.52 : avant M5Unified, pour que l écran sache dessiner les images de la carte SD
 #include <M5Unified.h>
 #include <WiFi.h>
@@ -2811,7 +2812,10 @@ static const Tuile TUILES[] = {
 #if AVEC_CORBEAU
   {"Corbeaux", 32, 0x7000},
 #endif
-  {"Dex", 33, 0x9000}, {"Écran LED", 36, 0x04B2}, {"Carte SD", 44, 0x5B0C}, {"Noël", 46, 0xA0A4},
+#if AVEC_SHARINGAN
+  {"Dex", 33, 0x9000},
+#endif
+  {"Écran LED", 36, 0x04B2}, {"Carte SD", 44, 0x5B0C}, {"Noël", 46, 0xA0A4},
 };
 static const int NB_TUILES = sizeof(TUILES) / sizeof(TUILES[0]);
 static int tuilesVis[24], nbVis = 0;
@@ -3773,7 +3777,15 @@ void toucheMatinale(int x, int y) {
 #else
 #include "corbeau_min.h"      // 3.1.72 : sans corbeaux (petits outils du Dex seulement)
 #endif
+#if AVEC_SHARINGAN
 #include "dex.h"          // Dex des yeux (page 33)
+#else
+static inline void dexDessiner() {}
+static inline void dexToucher(const m5::touch_detail_t&) {}
+static inline void dexQuitterDebut() {}
+static inline bool dexQuitterEnCours() { return false; }
+static inline void dexQuitterPas() {}
+#endif
 // ---------- Mesure des transitions et des blocages (3.1.32) ----------
 // transMs : temps entre le changement d'ecran et la premiere image complete du nouvel ecran (pour les corbeaux : fin du chargement progressif) ;
 // transGelMs : plus long tour de boucle (donc plus long gel de l'ecran) pendant la transition et la seconde et demie qui suit ; « transitions » : les 8 dernieres ; boucleMsMax : pire tour de boucle sur 5 s.
