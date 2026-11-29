@@ -15,9 +15,9 @@ static uint8_t fdVSuiv(uint8_t v) { for (int i = 0; i < 5; i++) if (FD_VORD[i] =
 #define FD_NV 40
 #define FD_CX 56
 #define FD_CY 36
-enum { T_FEU, T_HUT, T_CHAMP, T_ENCLOS, T_PUITS, T_FORGE, T_MARCHE, T_TEMPLE, T_CHATEAU, T_USINE, T_QUAI, T_TOUR, T_FUSEE, T_NB };
-static const uint8_t FD_FW[T_NB] = {1, 1, 2, 2, 1, 2, 2, 2, 3, 3, 2, 1, 2};
-static const uint8_t FD_FH[T_NB] = {1, 1, 2, 2, 1, 1, 1, 2, 2, 2, 1, 1, 3};
+enum { T_FEU, T_HUT, T_CHAMP, T_ENCLOS, T_PUITS, T_FORGE, T_MARCHE, T_TEMPLE, T_CHATEAU, T_USINE, T_QUAI, T_TOUR, T_FUSEE, FD_TNB };
+static const uint8_t FD_FW[FD_TNB] = {1, 1, 2, 2, 1, 2, 2, 2, 3, 3, 2, 1, 2};
+static const uint8_t FD_FH[FD_TNB] = {1, 1, 2, 2, 1, 1, 1, 2, 2, 2, 1, 1, 3};
 struct FdB { uint8_t x, y, t, lv, pg, par, rp; };      // un bâtiment : case, type, niveau, avancement du chantier (255 = fini), parent (route), route tracée (255 = finie)
 struct FdV { float x, y, tx, ty; uint32_t t; uint8_t st, job, tgt, carry, n; };
 enum { J_WANDER, J_PICK, J_DELIV, J_FARM, J_CHOP, J_STORE, J_SLEEP };
@@ -146,7 +146,7 @@ static void fdChargerMonde() {
   fdGenTer(); fbN = 0;
   static uint8_t cl[(FD_W * FD_H + 7) / 8]; if (prefs.getBytesLength("fondc") == sizeof(cl)) { prefs.getBytes("fondc", cl, sizeof(cl)); for (int i = 0; i < FD_W * FD_H; i++) if (cl[i >> 3] & (1 << (i & 7))) { uint8_t& c = fdTer[i]; if ((c & 3) == 2) c |= 4; else if ((c & 3) == 0) c = 2 | 8; } }
   static uint8_t buf[2 + FD_BMAX * 7]; const size_t L = prefs.getBytesLength("fondb");
-  if (L >= 2 && L <= sizeof(buf)) { prefs.getBytes("fondb", buf, L); const int n = buf[1]; if (buf[0] == (uint8_t)(FD.civ & 0xFF) && n <= FD_BMAX && L == (size_t)(2 + n * 7)) { memcpy(fb, buf + 2, (size_t)n * 7); fbN = n; for (int i = 0; i < fbN; i++) { if (fb[i].t >= T_NB || fb[i].x >= FD_W || fb[i].y >= FD_H) { fbN = 0; break; } if (fb[i].par != 255 && fb[i].par >= fbN) fb[i].par = 255; } } }
+  if (L >= 2 && L <= sizeof(buf)) { prefs.getBytes("fondb", buf, L); const int n = buf[1]; if (buf[0] == (uint8_t)(FD.civ & 0xFF) && n <= FD_BMAX && L == (size_t)(2 + n * 7)) { memcpy(fb, buf + 2, (size_t)n * 7); fbN = n; for (int i = 0; i < fbN; i++) { if (fb[i].t >= FD_TNB || fb[i].x >= FD_W || fb[i].y >= FD_H) { fbN = 0; break; } if (fb[i].par != 255 && fb[i].par >= fbN) fb[i].par = 255; } } }
   fdV_init(); fdZi = 0; fdCenter(FD_CX + 0.5f, FD_CY + 0.5f);
   uint8_t v[5]; if (prefs.getBytesLength("fondv") == 4) { prefs.getBytes("fondv", v, 4); if (v[0] == 1 && v[1] < 4) { fdZi = v[1]; fdCenter(v[2] + 0.5f, v[3] + 0.5f); } }
 }
