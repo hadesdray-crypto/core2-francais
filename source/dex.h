@@ -211,7 +211,8 @@ static void ecouter(int i) {
 static const int16_t NSTEP[89] = {7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767};
 static const int8_t NIDX[16] = {-1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8};
 static const int NRC = 1024, NRCH = 6;      // échantillons par morceau, canal du haut-parleur réservé à la narration
-static int16_t nrBuf[3][NRC]; static int nrSlot = 0, nrPred = 0, nrInd = 0, nrIdx = -1; static uint32_t nrPos = 0, nrDepart = 0; static bool nrOn = false, nrAffEtat = false;
+static int16_t* nrBufP = nullptr;      // 3.1.72 : 3 tampons de 2 Ko, en PSRAM (avant : 6 Ko de mémoire interne en permanence)
+static int nrSlot = 0, nrPred = 0, nrInd = 0, nrIdx = -1; static uint32_t nrPos = 0, nrDepart = 0; static bool nrOn = false, nrAffEtat = false;
 static bool narrDispo(int i) { return i >= 0 && i < NARR_NB; }
 static bool narrActive() { return nrOn || (M5.Speaker.isRunning() && M5.Speaker.isPlaying((uint8_t)NRCH) > 0); }
 static void narrArreter() { nrOn = false; nrDepart = 0; if (M5.Speaker.isRunning()) M5.Speaker.stop((uint8_t)NRCH); }
@@ -220,7 +221,7 @@ static void narrPomper() {      // appelé à chaque image : remplit la file du 
   if (!M5.Speaker.isRunning()) { nrOn = false; return; }
   for (int g = 0; g < 2 && nrOn && M5.Speaker.isPlaying((uint8_t)NRCH) < 2; g++) {
     const uint8_t* d = (const uint8_t*)NARR_P[nrIdx]; const uint32_t ns = NARR_NS[nrIdx];
-    int n = 0; int16_t* b = nrBuf[nrSlot];
+    int n = 0; int16_t* b = nrBufP + nrSlot * NRC;
     while (n < NRC && nrPos < ns) {
       uint8_t by = d[nrPos >> 1]; int nib = (nrPos & 1) ? (by >> 4) : (by & 15);
       int step = NSTEP[nrInd], df = step >> 3; if (nib & 4) df += step; if (nib & 2) df += step >> 1; if (nib & 1) df += step >> 2;
@@ -236,6 +237,8 @@ static void narrPomper() {      // appelé à chaque image : remplit la file du 
 static void narrLancer(int i) {
   if (!narrDispo(i) || R.volume == 0 || lectureEnCours) return;
   narrArreter();
+  if (!nrBufP) { nrBufP = (int16_t*)heap_caps_malloc(3 * NRC * sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); if (!nrBufP) nrBufP = (int16_t*)malloc(3 * NRC * sizeof(int16_t)); }
+  if (!nrBufP) return;
   if (!M5.Speaker.isRunning()) { M5.Mic.end(); M5.Speaker.begin(); }
   M5.Speaker.setVolume(R.volume); M5.Speaker.setChannelVolume(NRCH, 255);
   nrIdx = i; nrPos = 0; nrPred = 0; nrInd = 0; nrSlot = 0; nrOn = true; narrPomper();

@@ -25,6 +25,17 @@ jobs:
           arduino-cli core list; arduino-cli lib list
       - name: Alléger l'IRAM (place pour le Bluetooth)
         run: python3 "$GITHUB_WORKSPACE/.github/scripts/alleger_iram.py" | tee /tmp/ldinfo.txt
+      - name: Alléger le Bluetooth (hôte en PSRAM, une seule connexion, ni serveur ni annonce)
+        run: |
+          F=$(find $HOME/Arduino/libraries -name nimconfig.h | head -1); echo "nimconfig : $F"
+          printf '%s\n' '#define MYNEWT_VAL_NIMBLE_MEM_ALLOC_MODE_EXTERNAL 1' '#define MYNEWT_VAL_BLE_MAX_CONNECTIONS 1' '#define MYNEWT_VAL_BLE_ROLE_PERIPHERAL 0' '#define MYNEWT_VAL_BLE_ROLE_BROADCASTER 0' > /tmp/nimadd.h
+          python3 - "$F" <<'PY'
+import sys
+p = sys.argv[1]; s = open(p).read(); add = open('/tmp/nimadd.h').read()
+k = s.index('#define NIMCONFIG_H') + len('#define NIMCONFIG_H')
+open(p, 'w').write(s[:k] + '\n' + add + s[k:])
+PY
+          sed -n 1,10p "$F"
       - name: Compiler
         run: |
           mkdir -p /tmp/core2_francais
@@ -39,7 +50,7 @@ jobs:
           SZ=$(ls $HOME/.arduino15/packages/esp32/tools/esp-x32/*/bin/xtensa-esp32-elf-size | head -1)
           ELF=/tmp/core2_francais/build/esp32.esp32.m5stack_core2/core2_francais.ino.elf
           echo "=== sections ==="; $SZ -A $ELF | grep -E "dram|iram|flash|rodata|bss|data|text" | head -30
-          echo "=== 70 plus gros symboles en RAM (b/d) ==="; $NM -S --size-sort -C $ELF | awk '$3 ~ /^[bBdD]$/' | tail -70
+          echo "=== 70 plus gros symboles en RAM (b/d) ==="; $NM -S --size-sort -C $ELF | awk '$3 ~ /^[bBdD]$/ && $1 ~ /^3ff/' | tail -45
           echo "=== total bss + data ==="; $NM -S -C $ELF | awk '$3 ~ /^[bBdD]$/ {s+=strtonum("0x"$2)} END {print s}'
       - uses: actions/upload-artifact@v4
         with:

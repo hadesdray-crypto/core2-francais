@@ -4633,12 +4633,14 @@ void demarrerReseau() {
 extern "C" void heap_caps_malloc_extmem_enable(size_t limit) __attribute__((weak));
 static void* tlsCalloc(size_t n, size_t t) { void* p = heap_caps_calloc(n, t, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); if (!p) p = heap_caps_calloc(n, t, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); return p; }
 static void tlsFree(void* p) { heap_caps_free(p); }
+static String memEtapes;      // 3.1.72 : memoire interne libre / plus gros bloc (Ko) apres chaque etape du demarrage, lue dans /api/maj (memoireDemarrage)
+static void memPoint(const char* n) { memEtapes += String(n) + " " + String(ESP.getFreeHeap() / 1024) + "/" + String(grosBloc() / 1024) + "; "; }
 void setup() {
   mtxJournal = xSemaphoreCreateMutex();
   uint8_t mmFlag = 0; { Preferences pp; if (pp.begin("core2fran", true)) { mmFlag = pp.getUChar("mmaj", 0); pp.end(); } }      // 3.1.71 : drapeau « mode mise à jour au démarrage »
   auto cfg = M5.config();
   if (mmFlag) { cfg.internal_mic = false; cfg.internal_spk = false; }      // mode léger : ni micro ni haut-parleur
-  M5.begin(cfg);
+  M5.begin(cfg); memPoint("M5");
   // courant de charge : la puce arrivait avec 0 mA, la pile ne se chargeait donc pas
   M5.In_I2C.writeRegister8(0x34, 0x61, 4, 400000);      // pré-charge : 4 x 25 = 100 mA
   M5.In_I2C.writeRegister8(0x34, 0x62, 8, 400000);      // charge normale : 200 mA
@@ -4663,16 +4665,16 @@ void setup() {
   { esp_task_wdt_config_t cw = {}; cw.timeout_ms = 15000; cw.idle_core_mask = 0; cw.trigger_panic = true; esp_task_wdt_reconfigure(&cw); esp_task_wdt_add(NULL); }   // chien de garde : si la boucle reste bloquée 15 s, redémarrage
   cv.setColorDepth(16); cv.setPsram(true);
   if (!cv.createSprite(320, 240)) { cv.setColorDepth(8); cv.createSprite(320, 240); }
-  M5.Mic.begin();
+  memPoint("reglages+ecran"); M5.Mic.begin(); memPoint("micro");
   led::init();      // écran LED : réglages gardés, Bluetooth seulement s'il a déjà été demandé (3.1.69 : AVANT le Wi-Fi, quand la mémoire rapide est encore entière)
-  led::attendreInitBle(2500);
-  demarrerReseau(); demarrerServeur();
+  led::attendreInitBle(2500); memPoint("bluetooth");
+  demarrerReseau(); demarrerServeur(); memPoint("reseau+serveur");
   xTaskCreatePinnedToCore(tacheMeteo, "meteo", 8192, NULL, 1, NULL, 0);
   if (matVisible) demarrerMatinale(); else effacerDonneesMat();      // Matinale mise de côté : aucune tâche (16 Ko de pile gardés libres), aucune donnée
   // 3.1.71 : APRÈS l'initialisation du Bluetooth et du Wi-Fi (qui ont besoin de mémoire interne) : mbedTLS et tous les blocs de 4 Ko et plus vont en PSRAM
   if (mbedtls_platform_set_calloc_free) { mbedtls_platform_set_calloc_free(tlsCalloc, tlsFree); tlsPsram = true; }
-  if (heap_caps_malloc_extmem_enable) { heap_caps_malloc_extmem_enable(4096); extmemOn = true; }
-  memDemarrage = String("interne ") + String(ESP.getFreeHeap() / 1024) + " ko, plus gros bloc " + String(grosBloc() / 1024) + " ko, PSRAM " + String(ESP.getFreePsram() / 1024) + " ko, TLS PSRAM " + (tlsPsram ? "oui" : "non") + ", blocs 4 ko PSRAM " + (extmemOn ? "oui" : "non");
+  if (heap_caps_malloc_extmem_enable) { heap_caps_malloc_extmem_enable(2048); extmemOn = true; }      // 3.1.72 : seuil 4096 -> 2048 (moins de blocs moyens en mémoire interne, moins de fragmentation)
+  memPoint("fin"); memDemarrage = String("interne ") + String(ESP.getFreeHeap() / 1024) + " ko, plus gros bloc " + String(grosBloc() / 1024) + " ko, PSRAM " + String(ESP.getFreePsram() / 1024) + " ko, TLS PSRAM " + (tlsPsram ? "oui" : "non") + ", blocs 4 ko PSRAM " + (extmemOn ? "oui" : "non") + ", etapes (libre/gros bloc Ko) : " + memEtapes;
   Serial.println("[demarrage] " + memDemarrage);
 }
 
