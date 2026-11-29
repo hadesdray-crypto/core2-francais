@@ -28,7 +28,7 @@
 #include "habitat.h"      // 3.1.48 : la pièce de chaque personnage (palettes, habitat automatique) ; en haut du fichier : le préprocesseur d'Arduino place les prototypes avant les types du programme
 #define NB_PERSOS 4      // personnages disponibles : Bulle, Enclume, Savant, Nano (4 emplacements en mémoire)
 
-#define VERSION_PROGRAMME "3.1.52"
+#define VERSION_PROGRAMME "3.1.53"
 #define SOURCE_MAJ "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/version.json"
 #define DEBUT_BIN "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/"
 #define SOURCE_MAJ_TEST "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/version.json"      // canal « test » (par défaut) : publié automatiquement après chaque compilation réussie de la branche corbeau
@@ -1978,7 +1978,7 @@ static void dessinerCafe() {
     cv.setTextColor(C(90, 60, 40)); cv.drawString(s, 4, 17); }
   cv.fillRoundRect(8, 174, 78, 22, 8, repasT0 ? C(90, 90, 100) : C(200, 90, 40)); cv.drawRoundRect(8, 174, 78, 22, 8, C(255, 230, 120));
   cv.fillRoundRect(92, 174, 54, 22, 8, C(40, 60, 110)); cv.drawRoundRect(92, 174, 54, 22, 8, C(255, 230, 120));
-  cv.setTextColor(C(255, 255, 255)); cv.setTextDatum(middle_center); cv.drawString("À table !", 47, 185); cv.drawString("Repas", 119, 185); cv.setTextDatum(top_left);
+  cv.setTextColor(C(255, 255, 255)); cv.setTextDatum(middle_center); cv.drawString("À table !", 47, 185); cv.drawString("Repas", 119, 185); cv.fillRoundRect(150, 174, 54, 22, 8, C(40, 90, 60)); cv.drawRoundRect(150, 174, 54, 22, 8, C(255, 230, 120)); cv.drawString("Jouer", 177, 185); cv.setTextDatum(top_left);
   dessinerBarre(); composerGlisse(); pointsPieces(); boutonParler();
   pousserAccueil();
 }
@@ -1990,6 +1990,7 @@ void cafeToucher(const m5::touch_detail_t& tt) {
     if (hypot(x - 296, y - 178) < 20) { parlerAppui(); return; }
     if (x >= 8 && x < 86 && y >= 174 && y < 196) { if (!repasT0) { lancerRepas(-1); bip(880, 60); } return; }
     if (x >= 92 && x < 146 && y >= 174 && y < 196) { pageRetourRepas = 0; page = 38; bip(700, 40); return; }
+    if (x >= 150 && x < 204 && y >= 174 && y < 196) { jeuOuvrir(4, 0); return; }
     arme = true; sx = x; sy = y; st = m;
   }
   if (tt.isPressed() && arme) {
@@ -2016,6 +2017,24 @@ void toucherRepas(int x, int y) {
   if (x >= 90 && x < 230 && y >= 176 && y < 200 && !repasT0) { lancerRepas(-1); page = 0; cafe = true; bip(880, 60); }
   if (y >= 206 && x < 104) { page = pageRetourRepas; bip(700, 40); }
 }
+// ---------- Croissance (3.1.53) : phase, progression vers la suivante, décompte ; pour Nano, la prochaine forme débloquée ----------
+uint32_t infoCroissFin = 0;
+String dureeTexte(uint32_t mn) { if (mn >= 1440) return String(mn / 1440) + " j " + String((mn % 1440) / 60) + " h"; if (mn >= 60) return String(mn / 60) + " h " + String(mn % 60) + " min"; return String(mn) + " min"; }
+String croissanceDecompte(int j) { const int ph = phaseDe(j); if (ph >= 5) return String("Phase finale"); const uint32_t a = ageDe(j); return String("Évolue dans ") + dureeTexte(a >= FIN_PHASE_MIN[ph] ? 1 : FIN_PHASE_MIN[ph] - a); }
+int croissanceProgres(int j) { const int ph = phaseDe(j); if (ph >= 5) return 100; const uint32_t d = ph == 0 ? 0 : FIN_PHASE_MIN[ph - 1], f = FIN_PHASE_MIN[ph], a = ageDe(j); return (int)constrain((long)(100UL * (a > d ? a - d : 0) / max(1UL, (unsigned long)(f - d))), 0L, 100L); }
+String croissanceForme(int j) {      // Nano : ce qu'il saura faire à la phase suivante
+  if (FI[j].forme != 3) return String(""); const int ph = phaseDe(j);
+  if (ph <= 1) return String("Prochaine forme : serpent, vague, pointes"); if (ph == 2) return String("Prochaine forme : cube, oiseau"); if (ph == 3) return String("Prochaine forme : main, copie"); return String("");
+}
+void dessinerCroissance(int j, int x, int y) {      // bulle d'info : phase, barre de progression, décompte
+  const int ph = phaseDe(j); const bool nano = croissanceForme(j).length() > 0; const int h = nano ? 62 : 48;
+  cv.fillRoundRect(x, y, 240, h, 10, C(225, 245, 255)); cv.drawRoundRect(x, y, 240, h, 10, C(0, 150, 200));
+  cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(top_left); cv.setTextColor(C(20, 40, 70));
+  String n = String(FI[j].nom) + " · " + (ph == 0 ? "Œuf" : NOMS_PHASES[ph]); cv.drawString(n, x + 8, y + 5);
+  cv.fillRoundRect(x + 8, y + 20, 224, 7, 3, C(170, 190, 215)); cv.fillRoundRect(x + 8, y + 20, max(3, 224 * croissanceProgres(j) / 100), 7, 3, C(60, 190, 110));
+  cv.drawString(croissanceDecompte(j), x + 8, y + 30); if (nano) cv.drawString(croissanceForme(j), x + 8, y + 45);
+}
+#include "mini_jeux.h"      // 3.1.53 : un jeu par personnage (après la cafétéria dont il réutilise le dessin des personnages)
 static void dessinerPieceVide() {      // ABSENCE : personne dans la piece, lumiere eteinte, 4 images/s (traces de ce qui s'est passe + vie minimale)
   sonInterrupteur();
   pr::dessinerInterrupteur(cv, false, false);
@@ -2132,6 +2151,8 @@ void dessinerAccueil() {
     if (!oeufP && pr::alInterrupteur()) pr::dessinerInterrupteur(cv, pr::lumOn, true);
   }
   dessinerInfos(); dessinerBarre();
+  if (millis() < infoCroissFin) dessinerCroissance(R.perso, 40, 28);
+  cv.fillRoundRect(6, 150, 54, 22, 8, C(40, 90, 60)); cv.drawRoundRect(6, 150, 54, 22, 8, C(255, 230, 120)); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString("Jouer", 33, 161); cv.setTextDatum(top_left);
   composerGlisse(); pointsPieces(); boutonParler(); indicateurDonnees();
   pousserAccueil();
 }
@@ -2650,7 +2671,9 @@ void dessinerApercu() {       // l'encadré toujours visible : le personnage vit
   dessinerPersonnage(258 + (int)(P.x * 14), 124 + (int)(P.y * 8), 0.62f);
   modeApercu = false;
   cv.clearClipRect();
-  cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(C(190, 200, 240)); cv.setTextDatum(top_center); cv.drawString(FA.nom, 258, 32); cv.setTextDatum(top_left);
+  cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(C(190, 200, 240)); cv.setTextDatum(top_center); cv.drawString(FA.nom, 258, 32);
+  { const int pr = croissanceProgres(R.perso); cv.fillRoundRect(208, 136, 100, 6, 3, C(50, 55, 90)); cv.fillRoundRect(208, 136, max(3, pr), 6, 3, C(60, 190, 110)); cv.setTextColor(C(170, 215, 190)); cv.drawString(croissanceDecompte(R.perso), 258, 143); const String nf = croissanceForme(R.perso); if (nf.length()) { cv.setTextColor(C(120, 230, 255)); cv.drawString(nf.startsWith("Prochaine forme : ") ? String("+ ") + nf.substring(17) : nf, 258, 156); } }
+  cv.setTextDatum(top_left);
 }
 static void ligneRegl(int y, const char* lib, const String& val, const uint8_t* pas) {
   cv.fillRoundRect(4, y, 192, 23, 6, C(34, 38, 78)); cv.drawRoundRect(4, y, 192, 23, 6, C(0, 150, 200));
@@ -2943,7 +2966,8 @@ void dessinerMenuJeux() {
   ligneRegl(103, "Chapeau", NOMS_CHAPEAU[constrain(FA.chapeau, 0, 3)], nullptr);
   ligneRegl(128, "Objets dans la pièce", R.objets ? "Oui" : "Non", nullptr);
   ligneRegl(153, "Réveil du matin", R.reveil.length() ? R.reveil : String("Non"), nullptr);
-  cv.setFont(&fonts::lgfxJapanGothic_16); cv.setTextColor(C(255, 230, 90)); cv.drawString("Points : " + String(points), 8, 182);
+  ligneRegl(178, "Jeux des personnages", ">", nullptr);
+  cv.setFont(&fonts::lgfxJapanGothic_16); cv.setTextColor(C(255, 230, 90)); cv.drawString("Points : " + String(points), 112, 214);
   dessinerApercu(); boutonBas(4, 100, "Retour", C(52, 56, 96)); pousser();
 }
 void gererTactileJeux(const m5::touch_detail_t& t) {
@@ -2957,6 +2981,7 @@ void gererTactileJeux(const m5::touch_detail_t& t) {
     else if (l == 2) { page = 23; jPJoueur = -1; bip(700, 40); }
     else if (l == 3) { int h = FA.chapeau; for (int k = 0; k < 4; k++) { h = (h + 1) % 4; if (points >= SEUIL_CHAPEAU[h]) break; } FA.chapeau = h; sauverFiche(R.perso); bip(880, 40); }
     else if (l == 4) { R.objets = !R.objets; sauverReglages(); bip(880, 40); }
+    else if (l == 6) { page = 39; bip(700, 40); }
     else if (l == 5) { int k = 0; for (int i = 0; i < 5; i++) if (R.reveil == REVEILS[i]) k = i; R.reveil = REVEILS[(k + 1) % 5]; sauverReglages(); bip(880, 40); }
   }
   else if (page == 21) { if (jAEtat != 1) jeuAttraperDepart(); }
@@ -3476,6 +3501,8 @@ void dessinerPage() {
     case 24: dessinerMenuPerso(); break;
     case 37: dessinerJournal(); break;
     case 38: dessinerRepas(); break;
+    case 39: dessinerMenuJeuxPerso(); break;
+    case 40: dessinerJeuPerso(); break;
     case 31: dessinerMatinale(); break;
     case 32: corbeauDessiner(); break;
     case 33: dexDessiner(); break;
@@ -3495,6 +3522,7 @@ void gererTactilePages(const m5::touch_detail_t& t) {
   if (page == 33) { dexToucher(t); return; }
   if (page == 36) { led::toucher(t); return; }
   if (page == 38) { if (clic) toucherRepas(x, y); return; }
+  if (page == 39 || page == 40) { jeuToucher(t); return; }
   if (page == 37) { if (clic) { if (y >= 206) { if (x < 104) { page = 24; bip(700, 40); } } else if (y < 110) jrDecal = max(0, jrDecal - 3); else jrDecal = min(max(0, jrN - 5), jrDecal + 3); } return; }
   if (page == 6) {
     if (!clic) return;
@@ -3672,6 +3700,7 @@ void gererTactile() {
   if (t.wasPressed() && !dehors) {
     if (y >= 204) { int b = constrain((x - 4) / 106, 0, 2); if (b == 1 && x >= 161) { pageRetourPerso = 24; page = 24; bip(700, 40); } else actionBarre(b); return; }
     if (hypot(x - 296, y - 178) < 20) { parlerAppui(); return; }      // le bouton micro « Parler »
+    if (x >= 6 && x < 60 && y >= 150 && y < 174) { jeuOuvrir(R.perso, 0); return; }      // le bouton « Jouer » : le jeu de ce personnage
     if (y >= 186 && y < 203 && abs(x - 160) <= 40) { for (int i = 0; i <= NB_PERSOS; i++) if (abs(x - (160 + (i * 2 - NB_PERSOS) * 7)) < 7 && i != R.perso) { changerPieceGlisse(i > R.perso ? 1 : -1, i); return; } }      // les points sont des boutons
     swOk = true; swX = x; swY = y; swT = m;      // armé ; désarmé si le doigt prend un objet, le personnage, le mur ou le portail
     int oSous = -1;
@@ -3707,7 +3736,7 @@ void gererTactile() {
     } else if (m < miroirFin) { miroirX = x; miroirY = y; miroirFin = max(miroirFin, m + 3000); }
   }
   if (t.wasReleased()) {
-    if (touchePerso && !P.porte) caresser();       // un simple toucher = une caresse (il ne bouge plus)
+    if (touchePerso && !P.porte) { caresser(); infoCroissFin = millis() + 3000; }       // un simple toucher = une caresse (il ne bouge plus)
     if (touchePerso && P.porte && sol) choc(1.6f, true);   // on le repose : boum
     P.porte = false; touchePerso = false; objTenu = -1;
   }
@@ -3822,7 +3851,7 @@ void majDepuisInternet() {
 String jsonEtat() {
   JsonDocument d;
   ajouterFiche(d);
-  d["nom"] = R.nom; d["version"] = VERSION_PROGRAMME; d["phase"] = NOMS_PHASES[phase()]; d["ageMin"] = P.ageMin;
+  d["nom"] = R.nom; d["version"] = VERSION_PROGRAMME; d["phase"] = NOMS_PHASES[phase()]; d["ageMin"] = P.ageMin; d["evolue"] = croissanceDecompte(R.perso); d["progres"] = croissanceProgres(R.perso); d["formeSuivante"] = croissanceForme(R.perso);
   d["faim"] = (int)P.faim; d["joie"] = (int)P.joie; d["energie"] = (int)P.energie;
   d["batterie"] = W.batterie; d["charge"] = W.charge; d["wifi"] = W.wifiOk; d["rssi"] = W.rssi;
   d["temperature"] = W.temperature; d["meteo"] = W.codeMeteo; d["gravite"] = W.gravite;
@@ -4023,7 +4052,7 @@ void indicateurDonnees() {      // petit signe discret en bas à gauche
 }
 void demarrerReseau() {
   direct = prefs.getBool("direct", false); presenceOn = prefs.getBool("pres", true); reposNiv = prefs.getUChar("repos", 1); if (reposNiv > 2) reposNiv = 1; wifiToujours = prefs.getBool("wifitj", false); eco = !wifiToujours;      // Wi-Fi à la demande (économie) par défaut
-  cafeCharger(); fluFin = constrain(prefs.getUChar("fluf", 1), 0, 2); vueDessusOn = prefs.getBool("vdessus", false); canalTest = prefs.getBool("canalmaj", true);      // canal de mise à jour : test par défaut
+  cafeCharger(); jeuCharger(); fluFin = constrain(prefs.getUChar("fluf", 1), 0, 2); vueDessusOn = prefs.getBool("vdessus", false); canalTest = prefs.getBool("canalmaj", true);      // canal de mise à jour : test par défaut
   ecoForte = prefs.getUChar("econiv", 1) != 0; matVisible = prefs.getBool("matvis", false);
   WiFi.setHostname("core2-francais");
   WiFi.setAutoReconnect(true); WiFi.persistent(false);
