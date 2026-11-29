@@ -777,6 +777,8 @@ inline bool nomLed(const std::string& n) {      // LED_BLE_..., ou un nom qui co
   return false;
 }
 
+inline volatile bool pauseMaj = false, bleArrete = false;      // 3.1.65 : mise à jour par Wi-Fi en cours : le Bluetooth est coupé pour libérer la mémoire (rien n'est effacé des réglages)
+inline bool bleInit = false;
 // demandes en attente (posées par la file de commandes, lues seulement par la tâche)
 inline bool pScan = false, pDeco = false, pOubli = false; inline int pCo = -2;      // pCo : -2 aucune, -1 le meilleur écran, sinon le numéro dans la liste
 inline void traiterCmds(bool bloquer) {
@@ -793,8 +795,6 @@ inline bool enAttente() { return pScan || pDeco || pOubli || pCo != -2 || pauseM
 // pause découpée en tranches : une demande l'interrompt
 inline void pause(uint32_t ms) { uint32_t fin = millis() + ms; while ((int32_t)(fin - millis()) > 0 && !enAttente()) traiterCmds(true); }
 
-inline volatile bool pauseMaj = false, bleArrete = false;      // 3.1.65 : mise à jour par Wi-Fi en cours : le Bluetooth est coupé pour libérer la mémoire (rien n'est effacé des réglages)
-inline bool bleInit = false;
 inline bool initBle() {
   bool& ok = bleInit; if (ok) return true;
   if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) < 40000) { strcpy(erreurTxt, "Mémoire insuffisante"); return false; }
