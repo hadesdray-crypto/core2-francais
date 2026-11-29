@@ -1,6 +1,6 @@
 {
-    "version": "3.1.63",
-    "bin": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/firmware/core2_francais.bin?v=67897d21dfb3",
+    "version": "3.1.64",
+    "bin": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/firmware/core2_francais.bin?v=a9f586619db6",
     "changes": [
         "3.1.64 : CORBEAUX, MODE REGARDER. Un 5e bouton dans la barre du bas (un œil) : ton doigt se pose et bouge sur la scène sans rien déclencher, pour regarder les corbeaux sans les déranger. Les boutons du haut marchent toujours.",
         "3.1.62 : LE MENU GLOBE. Un nouveau menu au choix : toutes les tuiles sont posées sur une boule en 3D. Le doigt fait tourner la boule, qui continue sur sa lancée puis ralentit doucement. Les tuiles du centre sont grosses et nettes, celles du bord petites, celles de derrière atténuées ou cachées. Toucher la tuile du centre l'ouvre, toucher une autre la ramène au centre en douceur ; un double tapotement ou un pincement zoome un peu. Les tuiles sont des billes de verre (dégradé, reflet, ombre) ou des carrés, au choix avec le bouton en haut. Le bouton Globe en haut à droite du menu en grille (et Grille dans le globe) permet de passer de l'un à l'autre ; le choix est mémorisé.",
@@ -180,17 +180,17 @@
         "version": "1.1",
         "html": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/app/index.html"
     },
-    "sha256": "67897d21dfb3afb1ace3aa712c7130b335efaf8de08ad2f6aada65c5fd493dbe",
-    "size": 5659856,
+    "sha256": "a9f586619db6b8cbfd5623de63bea1907c473261b011a63cd29874a502080e2b",
+    "size": 5663632,
     "canal": "test",
     "notes": [
-        "Écran LED : version  pour les images compressées et le diagnostic",
-        "3.1.62 : LE MENU GLOBE. Un nouveau menu au choix : toutes les tuiles sont posées sur une boule en 3D. Le doigt fait tourner la boule, qui continue ...",
-        "3.1.63 : ÉCRAN LED, L'HORLOGE S'AFFICHE ENFIN. Avant, le Core2 envoyait des images sans compression ; l'écran disait « bien reçu » mais gardait son..."
+        "3.1.64 : corbeaux, mode Regarder (le doigt ne déclenche rien)",
+        "3.1.64 : CORBEAUX, MODE REGARDER. Un 5e bouton dans la barre du bas (un œil) : ton doigt se pose et bouge sur la scène sans rien déclencher, pour r...",
+        "3.1.62 : LE MENU GLOBE. Un nouveau menu au choix : toutes les tuiles sont posées sur une boule en 3D. Le doigt fait tourner la boule, qui continue ..."
     ],
     "build": {
-        "version": "3.1.63",
-        "run": "46210553950",
-        "commit": "005c99f237bd"
+        "version": "3.1.64",
+        "run": "46243201069",
+        "commit": "127df7fa03d4"
     }
 }
