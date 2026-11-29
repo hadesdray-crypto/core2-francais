@@ -1662,10 +1662,11 @@ inline const Item IT_ANIM[] = {{"Feu", I_MODE, MO_FEU}, {"Pluie", I_MODE, MO_PLU
                                {"Son (micro)", I_MODE, MO_SON}, {"Bille (penche)", I_MODE, MO_BILLE}};
 inline const Item IT_EFFETS[] = {{"Psyché", I_MODE, MO_PSYCHE}, {"Plasma", I_MODE, MO_PLASMA}, {"Couleurs", I_MODE, MO_COULEURS}, {"Spirale", I_MODE, MO_SPIRALE},
                                  {"Tunnel", I_MODE, MO_TUNNEL}, {"Kaléidoscope", I_MODE, MO_KALEIDO}, {"Pop art", I_MODE, MO_POPART}, {"Damier", I_MODE, MO_DAMIER}};
-inline const Item IT_PERSOS[] = {{"Compagnon", I_MODE, MO_COMPAGNON}, #if AVEC_CORBEAU
-    {"Corbeau", I_ACT, A_PERSO + 4},
+inline const Item IT_PERSOS[] = {{"Compagnon", I_MODE, MO_COMPAGNON},
+#if AVEC_CORBEAU
+                                 {"Corbeau", I_ACT, A_PERSO + 4},
 #endif
-    {"Bulle", I_ACT, A_PERSO}, {"Enclume", I_ACT, A_PERSO + 1},
+                                 {"Bulle", I_ACT, A_PERSO}, {"Enclume", I_ACT, A_PERSO + 1},
                                  {"Savant fou", I_ACT, A_PERSO + 2}, {"Nano", I_ACT, A_PERSO + 3}, {"Image reçue", I_MODE, MO_IMAGE}};
 inline const Item IT_HORLOGE[] = {{"Chiffres", I_ACT, A_H0}, {"Avec secondes", I_ACT, A_H1}, {"Aiguilles", I_ACT, A_H2}, {"Date", I_ACT, A_H3}, {"Météo", I_MODE, MO_METEO}, {"Couleur", I_CYC, C_COULH}};
 inline const Item IT_REGLAGES[] = {{"Liaison", I_SOUS, S_LIAISON}, {"Luminosité -", I_ACT, A_LUMM}, {"Luminosité +", I_ACT, A_LUMP}, {"Qualité d'envoi", I_CYC, C_QUAL},
@@ -1677,7 +1678,7 @@ inline const Item* itemsDe(int e, int& n) {
     case S_TEXTE: n = 8; return IT_TEXTE;
     case S_ANIM: n = 12; return IT_ANIM;
     case S_EFFETS: n = 8; return IT_EFFETS;
-    case S_PERSOS: n = 7; return IT_PERSOS;
+    case S_PERSOS: n = (int)(sizeof(IT_PERSOS) / sizeof(IT_PERSOS[0])); return IT_PERSOS;
     case S_HORLOGE: n = 6; return IT_HORLOGE;
     case S_REGLAGES: n = 8; return IT_REGLAGES;
     case S_MESSAGES: n = NB_MSG; return nullptr;
