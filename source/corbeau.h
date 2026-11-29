@@ -695,8 +695,8 @@ static void barreCbN(M5Canvas& g, int pr) {      // barre du bas : 4 modes (icon
     bnIcone(g, m, x + 12 + (m == 3 ? 1 : 0), 223, on ? C(255, 240, 222) : C(196, 176, 160), on ? C(40, 9, 15) : C(14, 5, 10));
   }
   g.drawFastVLine(108, 212, 20, C(70, 13, 18));
-  if (modeCb == 0 || modeCb == 2) {
-    const bool nr = (modeCb == 0);
+  if (modeCb == 0 || modeCb == 2 || modeCb == 4) {      // 3.1.52 : en mode Fronde aussi, la nourriture se choisit dans la barre
+    const bool nr = (modeCb != 2);
     const int n = nr ? 6 : 5, cw = nr ? 33 : 41, cur = nr ? choix : choixL;
     for (int i = 0; i < n; i++) {
       const int c0 = 111 + cw * i, px = c0 + 1, pw = cw - 2, cx = px + pw / 2; const bool on = (i == cur);
@@ -712,8 +712,8 @@ static void barreCbN(M5Canvas& g, int pr) {      // barre du bas : 4 modes (icon
         }
       } else dessinerObjet(g, lanceTyp(i), (float)cx, 223.0f, on ? 7.6f : 6.2f, 0.0f, 0.0f);
     }
-    if (nr) bnFaim(g);
-  } else {      // Fronde, Voix (et Main si elle est affichee) : l'aide du geste
+    if (modeCb == 0) bnFaim(g);
+  } else {      // Voix (et Main si elle est affichee) : l'aide du geste
     bnPilule(g, 111, 209, 206, 28, 12, false, false);
     bnIcone(g, modeCb == 4 ? 4 : (modeCb == 1 ? 1 : 3), 129, 223, C(222, 202, 186), C(14, 5, 10));
     g.setFont(&fonts::Font0); g.setTextDatum(middle_center); g.setTextColor(C(222, 202, 186));
@@ -1511,6 +1511,15 @@ static void dessinerMain(M5Canvas& g) {
 }
 static void dessinerVisee(M5Canvas& g) {
   if (iconDrag) { dessinerObjet(g, visType >= 0 ? (int)visType : 0, VS.x, VS.y, 4.6f, 0.0f, 0.0f); return; }      // 3.1.42 : seulement l'icone que l'on glisse vers la paume
+  if (D.type == 10) {      // 3.1.52 : fronde à nourriture : la fourche, l'élastique, la nourriture, et la trajectoire prévue
+    const float ax = VS.x0, ay = VS.y0;
+    ligne(g, ax, ay + 14, ax, ay + 4, C(150, 90, 40)); ligne(g, ax, ay + 4, ax - 8, ay - 4, C(150, 90, 40)); ligne(g, ax, ay + 4, ax + 8, ay - 4, C(150, 90, 40));
+    ligne(g, ax - 8, ay - 4, VS.x, VS.y, C(200, 130, 60)); ligne(g, ax + 8, ay - 4, VS.x, VS.y, C(200, 130, 60));
+    dessinerObjet(g, visType >= 0 ? (int)visType : 0, VS.x, VS.y, 4.6f, 0.0f, 0.0f);
+    const float vx = (ax - VS.x) * 7.0f, vy = (ay - VS.y) * 7.0f;
+    if (hypotf(vx, vy) > 98.0f) for (int i = 1; i <= 6; i++) { float t = i * 0.1f; disque(g, VS.x + vx * t, VS.y + vy * t + 150.0f * t * t, 1.2f, C(255, 236, 200)); }
+    return;
+  }
   float dx = VS.x - VS.x0, dy = VS.y - VS.y0, l = sqrtf(dx * dx + dy * dy);
   if (l > 6) for (int i = 0; i < (int)l; i += 8) disque(g, VS.x0 + dx * i / l, VS.y0 + dy * i / l, 1.0f, C(255, 200, 160));
   dessinerObjet(g, visType >= 0 ? (int)visType : (int)lanceTyp(choixL), VS.x, VS.y, 4.6f, 0.0f, 0.0f);
@@ -3913,7 +3922,7 @@ static void infoMode(int m) {      // 3.1.45 : les modes n'ont plus de libelle d
     case 1: infoMsg("Main", "Tiens, caresse, tire un corbeau", 1800); break;
     case 2: infoMsg("Lancer", "Glisse pour lancer un objet", 1800); break;
     case 3: infoMsg("Voix", "Touche : appel. Balaie : ils fuient", 1800); break;
-    default: infoMsg("Fronde", "Tire un corbeau en arrière, puis lâche", 1800); break;
+    default: infoMsg("Fronde", "Tire un corbeau ou la nourriture en arrière, lâche", 2400); break;
   }
 }
 static void touchBarreN(int x) {      // 3.1.45 : 4 modes a gauche (pas 26 px), puis la nourriture (6 cases de 33 px) ou les objets (5 cases de 41 px), puis le bloc de faim
@@ -3924,8 +3933,8 @@ static void touchBarreN(int x) {      // 3.1.45 : 4 modes a gauche (pas 26 px), 
     else if (m != modeCb) { if (appelOn) appelFin(); if (H.actif && m != 0 && m != 1 && m != 2) retirerMain(); VS.on = false; modeCb = (uint8_t)m; if (m == 1 && !H.actif) tendreMain(200.0f, 140.0f); son(SN_POP_APP, 90); infoMode(m); }
   } else if (modeCb == 0 && x >= 309) {
     infoFaim();
-  } else if (modeCb == 0 || modeCb == 2) {
-    const bool nr = (modeCb == 0);
+  } else if (modeCb == 0 || modeCb == 2 || modeCb == 4) {
+    const bool nr = (modeCb != 2);
     const int n = nr ? 6 : 5, cw = nr ? 33 : 41; int i = (x - 111) / cw; if (i < 0) i = 0; if (i > n - 1) i = n - 1;
     const int avant = nr ? choix : (int)choixL;
     if (nr) choix = i; else choixL = (uint8_t)i;
@@ -4014,7 +4023,8 @@ static void appui(int x, int y) {
     case 2: D.type = 2; VS.on = true; VS.x0 = VS.x = (float)x; VS.y0 = VS.y = (float)y; break;
     case 3: if (OP.ui || appelSub == 0) { D.type = 3; appelDebut((float)x, (float)y); }      // 3.1.44 (interface nouvelle) : Voix = un toucher appelle, un balayage rapide les fait fuir (voir glisse)
        else { effrayer((float)x, (float)y); D.bas = false; } break;
-    default: { int b = trouverCorbeau((float)x, (float)y, 1.6f / zs); if (b >= 0) { D.type = 4; D.cible = (int8_t)b; saisir(b, (float)x, (float)y, true); } else D.bas = false; } break;
+    default: { int b = trouverCorbeau((float)x, (float)y, 1.6f / zs); if (b >= 0) { D.type = 4; D.cible = (int8_t)b; saisir(b, (float)x, (float)y, true); }
+      else { D.type = 10; visType = (int8_t)choix; VS.on = true; VS.x0 = VS.x = (float)x; VS.y0 = VS.y = (float)y; frTendu = false; } } break;      // 3.1.52 : endroit vide = fronde à nourriture
   }
 }
 static float balX = 0.0f, balY = 0.0f;      // 3.1.44 : dernier point du balayage (mode Voix)
@@ -4042,6 +4052,11 @@ static void glisse(int x, int y) {
       }
     } break;
     case 2: case 7: VS.x = D.x; VS.y = D.y; break;
+    case 10: {      // fronde à nourriture : l'élastique se tend (70 px au plus)
+      float dx = D.x - VS.x0, dy = D.y - VS.y0, l = hypotf(dx, dy); if (l > 38.0f && !frTendu) { frTendu = true; son(SN_CROC, 75); }
+      if (l > 70.0f) { dx *= 70.0f / l; dy *= 70.0f / l; }
+      VS.x = VS.x0 + dx; VS.y = VS.y0 + dy;
+    } break;
     case 3:
       if (OP.ui && dist > 36.0f && hypotf(D.vx, D.vy) > 240.0f) { appelFin(); effrayer(D.x, D.y); D.type = 9; balX = D.x; balY = D.y; }      // 3.1.44 : balayage rapide = geste de repoussement : ils fuient
       else if (appelOn) { orbCx = D.x; orbCy = D.y; }
@@ -4081,6 +4096,11 @@ static void relache() {
     case 8: TD.carHold = 1.0f; break;      // la caresse se prolonge un instant après que le doigt se lève
     case 3: appelFin(); break;
     case 4: if (D.cible >= 0) tirer(D.cible); FR.on = false; break;
+    case 10: {      // on lâche : la nourriture part à l'opposé, d'autant plus fort que l'élastique était tendu
+      VS.on = false; visType = -1;
+      const float dx = VS.x0 - VS.x, dy = VS.y0 - VS.y; if (hypotf(dx, dy) < 14.0f) break;
+      lancerType((uint8_t)choix, VS.x, VS.y, dx * 7.0f, dy * 7.0f); son(SN_AILES, 160);
+    } break;
     default: break;
   }
 }
@@ -4094,7 +4114,7 @@ static void toucher(const m5::touch_detail_t& t) {
   if (tpCible && t.isPressed() && !tpFait && millis() - tpT0 > 600) { tpFait = true; if (D.type == 7) { D.type = 0; D.bas = false; VS.on = false; visType = -1; } if (tpCible == 1) bras(); else if (tpCible == 3) lancerVisite(); else invoquer(); }
   if (barI >= 0 && modeCb == 0 && H.actif && t.isPressed() && t.y < H_SCENE - 8) { iconDrag = true; dragX = ((float)t.x - ztx) / zs; dragY = ((float)t.y - zty) / zs; VS.on = true; VS.x = VS.x0 = dragX; VS.y = VS.y0 = dragY; visType = barI; barInfo = true; }      // 3.1.42 : on glisse l'icone de la barre vers la scene
   if (barI >= 0) {      // toucher sur une icone de la barre : toucher long = nom et effet ; toucher court = la nourriture tombe
-    if (t.isPressed() && !barInfo && millis() - barT0 > 450u) { barInfo = true; infoNourr(modeCb == 0 ? barI : -2 - lanceVieux(barI)); }
+    if (t.isPressed() && !barInfo && millis() - barT0 > 450u) { barInfo = true; infoNourr(modeCb != 2 ? barI : -2 - lanceVieux(barI)); }
     if (t.wasReleased() || !t.isPressed()) { const int bi = barI; const bool inf = barInfo, drg = iconDrag; barI = -1; barInfo = false; presse = -1; barreCb(fond, choix, -1); syncUI(); barreSale = true;
       if (drg) { iconDrag = false; VS.on = false; visType = -1; if (surPaume(dragX, dragY)) mainPoser(bi); else lacher(bi, lim(dragX, 12.0f, 308.0f)); }      // 3.1.42 : lache sur la paume = posee sur la main ; ailleurs = tombe la
       else if (!inf && modeCb == 0 && !OP.lance) lacher(bi, rnd(112, 300)); }
