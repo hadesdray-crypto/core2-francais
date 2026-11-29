@@ -16,6 +16,7 @@
 #include <esp_heap_caps.h>
 #include <esp_system.h>
 #include <esp_wifi.h>
+#include <esp_sntp.h>      // 3.1.52 : savoir quand l'heure vient d'être mise à jour par Internet
 #include <mbedtls/sha256.h>      // contrôle de l'empreinte du programme téléchargé
 #include <AudioFileSource.h>
 #include <AudioFileSourceBuffer.h>
@@ -27,7 +28,7 @@
 #include "habitat.h"      // 3.1.48 : la pièce de chaque personnage (palettes, habitat automatique) ; en haut du fichier : le préprocesseur d'Arduino place les prototypes avant les types du programme
 #define NB_PERSOS 4      // personnages disponibles : Bulle, Enclume, Savant, Nano (4 emplacements en mémoire)
 
-#define VERSION_PROGRAMME "3.1.51"
+#define VERSION_PROGRAMME "3.1.52"
 #define SOURCE_MAJ "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/version.json"
 #define DEBUT_BIN "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/"
 #define SOURCE_MAJ_TEST "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/version.json"      // canal « test » (par défaut) : publié automatiquement après chaque compilation réussie de la branche corbeau
@@ -238,6 +239,8 @@ String versionDispo, urlBinDispo, infoMaj; volatile int matCommande = 0; volatil
 bool vientDeMaj = false, canalTest = true;      // canal de mise à jour : test (branche corbeau, par défaut) ou stable (branche main) ; clé mémoire canalmaj
 String shaDispo, notesMaj; uint32_t tailleDispo = 0; volatile uint8_t etatVerif = 0;      // empreinte SHA-256 et taille publiées, nouveautés, état de la vérification (0 rien, 1 en cours, 2 faite, 3 impossible)
 uint32_t debutAttenteMaj = 0;
+volatile uint32_t sntpSyncMs = 0; volatile bool sntpNouveau = false; uint32_t syncEpoch = 0;      // syncEpoch : dernière heure venue d'Internet (secondes, enregistrée)
+bool rapideActif = false; uint32_t rapideDebut = 0, rapideFin = 0, rapideProchaine = 0; bool rapideNtp = false;
 bool demandeMaj = false; volatile bool majVoulue = false; volatile uint32_t prochaineVerif = 0xFFFFFFFFUL; bool wifiCoupe = false; uint32_t finBesoinNet = 120000; uint32_t finGriffe = 0;
 int essaiReseau = 0;
 void activite() { derniereActivite = millis(); }
@@ -554,7 +557,7 @@ bool verifierVersion() {
 void tacheMeteo(void*) {
   for (;;) {
     if (W.wifiOk && millis() > prochaineVerif) { verifierVersion(); prochaineVerif = 0xFFFFFFFFUL; if (majVoulue) { majVoulue = false; if (versionDispo.length()) demandeMaj = true; else if (etatVerif == 2) infoMaj = "Pas de nouvelle version : tu as la dernière."; } }   // seulement quand on le demande
-    if (R.actif[M_METEO] && W.wifiOk && (!W.meteoValide || millis() - W.derniereMeteo > (brancheUsb ? 30UL : 60UL) * 60UL * 1000UL)) {
+    if ((R.actif[M_METEO] || rapideActif) && W.wifiOk && (!W.meteoValide || millis() - W.derniereMeteo > (brancheUsb ? 30UL : 60UL) * 60UL * 1000UL || (rapideActif && W.derniereMeteo < rapideDebut))) {
       WiFiClientSecure client; client.setInsecure(); client.setTimeout(8);
       HTTPClient http; http.setTimeout(8000);
       String url = String("https://api.open-meteo.com/v1/forecast?latitude=") + String(R.lat, 3) + "&longitude=" + String(R.lon, 3) + "&current=temperature_2m,weather_code";
@@ -2129,7 +2132,7 @@ void dessinerAccueil() {
     if (!oeufP && pr::alInterrupteur()) pr::dessinerInterrupteur(cv, pr::lumOn, true);
   }
   dessinerInfos(); dessinerBarre();
-  composerGlisse(); pointsPieces(); boutonParler();
+  composerGlisse(); pointsPieces(); boutonParler(); indicateurDonnees();
   pousserAccueil();
 }
 
@@ -3990,6 +3993,34 @@ void demarrerServeur() {
   MDNS.addService("http", "tcp", 80);
 }
 
+// ---------- Heure et météo toujours à jour (3.1.52) : horloge matérielle BM8563 + petite connexion rapide sur pile ----------
+static void cbSntp(struct timeval* tv) { sntpSyncMs = millis(); sntpNouveau = true; }
+static int64_t joursCivil(int y, int m, int d) { y -= (m <= 2); const int64_t era = (y >= 0 ? y : y - 399) / 400; const int64_t yoe = y - era * 400, doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1, doe = yoe * 365 + yoe / 4 - yoe / 100 + doy; return era * 146097 + doe - 719468; }
+void lireHorlogeMaterielle() {      // au démarrage : l'heure est bonne tout de suite, même sans réseau
+  syncEpoch = prefs.getUInt("sync", 0);
+  if (!M5.Rtc.isEnabled()) return;
+  const auto d = M5.Rtc.getDateTime();
+  if (d.date.year < 2025 || d.date.year > 2099 || d.date.month < 1 || d.date.month > 12 || d.date.date < 1 || d.date.date > 31) return;      // pas plausible : on ne s'en sert pas
+  const time_t ep = (time_t)(joursCivil(d.date.year, d.date.month, d.date.date) * 86400LL + d.time.hours * 3600 + d.time.minutes * 60 + d.time.seconds);
+  struct timeval tv = {ep, 0}; settimeofday(&tv, nullptr); W.heureValide = true;
+}
+void ecrireHorlogeMaterielle() {      // après une synchro Internet réussie : on range l'heure exacte dans l'horloge matérielle
+  const time_t n = time(nullptr); if (n < 1700000000) return;
+  syncEpoch = (uint32_t)n; prefs.putUInt("sync", syncEpoch);
+  if (!M5.Rtc.isEnabled()) return;
+  struct tm u; gmtime_r(&n, &u); M5.Rtc.setDateTime(&u);
+}
+bool donneesVieilles(int quoi) {      // 1 = heure, 2 = météo : plus de 6 h sans mise à jour
+  const uint32_t m = millis();
+  if (quoi == 1) { const time_t n = time(nullptr); if (n < 1700000000 || syncEpoch == 0) return m > 300000UL; return (uint32_t)n > syncEpoch && (uint32_t)n - syncEpoch > 21600UL; }
+  if (!W.meteoValide) return m > 300000UL;
+  return m - W.derniereMeteo > 21600000UL;
+}
+void indicateurDonnees() {      // petit signe discret en bas à gauche
+  const bool h = donneesVieilles(1), me = donneesVieilles(2); if (!h && !me) return;
+  cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(bottom_left); cv.setTextColor(C(230, 170, 70));
+  cv.drawString(h && me ? "! heure, météo ?" : (h ? "! heure ?" : "! météo ?"), 4, 192); cv.setTextDatum(top_left);
+}
 void demarrerReseau() {
   direct = prefs.getBool("direct", false); presenceOn = prefs.getBool("pres", true); reposNiv = prefs.getUChar("repos", 1); if (reposNiv > 2) reposNiv = 1; wifiToujours = prefs.getBool("wifitj", false); eco = !wifiToujours;      // Wi-Fi à la demande (économie) par défaut
   cafeCharger(); fluFin = constrain(prefs.getUChar("fluf", 1), 0, 2); vueDessusOn = prefs.getBool("vdessus", false); canalTest = prefs.getBool("canalmaj", true);      // canal de mise à jour : test par défaut
@@ -3998,7 +4029,9 @@ void demarrerReseau() {
   WiFi.setAutoReconnect(true); WiFi.persistent(false);
   if (!nbConnus()) modeAcces = true;
   appliquerDirect();
+  sntp_set_time_sync_notification_cb(cbSntp);
   configTzTime("CET-1CEST,M3.5.0,M3.10.0/3", "pool.ntp.org", "time.google.com");
+  lireHorlogeMaterielle();
 }
 
 // ---------- Programme principal ----------
@@ -4165,7 +4198,14 @@ void loop() {
   {   // Internet seulement quand il sert : branché il reste connecté ; sur pile, le Wi-Fi s'éteint dès qu'on n'en a plus besoin
     static uint32_t debutAttente = 0, pauseMeteo = 0;
     bool meteoDue = R.actif[M_METEO] && (!W.meteoValide || m - W.derniereMeteo > (brancheUsb ? 30UL : (ecoForte ? 180UL : 60UL)) * 60000UL);
-    bool besoin = brancheUsb || direct || modeAcces || sniffActif || detection || (page >= 2 && page <= 5) || (page >= 7 && page <= 10) || page == 31 || lectureEnCours || matCommande || demandeMaj || majVoulue || m < finBesoinNet || (meteoDue && m > pauseMeteo) || wifiToujours || m < finMaj;      // Wi-Fi toujours actif : jamais coupé
+    if (sntpNouveau) { sntpNouveau = false; ecrireHorlogeMaterielle(); }
+    if (!brancheUsb && !rapideActif && m >= rapideProchaine) { rapideActif = true; rapideDebut = m; rapideFin = m + 45000; rapideNtp = false; }      // petite connexion rapide : heure + météo
+    if (rapideActif) {
+      if (W.wifiOk && !rapideNtp) { rapideNtp = true; configTzTime("CET-1CEST,M3.5.0,M3.10.0/3", "pool.ntp.org", "time.google.com"); }      // relance la synchro de l'heure maintenant
+      const bool fait = sntpSyncMs >= rapideDebut && sntpSyncMs && W.derniereMeteo >= rapideDebut && W.derniereMeteo;
+      if (fait || m > rapideFin || brancheUsb) { rapideActif = false; rapideProchaine = m + (fait ? 3UL * 3600000UL : 30UL * 60000UL); }      // réussi : prochaine dans 3 h ; sinon dans 30 min
+    }
+    bool besoin = rapideActif || brancheUsb || direct || modeAcces || sniffActif || detection || (page >= 2 && page <= 5) || (page >= 7 && page <= 10) || page == 31 || lectureEnCours || matCommande || demandeMaj || majVoulue || m < finBesoinNet || (meteoDue && m > pauseMeteo) || wifiToujours || m < finMaj;      // Wi-Fi toujours actif : jamais coupé
     if (besoin) {
       if (wifiCoupe) { wifiCoupe = false; WiFi.mode(WIFI_STA); debutAttente = m; }
       if (meteoDue && !W.wifiOk && !brancheUsb && m - debutAttente > 120000 && m > finBesoinNet) pauseMeteo = m + 30UL * 60000UL;   // aucun réseau : on réessaiera dans 30 min
