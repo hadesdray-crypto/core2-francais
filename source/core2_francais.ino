@@ -1,6 +1,7 @@
 // Core2 français - programme du M5Stack Core2 v1.1, entièrement en français.
 // Personnage : « Bulle », l'âme du boîtier. Naît œuf, grandit, vit dans une boîte en 3D.
 // Modules activables, protection contre les plantages, mise à jour sans câble avec retour arrière.
+#define AVEC_CORBEAU 0      // 3.1.72 : 1 = mode Corbeaux compile (corbeau.h, monde.h, famille.h, nature.h, sons, oeil_pal.h) ; 0 = exclu pour liberer la memoire interne
 #include <SD.h>            // 3.1.52 : avant M5Unified, pour que l écran sache dessiner les images de la carte SD
 #include <M5Unified.h>
 #include <WiFi.h>
@@ -31,7 +32,7 @@
 #include "habitat.h"      // 3.1.48 : la pièce de chaque personnage (palettes, habitat automatique) ; en haut du fichier : le préprocesseur d'Arduino place les prototypes avant les types du programme
 #define NB_PERSOS 4      // personnages disponibles : Bulle, Enclume, Savant, Nano (4 emplacements en mémoire)
 
-#define VERSION_PROGRAMME "3.1.71"
+#define VERSION_PROGRAMME "3.1.72"
 #define SOURCE_MAJ "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/version.json"
 #define DEBUT_BIN "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/"
 #define SOURCE_MAJ_TEST "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/version.json"      // canal « test » (par défaut) : publié automatiquement après chaque compilation réussie de la branche corbeau
@@ -2807,7 +2808,10 @@ static const Tuile TUILES[] = {
   {"Détection", 9, 0x021F}, {"Météo", 10, 0x0C7A}, {"Horloge", 11, 0x6A1F},
   {"Niveau", 12, 0x05EB}, {"Sonomètre", 13, 0xFB40}, {"Lampe", 14, 0x8420},
   {"Réglages", 1, 0x4A4F}, {"Matériel", 5, 0x3269}, {"Apparence", 15, 0xC1E8}, {"Jeux", 20, 0x2D6B}, {"Wi-Fi", 2, 0x03B5},
-  {"Corbeaux", 32, 0x7000}, {"Dex", 33, 0x9000}, {"Écran LED", 36, 0x04B2}, {"Carte SD", 44, 0x5B0C}, {"Noël", 46, 0xA0A4},
+#if AVEC_CORBEAU
+  {"Corbeaux", 32, 0x7000},
+#endif
+  {"Dex", 33, 0x9000}, {"Écran LED", 36, 0x04B2}, {"Carte SD", 44, 0x5B0C}, {"Noël", 46, 0xA0A4},
 };
 static const int NB_TUILES = sizeof(TUILES) / sizeof(TUILES[0]);
 static int tuilesVis[24], nbVis = 0;
@@ -3764,7 +3768,11 @@ void toucheMatinale(int x, int y) {
   matErreur = ""; matUrl = u; matJouant = k; matDuree = (k == 0) ? matFlashD : (k == 1) ? matFullD : matSujets[k - 2].d; matCommande = 3;
 }
 
+#if AVEC_CORBEAU
 #include "corbeau.h"      // mode Corbeaux (page 32)
+#else
+#include "corbeau_min.h"      // 3.1.72 : sans corbeaux (petits outils du Dex seulement)
+#endif
 #include "dex.h"          // Dex des yeux (page 33)
 // ---------- Mesure des transitions et des blocages (3.1.32) ----------
 // transMs : temps entre le changement d'ecran et la premiere image complete du nouvel ecran (pour les corbeaux : fin du chargement progressif) ;
@@ -4560,9 +4568,11 @@ void demarrerServeur() {
     d["signal"] = WiFi.RSSI(); d["telephonesSurWifiDirect"] = WiFi.softAPgetStationNum(); d["memoireLibre"] = ESP.getFreeHeap(); d["blocInterne"] = grosBloc(); d["memoireDemarrage"] = memDemarrage;
     d["secondesDepuisDemarrage"] = millis() / 1000; d["economieForte"] = ecoForte; d["presence"] = presenceOn; d["repos"] = reposNiv; d["absence"] = cb::cbAbsent; d["palierEco"] = palierEco; d["consoMa"] = (int)consoMa; d["matinaleVisible"] = matVisible; d["cpuMHz"] = (int)getCpuFrequencyMhz();
     ajouterMesuresEcran(d);
+#if AVEC_CORBEAU
     d["fps"] = cb::fpsMoy10 / 10.0f; d["fpsmin"] = cb::fpsMin; d["msimage"] = cb::emaTot; d["msmax"] = cb::msMax; d["cbCadenceMax"] = (cb::OP.cad == 0 ? 20 : (cb::OP.cad == 1 ? 25 : 30)); d["cbAllegement"] = cb::qMin ? 2 : (cb::qDeg ? 1 : 0); d["cbEcran80MHz"] = cb::ecr80;
   d["natEnvoi"] = predEnvoiMsg; d["natPredateur"] = (int)cb::nat::PD.kind; d["natPhase"] = (int)cb::nat::PD.ph; d["natSteles"] = cb::nat::SV.nMort; d["natBlessures"] = cb::nat::SV.nBless; d["natCoups"] = cb::nat::SV.nPred; d["natVivants"] = cb::nat::pretN ? cb::nat::vivTot() : 0; d["natReel"] = cb::nat::RN.real; d["natCapa"] = cb::nat::RN.capa; d["nbMax"] = cb::nbMax; d["nbEffectif"] = cb::OP.nb; d["natMort"] = cb::nat::RN.mort;
   d["cbImagesParSeconde"] = cb::fps; d["cbMsImage"] = cb::msDessin; d["cbMsLogique"] = cb::emaMaj; d["cbMsFond"] = cb::emaCmp; d["cbMsDessin"] = cb::emaEnt; d["cbMsEcran"] = cb::emaPush; d["cbMsCorbeaux"] = cb::emaCorb; d["cbQualite"] = cb::OP.q; d["cbLumiere"] = cb::OP.hor;
+#endif
     d["uptimeMs"] = millis(); d["prEtat"] = pr::etat; d["prAbsMs"] = pr::absent() ? (uint32_t)(millis() - pr::debAbsence) : 0; d["derniereAct"] = derniereActivite; d["dbgM"] = dbgM; d["dbgAct"] = dbgAct; d["touchers"] = nbTouch; d["clicsPwr"] = nbClicPwr; d["sommeilClic"] = nbSommeilClic; d["sommeilTimeout"] = nbSommeilTimeout; d["veille"] = veille; d["page"] = page;
     d["pileMv"] = M5.Power.getBatteryVoltage(); d["usbMv"] = M5.Power.getVBUSVoltage(); d["courantMa"] = M5.Power.getBatteryCurrent(); d["niveau"] = M5.Power.getBatteryLevel(); d["etatCharge"] = (int)M5.Power.isCharging(); d["puce"] = (int)M5.Power.getType();
     { JsonObject a = d["axp"].to<JsonObject>(); static const uint8_t regs[] = {0x00, 0x01, 0x12, 0x18, 0x22, 0x27, 0x30, 0x61, 0x62, 0x63, 0x64, 0x69};
