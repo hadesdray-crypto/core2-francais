@@ -1285,7 +1285,7 @@ inline void autotest(bool automatique) {
   memset(&R, 0, sizeof(R)); R.numero = num; R.automatique = automatique; R.t0 = millis(); R.enCours = true; R.fini = false;
   phaseFixer(PH_TEST, "Autotest de connexion : mémoire...");
   const bool dejaCo = cli && cli->isConnected() && etat == LE_CONNECTE;
-  int echec = -1; bool coupe = false; Vu v; memset(&v, 0, sizeof(v)); uint32_t t;
+  int echec = -1; bool coupe = false, ouverte = false; Vu v; memset(&v, 0, sizeof(v)); uint32_t t;
   do {
     // 1 mémoire libre
     R.e[T_MEM].st = TS_COURS; t = millis();
@@ -1324,6 +1324,7 @@ inline void autotest(bool automatique) {
     else {
       etat = LE_CONNEXION; phaseFixer(PH_CONNEXION, "Autotest : connexion à l'écran...");
       if (!ouvrirLiaison(NimBLEAddress(std::string(v.adr), v.type))) { etape(T_CONN, TS_ECHEC, millis() - t, "%s", erreurDetail); echec = T_CONN; break; }
+      ouverte = true;
       etape(T_CONN, TS_OK, millis() - t, "Connecté en %u ms, MTU %u", (unsigned)msLiaison, (unsigned)mtuLiaison);
     }
     if (pauseMaj) { coupe = true; break; }
@@ -1352,14 +1353,14 @@ inline void autotest(bool automatique) {
   } while (0);
   // 7 déconnexion propre (toujours : la liaison ouverte par l'autotest ne reste jamais)
   if (dejaCo) { etape(T_DECO, TS_SAUTE, 0, "Liaison existante laissée en place (l'écran était déjà connecté avant le test)"); renvoyer = true; crcDepose = 0; }
-  else if (cli) {
+  else if (cli && ouverte) {
     R.e[T_DECO].st = TS_COURS; t = millis(); phaseFixer(PH_TEST, "Autotest : déconnexion...");
     if (cli->isConnected()) { cli->disconnect(); for (int i = 0; i < 30 && cli->isConnected(); i++) vTaskDelay(pdMS_TO_TICKS(100)); }
     const bool encore = cli->isConnected();
     libererClient();
     if (encore) { etape(T_DECO, TS_ECHEC, millis() - t, "Liaison encore ouverte 3 s après la demande de coupure"); if (echec < 0) echec = T_DECO; }
     else etape(T_DECO, TS_OK, millis() - t, "Liaison fermée proprement en %u ms", (unsigned)(millis() - t));
-  } else etape(T_DECO, TS_SAUTE, 0, "Aucune liaison ouverte : rien à fermer");
+  } else { if (cli) libererClient(); etape(T_DECO, TS_SAUTE, 0, "Aucune liaison ouverte : rien à fermer"); }
   for (int i = 0; i < T_NB; i++) if (R.e[i].st == TS_ATTENTE || R.e[i].st == TS_COURS) { R.e[i].st = TS_SAUTE; snprintf(R.e[i].det, sizeof(R.e[i].det), "%s", coupe ? "Interrompu : mise à jour en cours" : "Non fait : une étape précédente a échoué"); }
   R.duree = millis() - R.t0; R.ok = (echec < 0) && !coupe;
   if (R.ok) snprintf(R.resume, sizeof(R.resume), "Autotest réussi en %u ms : %s", (unsigned)R.duree, dejaCo ? "écran connecté, image test confirmée" : "écran vu, connecté, image test confirmée, déconnexion propre");
