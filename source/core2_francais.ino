@@ -31,7 +31,7 @@
 #include "habitat.h"      // 3.1.48 : la pièce de chaque personnage (palettes, habitat automatique) ; en haut du fichier : le préprocesseur d'Arduino place les prototypes avant les types du programme
 #define NB_PERSOS 4      // personnages disponibles : Bulle, Enclume, Savant, Nano (4 emplacements en mémoire)
 
-#define VERSION_PROGRAMME "3.1.70"
+#define VERSION_PROGRAMME "3.1.71"
 #define SOURCE_MAJ "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/version.json"
 #define DEBUT_BIN "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/"
 #define SOURCE_MAJ_TEST "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/version.json"      // canal « test » (par défaut) : publié automatiquement après chaque compilation réussie de la branche corbeau
@@ -316,6 +316,8 @@ int essaiReseau = 0;
 // ---------- 3.1.70 : mise à jour automatique, journal, autotest ----------
 bool majAuto = true;      // réglage « Mises à jour automatiques » (clé majauto), activé par défaut
 volatile bool majEnCours = false;      // une installation est en cours : aucune autre connexion sécurisée (météo...) ne doit prendre la mémoire
+volatile bool majAutoEchecMem = false;      // 3.1.71 : la vérification en cours de fonctionnement a raté (mémoire) : la suivante passe par le démarrage léger
+String memDemarrage, modeLegerRes; bool tlsPsram = false, extmemOn = false;      // mémoire interne à la fin du démarrage normal, résultat du dernier démarrage léger, mbedTLS / gros blocs en PSRAM
 volatile bool majAutoVerif = false;      // une vérification automatique est en cours (garde le Wi-Fi éveillé)
 bool majAutoLancee = false, majEnEssai = false;      // installation lancée par le mode automatique ; ce programme vient d'être installé et attend son autotest
 uint32_t majAutoProchaine = 0, majAutoDebut = 0, majProchainEssai = 0; uint8_t majEssai = 0;
@@ -693,6 +695,7 @@ void tacheMeteo(void*) {
       verifierVersion(); prochaineVerif = 0xFFFFFFFFUL;
       if (majAutoVerif) {      // 3.1.70 : vérification automatique (toutes les heures) : résultat dans le journal
         majAutoVerif = false;
+        if (etatVerif == 3) { majAutoEchecMem = true; majAutoProchaine = millis() + 30000UL; }      // 3.1.71 : raté en fonctionnement normal : prochaine tentative en démarrage léger
         jMaj(versionDispo.length() ? String("verification auto : ") + versionDispo + " disponible" : (etatVerif == 2 ? String("verification auto : a jour (") + VERSION_PROGRAMME + ")" : String("verification auto ratee : ") + infoMaj));
       }
       if (majVoulue) { majVoulue = false; if (versionDispo.length()) demandeMaj = true; else if (etatVerif == 2) infoMaj = "Pas de nouvelle version : tu as la dernière."; }
@@ -2730,8 +2733,8 @@ void lancerMajAuto() {      // bouton « Mettre à jour » : tout se fait seul (
   finMaj = millis() + 900000UL; if ((int32_t)(finMaj - finBesoinNet) > 0) finBesoinNet = finMaj;
   WiFi.setSleep(false); if (WiFi.status() != WL_CONNECTED) changerDirect = true;
   dernierEchec = "";
-  if (versionDispo.length() && urlBinDispo.length()) { demandeMaj = true; return; }
-  vientDeMaj = false; infoMaj = ""; dernierEchec = ""; etatVerif = 0; debutAttenteMaj = millis(); majVoulue = true; prochaineVerif = 0;      // vérifie, puis installe s'il y a mieux
+  vientDeMaj = false; infoMaj = ""; dernierEchec = ""; etatVerif = 0;
+  demandeMaj = true;      // 3.1.71 : redémarrage en mode mise à jour (Wi-Fi + connexion sécurisée seulement, mémoire intacte) : il vérifie puis installe s'il y a mieux
 }
 static void paragrapheMaj(const String& s, int x, int& y, int maxc, int pas, int maxl) {      // texte coupé aux espaces
   int deb = 0, l = 0;
@@ -3988,8 +3991,7 @@ void gererTactile() {
     if (t.wasPressed() && t.y >= 204) {
       if (t.x < 96) page = 1;
       else if (t.x < 196) { jouer(S_MANGER); vibrer(200); }
-      else if (versionDispo.length()) demandeMaj = true;
-      else { infoMaj = "Recherche d'une mise à jour..."; majVoulue = true; prochaineVerif = 0; }
+      else demandeMaj = true;      // 3.1.71 : redémarrage en mode mise à jour
       bip(700, 40);
     }
     return;
@@ -4219,16 +4221,30 @@ static String telechargerMaj(const String& url, const String& shaAttendu, uint32
   }
   return "";
 }
+// ---------- 3.1.71 : MODE MISE A JOUR AU DEMARRAGE ----------
+// Cause réelle des échecs par Wi-Fi (lue sur l'appareil) : « connection refused (-1) » = la connexion sécurisée (mbedTLS) ne peut pas s'établir, la mémoire interne
+// est trop basse et fragmentée (plus gros bloc 18 ko, la connexion en demande environ 40 ko). Solution : le programme écrit un drapeau en mémoire et redémarre ;
+// au démarrage, si le drapeau est là, RIEN d'autre n'est lancé que l'écran minimal + le Wi-Fi + la connexion sécurisée (ni Bluetooth, ni serveur web, ni images, ni corbeaux, ni météo).
+static void lancerMajLeger(uint8_t raison) {      // raison : 1 demandée (bouton, page web), 2 vérification automatique
+  jMaj(String("redemarrage en mode mise a jour (") + (raison == 1 ? "demande" : "verification auto") + ") : " + memTexte());
+  ecranMaj("Mise à jour", "Redémarrage en mode mise à jour...", TFT_WHITE, -1);
+  sauverPerso();
+  prefs.putInt("mmtry", 0); prefs.putUChar("mmaj", raison);      // drapeau + compteur d'essais (garde-fou : 3 essais maximum, puis démarrage normal)
+  majEnCours = true;
+  delay(700); led::arretPropre(); esp_restart();
+}
 void majDepuisInternet() {
   demandeMaj = false; etatVerif = 3;
   const bool autoMode = majAutoLancee; majAutoLancee = false;
   if (!autoMode) majEssai = 0;      // une demande à la main repart d'un compteur à zéro ; une reprise automatique continue le sien
   auto refus = [&](const String& m) { infoMaj = m; dernierEchec = m; traceMaj("refus : " + m); jMaj("refus : " + m); led::pauserPourMaj(false); majProchainEssai = millis() + 600000UL; };
+  if (!brancheUsb && W.batterie < 30) { refus("Pile trop faible (" + String(W.batterie) + " %) : branche le Core2 ou recharge-le (30 % minimum)."); return; }
+  if (veille && !autoMode) reveillerEcran();
+  lancerMajLeger(autoMode ? 2 : 1); return;
   if (!urlBinDispo.length() || WiFi.status() != WL_CONNECTED) { refus("Mise à jour impossible : pas d'Internet (WiFi " + String((int)WiFi.status()) + ", adresse " + String(urlBinDispo.length() ? "ok" : "vide") + ")."); return; }
   if (!urlBinDispo.startsWith(DEBUT_BIN)) { refus("Adresse du programme refusée."); return; }
   if (canalTest && !empreinteValide(shaDispo)) { refus("Pas d'empreinte de sécurité : mise à jour refusée."); return; }
   if (!brancheUsb && W.batterie < 30) { refus("Pile trop faible (" + String(W.batterie) + " %) : branche le Core2 ou recharge-le (30 % minimum)."); return; }
-  if (veille && !autoMode) reveillerEcran();      // une installation automatique de nuit ne rallume pas l'écran
   const String cible = versionDispo, titre = "Mise à jour " + versionDispo;
   majEssai++;
   { const esp_partition_t* run = esp_ota_get_running_partition(); const esp_partition_t* nxt = esp_ota_get_next_update_partition(NULL);
@@ -4268,11 +4284,65 @@ void majDepuisInternet() {
   if (!autoMode && page != 5) page = 35;
 }
 
+
+// Appelé tout au début de setup() quand le drapeau est présent : ne revient JAMAIS (se termine toujours par un redémarrage).
+static void modeMajLeger(uint8_t raison, int essai) {
+  esp_task_wdt_delete(NULL);
+  canalTest = prefs.getBool("canalmaj", true);
+  brancheUsb = M5.Power.getVBUSVoltage() > 4000; const int bat = M5.Power.getBatteryLevel();
+  M5.Display.setBrightness(160); setCpuFrequencyMhz(240);
+  const String titre = "Mise à jour";
+  jMaj(String("MODE MISE A JOUR au demarrage (") + (raison == 1 ? "demande" : "auto") + ") essai " + String(essai) + "/3, " + memTexte());
+  auto fin = [&](const String& res, bool recommencer) {      // résultat noté, drapeau effacé (ou gardé pour un nouvel essai), redémarrage
+    modeLegerRes = res; prefs.putString("mmres", res.substring(0, 140)); jMaj("demarrage leger : " + res);
+    if (recommencer && essai < 3) { delay(3000); esp_restart(); }
+    prefs.putUChar("mmaj", 0); prefs.putInt("mmtry", 0); prefs.putBool("mmfait", true);
+    if (recommencer) prefs.putString("mmerr", res.substring(0, 140));
+    delay(800); esp_restart();
+  };
+  ecranMaj(titre, "Mode mise à jour : Wi-Fi...", TFT_WHITE, -1);
+  WiFi.persistent(false); WiFi.setHostname("core2-francais"); WiFi.mode(WIFI_STA); WiFi.setSleep(false);
+  bool co = false;
+  for (int i = 0; i < NB_CONNUS && !co; i++) {
+    if (!connuN[i].length()) continue;
+    ecranMaj(titre, "Wi-Fi : " + connuN[i], TFT_WHITE, -1);
+    WiFi.disconnect(); delay(100); WiFi.begin(connuN[i].c_str(), connuM[i].c_str());
+    for (uint32_t t0 = millis(); millis() - t0 < 15000 && WiFi.status() != WL_CONNECTED;) delay(100);
+    co = (WiFi.status() == WL_CONNECTED);
+  }
+  if (!co) { fin("pas de Wi-Fi (" + String(nbConnus()) + " reseau(x) connu(s)) : " + memTexte(), true); return; }
+  jMaj(String("Wi-Fi connecte (") + WiFi.SSID() + ", " + String(WiFi.RSSI()) + " dBm) : " + memTexte());
+  ecranMaj(titre, "Recherche d'une nouvelle version...", TFT_WHITE, -1);
+  const bool ok = verifierVersion();
+  if (!ok) { fin("verification HTTPS ratee : " + infoMaj, true); return; }
+  jMaj(String("verification HTTPS reussie : ") + (versionDispo.length() ? versionDispo + " disponible" : String("a jour (") + VERSION_PROGRAMME + ")") + " | " + memTexte());
+  if (!versionDispo.length()) { ecranMaj(titre, String("À jour (") + VERSION_PROGRAMME + ")", C(120, 255, 150), -1); delay(1200); fin(String("a jour (") + VERSION_PROGRAMME + "), verification HTTPS reussie", false); return; }
+  if (!urlBinDispo.startsWith(DEBUT_BIN) || (canalTest && !empreinteValide(shaDispo))) { fin("adresse ou empreinte refusee", false); return; }
+  if (raison == 2 && versionDispo == majRefusee) { fin(versionDispo + " refusee plus tot : pas installee toute seule", false); return; }
+  if (!brancheUsb && bat < 30) { fin("pile trop faible (" + String(bat) + " %) : pas d'installation", false); return; }
+  const String cible = versionDispo, t2 = "Mise à jour " + versionDispo;
+  jMaj(String("installation de ") + cible + " (demarrage leger), " + memTexte() + ", signal " + String(WiFi.RSSI()) + " dBm, pile " + String(bat) + " %");
+  ecranMaj(t2, "Connexion au serveur...", TFT_WHITE, 0);
+  const String err = telechargerMaj(urlBinDispo, shaDispo, tailleDispo, t2);
+  if (!err.length()) {
+    prefs.putInt("essais", 0); prefs.putString("majok", cible); prefs.putString("majessai", cible); prefs.putString("majprec", VERSION_PROGRAMME);
+    prefs.putUChar("mmaj", 0); prefs.putInt("mmtry", 0); prefs.putString("mmres", ("installee : " + cible).substring(0, 140));
+    jMaj(String("INSTALLEE : ") + cible + ", empreinte verifiee (reception et relecture flash), redemarrage");
+    ecranMaj(t2, "Installée. Redémarrage...", C(120, 255, 150), 100); delay(1200); esp_restart();
+  }
+  fin("ECHEC installation : " + err, true);
+}
+
 // ---------- 3.1.70 : mise à jour automatique (vérification toutes les heures, installation quand le Core2 est inactif, reprises) et autotest ----------
 static void majAutoTick(uint32_t m) {
   if (demandeMaj || majVoulue || majEnCours) return;
   if (majAuto) {
     if (!majAutoVerif && (int32_t)(m - majAutoProchaine) >= 0) {      // vérification : au démarrage (après 30 s), puis toutes les heures
+      if (majAutoEchecMem || grosBloc() < 55000) {      // 3.1.71 : mémoire trop juste pour la connexion sécurisée : vérification (et installation) en démarrage léger, seulement quand le Core2 est inactif
+        const bool inactifV = veille || (int32_t)(m - derniereVraie) > 180000;
+        if (inactifV && (brancheUsb || W.batterie >= 30) && !majEnEssai && page != 35 && page != 5) { majAutoEchecMem = false; majAutoProchaine = m + 3600000UL; jMaj(String("verification auto : demarrage leger (") + memTexte() + ")"); lancerMajLeger(2); return; }
+        majAutoProchaine = m + 30000UL; return;
+      }
       majAutoVerif = true; majAutoDebut = m; majAutoProchaine = m + 3600000UL; if (majEssai >= 5) majEssai = 0; prochaineVerif = 0;
     }
     if (majAutoVerif && (int32_t)(m - majAutoDebut) > 120000) { majAutoVerif = false; prochaineVerif = 0xFFFFFFFFUL; majAutoProchaine = m + 600000UL; jMaj("verification auto : pas de Wi-Fi ou pas de reponse en 2 min, nouvel essai dans 10 min"); }
@@ -4439,13 +4509,12 @@ void demarrerServeur() {
   serveur.on("/api/majinternet", HTTP_POST, []() {      // le Core2 va chercher lui-même la nouvelle version sur Internet
     autoriserCors();
     if (serveur.arg("code") != prefs.getString("code", "666666")) { serveur.send(403, "text/plain; charset=utf-8", "Code incorrect."); return; }
-    if (versionDispo.length()) { demandeMaj = true; serveur.send(200, "text/plain; charset=utf-8", "Mise à jour " + versionDispo + " lancée : regarde l'écran du Core2."); }
-    else { majVoulue = true; prochaineVerif = 0; serveur.send(200, "text/plain; charset=utf-8", "Pas de version plus récente connue. Je revérifie sur Internet : réessaie dans 20 secondes."); }
+    demandeMaj = true; serveur.send(200, "text/plain; charset=utf-8", "Le Core2 redémarre en mode mise à jour : il vérifie sur Internet puis installe s'il y a mieux (regarde l'écran).");      // 3.1.71
   });
   serveur.on("/api/maj", HTTP_GET, []() {      // 3.1.70 : état de la mise à jour, partitions et journal (lecture seule, sans code)
     autoriserCors(); JsonDocument d;
     d["version"] = VERSION_PROGRAMME; d["canal"] = canalTest ? "test" : "stable"; d["auto"] = majAuto; d["disponible"] = versionDispo; d["etatVerif"] = (int)etatVerif; d["info"] = infoMaj; d["dernierEchec"] = dernierEchec;
-    d["essai"] = (int)majEssai; d["enCours"] = (bool)majEnCours; d["enEssai"] = majEnEssai; d["versionRefusee"] = majRefusee; d["prochaineVerifSecondes"] = (int32_t)(majAutoProchaine - millis()) / 1000; d["tailleMaxBinaire"] = (uint32_t)TAILLE_BIN_MAX; d["memoire"] = memTexte();
+    d["essai"] = (int)majEssai; d["enCours"] = (bool)majEnCours; d["enEssai"] = majEnEssai; d["versionRefusee"] = majRefusee; d["prochaineVerifSecondes"] = (int32_t)(majAutoProchaine - millis()) / 1000; d["tailleMaxBinaire"] = (uint32_t)TAILLE_BIN_MAX; d["memoire"] = memTexte(); d["memoireDemarrage"] = memDemarrage; d["demarrageLeger"] = modeLegerRes; d["tlsPsram"] = tlsPsram; d["blocsPsram"] = extmemOn; d["blocInterne"] = grosBloc(); d["drapeauMaj"] = (int)prefs.getUChar("mmaj", 0);
     const esp_partition_t* run = esp_ota_get_running_partition(); const esp_partition_t* nxt = esp_ota_get_next_update_partition(NULL);
     if (run) { d["active"] = run->label; d["tailleActive"] = run->size; esp_ota_img_states_t st; if (esp_ota_get_state_partition(run, &st) == ESP_OK) d["etatOta"] = (int)st; }
 #ifdef CONFIG_APP_ROLLBACK_ENABLE
@@ -4488,7 +4557,7 @@ void demarrerServeur() {
     autoriserCors(); JsonDocument d;
     d["version"] = VERSION_PROGRAMME; d["wifiMaison"] = (WiFi.status() == WL_CONNECTED); d["reseau"] = WiFi.SSID(); d["reseau1"] = R.ssid; d["reseau2"] = R.ssid2;
     d["pourcent"] = W.batterie; d["parTension"] = pourcentTension(pileLissee); d["veille"] = veille; d["branche"] = brancheUsb; d["majDispo"] = versionDispo; d["infoMaj"] = infoMaj; d["canalMaj"] = canalTest ? "test" : "stable"; d["ip"] = WiFi.localIP().toString();
-    d["signal"] = WiFi.RSSI(); d["telephonesSurWifiDirect"] = WiFi.softAPgetStationNum(); d["memoireLibre"] = ESP.getFreeHeap();
+    d["signal"] = WiFi.RSSI(); d["telephonesSurWifiDirect"] = WiFi.softAPgetStationNum(); d["memoireLibre"] = ESP.getFreeHeap(); d["blocInterne"] = grosBloc(); d["memoireDemarrage"] = memDemarrage;
     d["secondesDepuisDemarrage"] = millis() / 1000; d["economieForte"] = ecoForte; d["presence"] = presenceOn; d["repos"] = reposNiv; d["absence"] = cb::cbAbsent; d["palierEco"] = palierEco; d["consoMa"] = (int)consoMa; d["matinaleVisible"] = matVisible; d["cpuMHz"] = (int)getCpuFrequencyMhz();
     ajouterMesuresEcran(d);
     d["fps"] = cb::fpsMoy10 / 10.0f; d["fpsmin"] = cb::fpsMin; d["msimage"] = cb::emaTot; d["msmax"] = cb::msMax; d["cbCadenceMax"] = (cb::OP.cad == 0 ? 20 : (cb::OP.cad == 1 ? 25 : 30)); d["cbAllegement"] = cb::qMin ? 2 : (cb::qDeg ? 1 : 0); d["cbEcran80MHz"] = cb::ecr80;
@@ -4549,9 +4618,15 @@ void demarrerReseau() {
 }
 
 // ---------- Programme principal ----------
+extern "C" void mbedtls_platform_set_calloc_free(void* (*calloc_func)(size_t, size_t), void (*free_func)(void*)) __attribute__((weak));
+extern "C" void heap_caps_malloc_extmem_enable(size_t limit) __attribute__((weak));
+static void* tlsCalloc(size_t n, size_t t) { void* p = heap_caps_calloc(n, t, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); if (!p) p = heap_caps_calloc(n, t, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); return p; }
+static void tlsFree(void* p) { heap_caps_free(p); }
 void setup() {
   mtxJournal = xSemaphoreCreateMutex();
+  uint8_t mmFlag = 0; { Preferences pp; if (pp.begin("core2fran", true)) { mmFlag = pp.getUChar("mmaj", 0); pp.end(); } }      // 3.1.71 : drapeau « mode mise à jour au démarrage »
   auto cfg = M5.config();
+  if (mmFlag) { cfg.internal_mic = false; cfg.internal_spk = false; }      // mode léger : ni micro ni haut-parleur
   M5.begin(cfg);
   // courant de charge : la puce arrivait avec 0 mA, la pile ne se chargeait donc pas
   M5.In_I2C.writeRegister8(0x34, 0x61, 4, 400000);      // pré-charge : 4 x 25 = 100 mA
@@ -4560,8 +4635,17 @@ void setup() {
   debutDemarrage = millis();
   brancheUsb = M5.Power.getVBUSVoltage() > 4000;
   M5.Display.setBrightness(160);
+  if (mmFlag) {      // MODE MISE A JOUR : rien d'autre que l'écran, le Wi-Fi et la connexion sécurisée
+    chargerReglages(); majRefusee = prefs.getString("majrefus", "");
+    const int t = prefs.getInt("mmtry", 0);
+    if (t >= 3) { prefs.putUChar("mmaj", 0); prefs.putInt("mmtry", 0); prefs.putBool("mmfait", true); jMaj("garde-fou : 3 demarrages legers sans fin, retour au demarrage normal"); delay(300); esp_restart(); }
+    prefs.putInt("mmtry", t + 1); modeMajLeger(mmFlag, t + 1);
+    delay(500); esp_restart();      // (ne revient pas)
+  }
   chargerReglages(); chargerFiches(); chargerPerso(); chargerCerveau(); arriveesCharger();
   majAuto = prefs.getBool("majauto", true); majAutoProchaine = millis() + 30000UL;      // 3.1.70 : première vérification automatique 30 s après le démarrage
+  if (prefs.getBool("mmfait", false)) { prefs.putBool("mmfait", false); majAutoProchaine = millis() + 3600000UL; }      // 3.1.71 : on sort d'un démarrage léger : prochaine vérification dans 1 h
+  modeLegerRes = prefs.getString("mmres", ""); { String me = prefs.getString("mmerr", ""); if (me.length()) { dernierEchec = me; prefs.putString("mmerr", ""); } }
   W.gravite = prefs.getBool("grav", true);
   M5.Display.setBrightness(R.luminosite);
   gererDemarrageSecurise();
@@ -4574,6 +4658,11 @@ void setup() {
   demarrerReseau(); demarrerServeur();
   xTaskCreatePinnedToCore(tacheMeteo, "meteo", 8192, NULL, 1, NULL, 0);
   if (matVisible) demarrerMatinale(); else effacerDonneesMat();      // Matinale mise de côté : aucune tâche (16 Ko de pile gardés libres), aucune donnée
+  // 3.1.71 : APRÈS l'initialisation du Bluetooth et du Wi-Fi (qui ont besoin de mémoire interne) : mbedTLS et tous les blocs de 4 Ko et plus vont en PSRAM
+  if (mbedtls_platform_set_calloc_free) { mbedtls_platform_set_calloc_free(tlsCalloc, tlsFree); tlsPsram = true; }
+  if (heap_caps_malloc_extmem_enable) { heap_caps_malloc_extmem_enable(4096); extmemOn = true; }
+  memDemarrage = String("interne ") + String(ESP.getFreeHeap() / 1024) + " ko, plus gros bloc " + String(grosBloc() / 1024) + " ko, PSRAM " + String(ESP.getFreePsram() / 1024) + " ko, TLS PSRAM " + (tlsPsram ? "oui" : "non") + ", blocs 4 ko PSRAM " + (extmemOn ? "oui" : "non");
+  Serial.println("[demarrage] " + memDemarrage);
 }
 
 static uint32_t reposDelai() {      // 0 = jamais de ralentissement (USB, charge, ou reglage Jamais) ; sinon delai sans geste avant la vie minimale et la baisse de cadence
