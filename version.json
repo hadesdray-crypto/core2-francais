@@ -1,6 +1,6 @@
 {
     "version": "3.1.52",
-    "bin": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/firmware/core2_francais.bin?v=4916236c9d98",
+    "bin": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/firmware/core2_francais.bin?v=59f4ae35a729",
     "changes": [
         "3.1.52 : L'HEURE ET LA MÉTÉO TOUJOURS À JOUR. Le Core2 relit maintenant son horloge intégrée au démarrage : l'heure est bonne tout de suite, même sans Internet, et elle est remise à jour dans cette horloge après chaque synchronisation. Sur pile, il allume le Wi-Fi quelques secondes (45 au maximum) au démarrage puis toutes les 3 heures pour mettre l'heure et la météo à jour, même si le module météo est éteint, puis le coupe ; s'il ne trouve aucun réseau, il réessaie 30 minutes plus tard. Branché, rien ne change. Un petit signe orange en bas à gauche de l'accueil apparaît si l'heure ou la météo date de plus de 6 heures.",
         "3.1.51 : LA CAFÉTÉRIA. Une nouvelle pièce commune apparaît après celle de Nano quand on glisse le doigt (Bulle, Enclume, Savant, Nano, Cafétéria, puis Bulle), avec ses tables, son comptoir, ses plateaux et un décor chaud de jour comme de nuit ; les petits points en bas montrent la pièce et on peut les toucher. Aux heures des repas (7 h 30, 12 h et 19 h, réglables dans Perso > Repas ou avec le bouton Repas) et quand on appuie sur « À table ! », les personnages quittent leur pièce et viennent manger, les plus affamés d'abord, chacun sa nourriture : boulons pour Enclume, poussière lumineuse pour Nano, piles pour Bulle, fioles pour le Savant. Ils se placent selon leurs relations : ceux qui ne s'aiment pas s'éloignent, attendent ou se fâchent, ceux qui ont peur changent de place, les amoureux s'assoient ensemble avec de petits cœurs. Ils se racontent leur journée en bulles de dialogue qui se répondent, avec des réactions, des souvenirs croisés et l'histoire du soir au dîner ; tout est noté dans le journal et leurs relations évoluent doucement. Un personnage en renaissance ne vient pas. Sons de repas, de rire, de peur et de colère, et le bouton Parler est aussi dans la cafétéria.",
@@ -169,17 +169,17 @@
         "version": "1.1",
         "html": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/app/index.html"
     },
-    "sha256": "4916236c9d9889083c450bcfb9c5430d0123e8d001324d3d0198216244e2fa55",
-    "size": 5532816,
+    "sha256": "59f4ae35a729ff46eda22758d5790369705278c719825bb11d9e63617920dd89",
+    "size": 5534288,
     "canal": "test",
     "notes": [
-        "La cafétéria : pièce commune, repas, relations et histoire du soir",
-        "3.1.51 : LA CAFÉTÉRIA. Une nouvelle pièce commune apparaît après celle de Nano quand on glisse le doigt (Bulle, Enclume, Savant, Nano, Cafétéria, p...",
-        "3.1.50 : HISTOIRES, PORTAIL, RENAISSANCE ET NOUVEL ENCLUME. Chaque personnage raconte maintenant sa vie par petites phrases selon son âge, et le so..."
+        "L'heure et la météo toujours à jour, même sur pile",
+        "3.1.52 : L'HEURE ET LA MÉTÉO TOUJOURS À JOUR. Le Core2 relit maintenant son horloge intégrée au démarrage : l'heure est bonne tout de suite, même s...",
+        "3.1.51 : LA CAFÉTÉRIA. Une nouvelle pièce commune apparaît après celle de Nano quand on glisse le doigt (Bulle, Enclume, Savant, Nano, Cafétéria, p..."
     ],
     "build": {
-        "version": "3.1.51",
-        "run": "46204459421",
-        "commit": "9aca968e340c"
+        "version": "3.1.52",
+        "run": "46205046145",
+        "commit": "27ff7aedf26d"
     }
 }
