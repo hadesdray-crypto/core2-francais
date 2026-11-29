@@ -1,6 +1,6 @@
 {
- "version": "3.1.70",
- "bin": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/firmware/core2_francais.bin?v=b634a269b8b1",
+ "version": "3.1.71",
+ "bin": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/firmware/core2_francais.bin?v=baadd96f7cde",
  "changes": [
   "3.1.70 : MISE À JOUR PAR WI-FI AUTOMATIQUE ET VÉRIFIÉE. Le Core2 cherche tout seul une nouvelle version au démarrage puis toutes les heures, et l'installe quand personne ne l'a touché depuis 3 minutes (ou quand l'écran dort) ; le gros bouton Installer, dans Réglages > Mise à jour, la lance tout de suite. Jusqu'à 5 essais, avec reprise du téléchargement là où il s'est arrêté. L'empreinte sha256 est contrôlée à la réception, puis après relecture de la mémoire flash, avant de basculer ; le Core2 redémarre dans la nouvelle version. Au démarrage, un autotest (écran, mémoire, Wi-Fi, Bluetooth) décide : réussi, la version est gardée ; raté ou deux plantages, retour automatique à l'ancienne. Pendant l'installation, la météo et les autres connexions sécurisées sont en pause (toute la mémoire sert au téléchargement). Journal des mises à jour : Réglages > Mise à jour > Journal (réglage Mises à jour auto : oui/non), et http://core2-francais.local/api/maj (état, partitions, journal).",
   "3.1.69 : NOËL ET BLUETOOTH. Menu Noël (réglage Auto du 1er au 31 décembre par l'heure du réseau, Toujours, Jamais) : sapin, guirlandes lumineuses animées, neige et cadeaux dans toutes les pièces, à la cafétéria et chez les Fondateurs ; bonnet de Père Noël et réactions de Noël pour chaque personnage ; le Père Noël passe en traîneau dans le ciel et dépose des objets de Noël dans les sacs (page Sac de Noël : biscuits, chocolat chaud, boules, étoile dorée, cadeaux surprise) ; jeu Attraper les cadeaux ; compte à rebours jusqu'au 25 ; petites musiques de Noël en bips (toucher le sapin ou le bouton Musique) ; dossier Noël sur l'écran LED (sapin animé, neige, Père Noël, flocons, Joyeux Noël qui défile, compte à rebours, tout Noël). Écran LED, panne de connexion : le Bluetooth démarre maintenant avant le Wi-Fi ; si la mémoire rapide manque, le serveur web puis le Wi-Fi sont coupés le temps de l'initialisation et rendus ensuite (cause probable du message Mémoire insuffisante) ; client Bluetooth relâché proprement avant chaque essai, mise à jour ou redémarrage ; reconnexion automatique avec essais espacés ; message clair si l'écran semble pris par un autre appareil ; mémoire libre affichée dans les Réglages LED ; bouton Reconnecter.",
@@ -17,17 +17,17 @@
   "version": "1.1",
   "html": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/app/index.html"
  },
- "sha256": "b634a269b8b1b9f3d88632e21d32d3261db95199e9d649102d146c2498a12fdb",
- "size": 5791536,
+ "sha256": "baadd96f7cde034ac293736031af1472938d27a9a5cd81167d6ebec14fc362f6",
+ "size": 5794880,
  "canal": "test",
  "notes": [
-  "3.1.70 : mise à jour par Wi-Fi automatique et vérifiée (vérification horaire, installation à l'inactivité, 5 essais, relecture flash, autotest, retour",
+  "3.1.71 : correction de compilation (déclaration mbedTLS)",
   "3.1.70 : MISE À JOUR PAR WI-FI AUTOMATIQUE ET VÉRIFIÉE. Le Core2 cherche tout seul une nouvelle version au démarrage puis toutes les heures, et l'i...",
   "3.1.69 : NOËL ET BLUETOOTH. Menu Noël (réglage Auto du 1er au 31 décembre par l'heure du réseau, Toujours, Jamais) : sapin, guirlandes lumineuses a..."
  ],
  "build": {
-  "version": "3.1.70",
-  "run": "46292911510",
-  "commit": "8f42bdfc45c7"
+  "version": "3.1.71",
+  "run": "46312268752",
+  "commit": "03965e98f12d"
  }
 }
