@@ -32,6 +32,15 @@ jobs:
           arduino-cli compile --fqbn esp32:esp32:m5stack_core2 --build-property "compiler.optimization_flags=-Os" --warnings default --build-property "compiler.c.elf.extra_flags=-Wl,-Map=/tmp/carte.map" --export-binaries /tmp/core2_francais 2>&1 | tee compil.txt
           cp /tmp/core2_francais/build/esp32.esp32.m5stack_core2/core2_francais.ino.bin core2_francais.bin
           ls -l core2_francais.bin | tee -a compil.txt
+      - name: Gros consommateurs de mémoire interne (variables globales)
+        continue-on-error: true
+        run: |
+          NM=$(ls $HOME/.arduino15/packages/esp32/tools/esp-x32/*/bin/xtensa-esp32-elf-nm | head -1)
+          SZ=$(ls $HOME/.arduino15/packages/esp32/tools/esp-x32/*/bin/xtensa-esp32-elf-size | head -1)
+          ELF=/tmp/core2_francais/build/esp32.esp32.m5stack_core2/core2_francais.ino.elf
+          echo "=== sections ==="; $SZ -A $ELF | grep -E "dram|iram|flash|rodata|bss|data|text" | head -30
+          echo "=== 70 plus gros symboles en RAM (b/d) ==="; $NM -S --size-sort -C $ELF | awk '$3 ~ /^[bBdD]$/' | tail -70
+          echo "=== total bss + data ==="; $NM -S -C $ELF | awk '$3 ~ /^[bBdD]$/ {s+=strtonum("0x"$2)} END {print s}'
       - uses: actions/upload-artifact@v4
         with:
           name: core2_francais
