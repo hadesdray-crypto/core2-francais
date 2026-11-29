@@ -1,6 +1,6 @@
 {
     "version": "3.1.58",
-    "bin": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/firmware/core2_francais.bin?v=6c790e93bece",
+    "bin": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/firmware/core2_francais.bin?v=3dc88a76a820",
     "changes": [
         "3.1.58 : ON LES VOIT VIVRE, ET ON LES APPELLE. Chaque personnage a maintenant de petites occupations dans sa pièce, avec leurs accessoires : Bulle répare, regarde les étoiles ou danse ; Enclume frappe le sac, forge ou soulève des poids ; le Savant expérimente, prend des notes ou observe au microscope ; Nano joue avec les objets ; et chacun fait une sieste quand il est fatigué. Nouveau bouton Viens ! (ou double tapotement sur la vitre) : le personnage s'approche en gros plan derrière la vitre. On peut alors le toucher : caresser (glisser doucement), chatouiller (taper vite plusieurs fois), pousser (glisser vite), tenir sa main (poser le doigt), ou taper sur la vitre. Chacun réagit à sa façon et selon sa confiance en toi, une jauge mémorisée qui monte avec les bons gestes : Bulle adore les caresses et rit aux chatouilles ; Enclume refuse au début, grogne, crache des pixels si on insiste, puis accepte un check de poing quand la confiance est haute ; le Savant analyse ton doigt à la loupe et s'agace parfois ; Nano s'enroule autour du doigt, imite ta forme et se disperse si on tape fort. Un personnage de très faible confiance refuse de venir.",
         "3.1.57 : JEUX PLUS COMPLETS. Un écran de départ commun à tous les jeux des personnages : on choisit le niveau (facile, normal, difficile), et pour Attrape-étoiles la commande : inclinaison, barre coulissante en bas qui ne cache pas le jeu, ou deux grosses flèches. Compte à rebours 3, 2, 1, bouton Pause, vibrations et meilleurs scores gardés. Le personnage joue et réagit dans un coin. Attrape-étoiles gagne des étoiles dorées bonus, des gouttes et des éclairs à éviter, 3 vies (selon le niveau), un combo ×2 après 5 étoiles de suite, un aimant temporaire, et un niveau tous les 20 points avec un fond qui change. La Potion, la Forge, la Forme mystère et le Service s'adaptent au niveau choisi.",
@@ -175,17 +175,17 @@
         "version": "1.1",
         "html": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/app/index.html"
     },
-    "sha256": "6c790e93becead68b58f9ef98e6606e78e887235a6d716f7780925a6eedb1a7c",
-    "size": 5626256,
+    "sha256": "3dc88a76a820c002693ec5d480777d54e1818ad3f94dc844271673e20be8dbd3",
+    "size": 5632880,
     "canal": "test",
     "notes": [
-        "Jeux plus complets : écran de départ, niveaux, commandes, bonus et combos",
-        "3.1.57 : JEUX PLUS COMPLETS. Un écran de départ commun à tous les jeux des personnages : on choisit le niveau (facile, normal, difficile), et pour ...",
-        "3.1.56 : ENCLUME REVU. Enclume reste un petit bloc trapu bien rouge, en métal en fusion fissuré, mais il a maintenant de TRÈS gros bras massifs, pr..."
+        "On les voit vivre et on les appelle : occupations, Viens !, gestes tactiles et confiance",
+        "3.1.58 : ON LES VOIT VIVRE, ET ON LES APPELLE. Chaque personnage a maintenant de petites occupations dans sa pièce, avec leurs accessoires : Bulle ...",
+        "3.1.57 : JEUX PLUS COMPLETS. Un écran de départ commun à tous les jeux des personnages : on choisit le niveau (facile, normal, difficile), et pour ..."
     ],
     "build": {
-        "version": "3.1.57",
-        "run": "46207686712",
-        "commit": "0ad78b57b85f"
+        "version": "3.1.58",
+        "run": "46208534495",
+        "commit": "8d00be943c52"
     }
 }
