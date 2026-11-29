@@ -546,6 +546,7 @@ inline size_t blocPng(uint8_t* o, const char* type, const uint8_t* d, uint32_t n
   ecrire32(o, n); memcpy(o + 4, type, 4); if (n) memcpy(o + 8, d, n);
   ecrire32(o + 8 + n, crc32(o + 4, 4 + n)); return 12 + (size_t)n;
 }
+#define LED_PNG_TRAVAIL 14000      // zone de travail de la compression (table 4096 + chaînes 6400 + brut 3104), prise en mémoire à part
 #define LED_PNG_TAILLE 4000      // taille du tampon de sortie (compressé : au plus ~3560 octets ; brut : 3172)
 // compression deflate « Huffman fixe » avec recherche de répétitions (LZ77) : c'est ce que fait aussi le téléphone (zlib)
 struct SortieBits { uint8_t* o; size_t pos; uint32_t acc; int nb; };
@@ -555,20 +556,20 @@ inline void symboleFixe(SortieBits& b, int s) {
   if (s < 144) codeHuff(b, 0x30 + s, 8); else if (s < 256) codeHuff(b, 0x190 + (s - 144), 9);
   else if (s < 280) codeHuff(b, s - 256, 7); else codeHuff(b, 0xC0 + (s - 280), 8);
 }
-inline size_t deflateFixe(const uint8_t* d, size_t n, uint8_t* out) {
+inline size_t deflateFixe(const uint8_t* d, size_t n, uint8_t* out, uint8_t* trav) {      // trav : LED_PNG_TRAVAIL octets (pas de grosse variable fixe : la mémoire rapide est comptée)
   static const uint16_t LB[29] = {3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258};
   static const uint8_t LE[29] = {0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0};
   static const uint16_t DB[30] = {1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577};
   static const uint8_t DE[30] = {0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13};
-  static int16_t tete[4096]; static int16_t prec[4096];      // n <= 4096 (ici 3104)
-  for (int i = 0; i < 4096; i++) tete[i] = -1;
+  int16_t* tete = (int16_t*)trav; int16_t* prec = tete + 2048;      // tete : 2048 entrées ; prec : une par octet (n <= 3200)
+  for (int i = 0; i < 2048; i++) tete[i] = -1;
   SortieBits b = {out, 0, 0, 0};
   bitsEcrire(b, 1, 1); bitsEcrire(b, 1, 2);      // dernier bloc, Huffman fixe
   size_t i = 0;
   while (i < n) {
     int lg = 0, dist = 0;
     if (i + 3 <= n) {
-      const uint32_t h = ((d[i] << 8) ^ (d[i + 1] << 4) ^ d[i + 2]) & 4095;
+      const uint32_t h = ((d[i] << 8) ^ (d[i + 1] << 4) ^ d[i + 2]) & 2047;
       int c = tete[h], essais = 24;
       while (c >= 0 && essais--) {
         int l = 0; const size_t max = (n - i < 258) ? n - i : 258;
@@ -585,7 +586,7 @@ inline size_t deflateFixe(const uint8_t* d, size_t n, uint8_t* out) {
       codeHuff(b, (uint32_t)q, 5); if (DE[q]) bitsEcrire(b, (uint32_t)(dist - DB[q]), DE[q]);
       for (int j = 1; j < lg; j++) {      // les positions couvertes entrent aussi dans la recherche
         const size_t t = i + j;
-        if (t + 3 <= n) { const uint32_t h = ((d[t] << 8) ^ (d[t + 1] << 4) ^ d[t + 2]) & 4095; prec[t] = tete[h]; tete[h] = (int16_t)t; }
+        if (t + 3 <= n) { const uint32_t h = ((d[t] << 8) ^ (d[t + 1] << 4) ^ d[t + 2]) & 2047; prec[t] = tete[h]; tete[h] = (int16_t)t; }
       }
       i += lg;
     } else { symboleFixe(b, d[i]); i++; }
@@ -596,19 +597,19 @@ inline size_t deflateFixe(const uint8_t* d, size_t n, uint8_t* out) {
 }
 // rvb : 3072 octets (32x32) ; sortie : au moins LED_PNG_TAILLE octets ; rend la taille du PNG
 // compresse = vrai : zlib compressé (comme un PNG de téléphone) ; faux : zlib « stocké » (sans compression)
-inline size_t pngDepuis(const uint8_t* rvb, uint8_t* out, bool compresse = true) {
+inline size_t pngDepuis(const uint8_t* rvb, uint8_t* out, bool compresse, uint8_t* trav) {      // trav : LED_PNG_TRAVAIL octets
   static const uint8_t sig[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
   memcpy(out, sig, 8); size_t o = 8;
   uint8_t ih[13]; ecrire32(ih, 32); ecrire32(ih + 4, 32); ih[8] = 8; ih[9] = 2; ih[10] = 0; ih[11] = 0; ih[12] = 0;
   o += blocPng(out + o, "IHDR", ih, 13);
   // données : 32 lignes de (filtre 0 + 96 octets) = 3104 octets
-  static uint8_t brutD[32 * 97];
+  uint8_t* brutD = trav + 10496;      // après la table (4096) et les chaînes (6400)
   for (int y = 0; y < 32; y++) { brutD[y * 97] = 0; memcpy(brutD + y * 97 + 1, rvb + y * 96, 96); }
   const uint32_t brut = 32u * 97u;
   uint8_t* z = out + o + 8; size_t q = 0;
   z[q++] = 0x78; z[q++] = 0x01;
   size_t dn = 0;
-  if (compresse) { dn = deflateFixe(brutD, brut, z + q); if (dn >= brut + 5) dn = 0; }
+  if (compresse) { dn = deflateFixe(brutD, brut, z + q, trav); if (dn >= brut + 5) dn = 0; }
   if (dn) q += dn;
   else {
     z[q++] = 0x01; z[q++] = (uint8_t)(brut & 255); z[q++] = (uint8_t)(brut >> 8); z[q++] = (uint8_t)(~brut & 255); z[q++] = (uint8_t)((~brut >> 8) & 255);
@@ -950,8 +951,10 @@ inline void majApercu() {      // recopie l'image courante dans le petit écran 
 inline void publier() {
   majApercu();
   if (!slot || etat != LE_CONNECTE) return;
-  static uint8_t png[LED_PNG_TAILLE];
-  size_t n = pngDepuis(fb, png, methEnvoi != 1); uint32_t c = crc32(png, n);
+  static uint8_t* png = nullptr; static uint8_t* trav = nullptr;      // en mémoire externe (jamais en mémoire rapide fixe)
+  if (!png) { png = tampon(LED_PNG_TAILLE); trav = tampon(LED_PNG_TRAVAIL); }
+  if (!png || !trav) return;
+  size_t n = pngDepuis(fb, png, methEnvoi != 1, trav); uint32_t c = crc32(png, n);
   if (c == crcDepose && !renvoyer) return;
   renvoyer = false; crcDepose = c;
   if (xSemaphoreTake(mtx, 0) != pdTRUE) { crcDepose = 0; renvoyer = true; return; }      // la tâche copie : on réessaiera au prochain tour
