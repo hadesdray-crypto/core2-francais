@@ -1,6 +1,6 @@
 {
-    "version": "3.1.61",
-    "bin": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/firmware/core2_francais.bin?v=2eff60225347",
+    "version": "3.1.60",
+    "bin": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/firmware/core2_francais.bin?v=095033b016f5",
     "changes": [
         "3.1.61 : ÉCRAN LED, L'HORLOGE S'AFFICHE ENFIN. Avant, le Core2 envoyait des images sans compression ; l'écran disait « bien reçu » mais gardait son ancien texte. Maintenant les images sont compressées comme celles du téléphone. Sur la page Écran LED, onglet Modes, un bouton d'envoi permet d'essayer trois façons : compressé (par défaut), brut (l'ancienne), et compressé avec une commande pour quitter le texte ou l'animation gardés dans l'écran. Si l'écran n'affiche toujours rien, touche le bouton pour passer à la façon suivante. Un petit diagnostic montre combien d'images l'écran a confirmées sur le total envoyé et depuis combien de temps la dernière confirmation est arrivée (ou AUCUNE confirmation).",
         "3.1.60 : LES FONDATEURS. Une nouvelle pièce après la cafétéria (point vert en bas) : une civilisation miniature de petits bonshommes. Elle traverse des âges : le feu, les huttes, les champs et l'élevage, le village avec puits et palissade, la pierre et le fer, le château et la ville avec marché et temple, l'industrie avec usines, fumée et rails, le monde moderne avec immeubles éclairés la nuit et voitures, puis la fusée qui décolle et une nouvelle civilisation recommence. Les constructions s'ajoutent à l'écran ; les bonshommes marchent, construisent, naissent et meurent ; le jour, la nuit et les saisons passent vite ; des événements arrivent (orage, sécheresse, épidémie, guerre entre deux villages, découverte, incendie, effondrement possible). Toi, le dieu : toucher le sol allume le premier feu ou plante un arbre, toucher le ciel fait pleuvoir, toucher un incendie l'éteint, secouer le Core2 fait un tremblement de terre dont ils gardent le souvenir (vénération ou peur). Parfois ils aperçoivent le Savant à travers la vitre : un dieu ou un monstre ! L'âge, la population et le temps avant la prochaine découverte sont affichés en haut ; la page Histoire raconte leur parcours et note aussi les faits dans le journal. Le bouton de vitesse change entre Rapide (un cycle complet par jour), Normal (environ 30 jours, un âge tous les 3 jours), Lent (environ un an) et Pause. Ils continuent d'évoluer même quand tu n'es pas dans la pièce, et tout est sauvegardé.",
@@ -178,17 +178,17 @@
         "version": "1.1",
         "html": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/app/index.html"
     },
-    "sha256": "2eff6022534792d1eabac0f63ab81cd8306f7ef6ae43b3714b761eab689faa5d",
-    "size": 5638608,
+    "sha256": "095033b016f57722c0cf5fdc93a186df6105e28d6bed55df9c92ba7d89c18e37",
+    "size": 5652784,
     "canal": "test",
     "notes": [
-        "Tous les jeux refaits : étincelles, mémoire, pierre-feuille-ciseaux, jauge de rythme, entraînement, indice",
-        "3.1.59 : TOUS LES JEUX REFAITS. Les trois anciens jeux du menu Jeux sont refaits avec le même écran de départ (niveau, compte à rebours, pause, vib...",
-        "3.1.58 : ON LES VOIT VIVRE, ET ON LES APPELLE. Chaque personnage a maintenant de petites occupations dans sa pièce, avec leurs accessoires : Bulle ..."
+        "Les Fondateurs : une civilisation miniature qui évolue d'âge en âge",
+        "3.1.61 : ÉCRAN LED, L'HORLOGE S'AFFICHE ENFIN. Avant, le Core2 envoyait des images sans compression ; l'écran disait « bien reçu » mais gardait son...",
+        "3.1.60 : LES FONDATEURS. Une nouvelle pièce après la cafétéria (point vert en bas) : une civilisation miniature de petits bonshommes. Elle traverse..."
     ],
     "build": {
-        "version": "3.1.59",
-        "run": "46209188894",
-        "commit": "4103344f3966"
+        "version": "3.1.60",
+        "run": "46209759042",
+        "commit": "9223848dabcd"
     }
 }
