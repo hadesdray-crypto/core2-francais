@@ -96,6 +96,17 @@ inline const Gl GLY[] = {
   {'?', ".##.|#..#|...#|..#.|.#..|....|.#.."},
   {'(', ".#|#.|#.|#.|#.|#.|.#"},
   {')', "#.|.#|.#|.#|.#|.#|#."},
+  {'"', "#.#|#.#|...|...|...|...|..."},
+  {'*', "...|#.#|.#.|###|.#.|#.#|..."},
+  {'_', "....|....|....|....|....|....|####"},
+  {'<', "..#|.#.|#..|#..|.#.|..#|..."},
+  {'>', "#..|.#.|..#|..#|.#.|#..|..."},
+  {';', ".|.|#|.|.|#|#"},
+  {'&', ".#..|#.#.|#.#.|.#..|#.#.|#..#|.##."},
+  {'#', ".#.#.|#####|.#.#.|.#.#.|#####|.#.#.|.#.#."},
+  {'@', ".###.|#...#|#.###|#.#.#|#.###|#....|.###."},
+  {'\x02', ".....|.....|.....|.....|.....|.....|#.#.#"},      // points de suspension
+  {'\x03', ".####|#.#..|#.#..|#.###|#.#..|#.#..|.####"},      // Œ / œ
 };
 inline const Gl* glyphe(uint8_t c) {
   for (size_t i = 0; i < sizeof(GLY) / sizeof(GLY[0]); i++) if ((uint8_t)GLY[i].c == c) return &GLY[i];
@@ -111,8 +122,18 @@ inline uint8_t lireCar(const char*& s) {
   else if ((c & 0xF0) == 0xE0 && ((uint8_t)s[0] & 0xC0) == 0x80 && ((uint8_t)s[1] & 0xC0) == 0x80) { cp = ((uint32_t)(c & 0x0F) << 12) | (((uint32_t)(uint8_t)s[0] & 0x3F) << 6) | ((uint8_t)s[1] & 0x3F); s += 2; }
   else { while (((uint8_t)*s & 0xC0) == 0x80) s++; return '?'; }
   if (cp == 0xB0) return 1;
-  if (cp == 0x2019 || cp == 0x2018) return '\'';
-  if (cp == 0x152 || cp == 0x153) return 'O';
+  if (cp == 0x2019 || cp == 0x2018 || cp == 0x2032) return '\'';
+  if (cp == 0x152 || cp == 0x153) return 3;
+  if (cp == 0x2026) return 2;
+  if (cp == 0xAB || cp == 0xBB || cp == 0x201C || cp == 0x201D || cp == 0x201E || cp == 0x2033) return '"';
+  if (cp == 0x2010 || cp == 0x2011 || cp == 0x2012 || cp == 0x2013 || cp == 0x2014 || cp == 0x2015 || cp == 0x2212) return '-';
+  if (cp == 0x2022 || cp == 0xD7) return '*';
+  if (cp == 0xB7) return '.';
+  if (cp == 0xA0 || cp == 0x202F || cp == 0x2009 || cp == 0x200A || cp == 0x2007 || cp == 0x2008) return ' ';
+  if (cp == 0x200B || cp == 0xFEFF) return ' ';
+  if (cp == 0x2192) return '>';
+  if (cp == 0x2190) return '<';
+  if (cp == 0x20AC) return 'E';
   if (cp >= 0xC0 && cp <= 0xFF) {
     static const char T[] = "AAAAAAACEEEEIIIIDNOOOOO*OUUUUYTSAAAAAAACEEEEIIIIDNOOOOO/OUUUUYTY";
     char r = T[cp - 0xC0]; return glyphe((uint8_t)r) ? (uint8_t)r : '?';
@@ -279,16 +300,18 @@ inline uint32_t melange(uint32_t a, uint32_t b, float k) {
 }
 inline uint32_t lirePx(int x, int y) { if ((unsigned)x >= 32u || (unsigned)y >= 32u) return 0; const uint8_t* p = fb + (y * 32 + x) * 3; return LED_RVB(p[0], p[1], p[2]); }
 inline void assombrir(float k) { for (int i = 0; i < 3072; i++) fb[i] = (uint8_t)(fb[i] * k); }
+inline float vit = 1.0f;      // 3.1.66 : facteur de vitesse (1 = normal) : la vitesse réglée sur le Core2 s'applique à tous les modes animés
 inline uint32_t graine = 12345u;
 inline uint32_t alea() { graine ^= graine << 13; graine ^= graine >> 17; graine ^= graine << 5; return graine; }
 inline float aleaF() { return (alea() & 0xFFFF) / 65535.0f; }
 inline void degrade(uint32_t haut, uint32_t bas, int y0 = 0, int y1 = 32) { for (int y = y0; y < y1; y++) { uint32_t c = melange(haut, bas, (float)(y - y0) / (float)(y1 - y0 - 1 > 0 ? y1 - y0 - 1 : 1)); for (int x = 0; x < 32; x++) px(x, y, c); } }
 
 // ---- modes animés (numéros des modes : voir MO_* plus bas, mêmes valeurs)
-enum { AN_FEU = 0, AN_PLUIE, AN_COULEURS, AN_ETOILES, AN_PSYCHE, AN_CODE, AN_PLASMA, AN_COEUR, AN_VAGUES, AN_NB };
+enum { AN_FEU = 0, AN_PLUIE, AN_COULEURS, AN_ETOILES, AN_PSYCHE, AN_CODE, AN_PLASMA, AN_COEUR, AN_VAGUES, AN_SPIRALE, AN_TUNNEL, AN_KALEIDO, AN_POPART, AN_NEIGE, AN_ARTIFICE, AN_LAVE, AN_AURORE, AN_DAMIER, AN_NB };
 inline void animFeu() {
   static uint8_t* ch = nullptr; if (!ch) { ch = (uint8_t*)calloc(32 * 33, 1); if (!ch) return; }      // hors de la mémoire fixe (la DRAM est pleine)
-  for (int pas = 0; pas < 3; pas++) {
+  int np = (int)lroundf(3.0f * vit); if (np < 1) np = 1; if (np > 10) np = 10;
+  for (int pas = 0; pas < np; pas++) {
     for (int x = 0; x < 32; x++) ch[32 * 32 + x] = (uint8_t)(150 + (alea() % 106));
     for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {      // flammes : chaque point monte d'une ligne, se décale un peu et refroidit au hasard
       const uint32_t r = alea() % 4; const int v = ch[(y + 1) * 32 + x] - (int)((r & 1) * 16 + (alea() % 6));
@@ -309,7 +332,7 @@ inline void animPluie(uint32_t ms) {
   if (!init) { for (auto& d : g) { d.x = aleaF() * 32; d.y = aleaF() * 30; d.v = 3 + aleaF() * 3; } init = true; }
   degrade(LED_RVB(6, 10, 34), LED_RVB(14, 28, 70), 0, 29); rect(0, 29, 32, 3, LED_RVB(10, 40, 80));
   for (auto& d : g) {
-    d.y += d.v; if (d.y > 29) { int sx = (int)d.x; px(sx - 1, 28, LED_RVB(140, 200, 255)); px(sx + 1, 28, LED_RVB(140, 200, 255)); d.y = -(aleaF() * 8); d.x = aleaF() * 32; d.v = 3 + aleaF() * 3; }
+    d.y += d.v * vit; if (d.y > 29) { int sx = (int)d.x; px(sx - 1, 28, LED_RVB(140, 200, 255)); px(sx + 1, 28, LED_RVB(140, 200, 255)); d.y = -(aleaF() * 8); d.x = aleaF() * 32; d.v = 3 + aleaF() * 3; }
     int x = (int)d.x, y = (int)d.y; px(x, y, LED_RVB(150, 210, 255)); px(x, y - 1, LED_RVB(70, 130, 220)); px(x, y - 2, LED_RVB(30, 70, 150));
   }
   if (((ms / 500u) % 23u) == 0u) for (int x = 0; x < 32; x++) for (int y = 0; y < 29; y++) px(x, y, melange(lirePx(x, y), LED_RVB(200, 210, 255), 0.5f));      // un éclair de temps en temps
@@ -321,7 +344,7 @@ inline void animEtoiles() {
   if (!init) { for (auto& s : e) neuve(s, false); init = true; }
   effacer(LED_RVB(0, 0, 8));
   for (auto& s : e) {
-    s.z -= 0.06f; if (s.z <= 0.05f) neuve(s, true);
+    s.z -= 0.06f * vit; if (s.z <= 0.05f) neuve(s, true);
     int x = (int)(16 + s.x / s.z * 16), y = (int)(16 + s.y / s.z * 16);
     if ((unsigned)x >= 32u || (unsigned)y >= 32u) { neuve(s, true); continue; }
     int v = (int)(255 * (1.0f - s.z)); if (v < 40) v = 40; px(x, y, LED_RVB(v, v, v > 200 ? 255 : v + 40));
@@ -341,7 +364,7 @@ inline void animCode() {
   if (!init) { for (auto& k : c) { k.y = -(aleaF() * 30); k.v = 1 + aleaF() * 2; k.l = 4 + (int)(alea() % 10); } init = true; }
   assombrir(0.62f);
   for (int x = 0; x < 32; x++) {
-    C& k = c[x]; k.y += k.v; if (k.y - k.l > 32) { k.y = -(aleaF() * 12); k.v = 1 + aleaF() * 2; k.l = 4 + (int)(alea() % 10); }
+    C& k = c[x]; k.y += k.v * vit; if (k.y - k.l > 32) { k.y = -(aleaF() * 12); k.v = 1 + aleaF() * 2; k.l = 4 + (int)(alea() % 10); }
     int y = (int)k.y; px(x, y, LED_RVB(200, 255, 200)); px(x, y - 1, LED_RVB(40, 255, 80));
     if (alea() % 9 == 0) px(x, (int)(alea() % 32), LED_RVB(0, 120, 30));
   }
@@ -373,12 +396,207 @@ inline void animVagues(uint32_t ms) {
     for (int y = h; y < 32; y++) px(x, y, (y == h) ? melange(mer[c], 0xFFFFFF, 0.55f) : mer[c]);
   }
 }
+inline void animSpirale(uint32_t ms) {      // spirale hypnotique
+  const float t = ms / 1000.0f;
+  for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
+    const float dx = x - 15.5f, dy = y - 15.5f, r = sqrtf(dx * dx + dy * dy), a = atan2f(dy, dx);
+    const float v = sinf(a * 3.0f + r * 0.55f - t * 3.0f);
+    px(x, y, v > 0 ? teinte(t * 0.12f + r * 0.025f, 1.0f, 1.0f) : teinte(t * 0.12f + 0.5f + r * 0.025f, 1.0f, 0.25f));
+  }
+}
+inline void animTunnel(uint32_t ms) {      // tunnel à damier qui avale l'écran
+  const float t = ms / 1000.0f;
+  for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
+    const float dx = x - 15.5f, dy = y - 15.5f, r = sqrtf(dx * dx + dy * dy) + 0.3f, a = atan2f(dy, dx);
+    const float u = 14.0f / r + t * 2.5f, v = a * (8.0f / 6.2832f) + t * 0.3f;
+    const int ck = ((int)floorf(u + 100.0f) + (int)floorf(v + 100.0f)) & 1;
+    float f = r / 12.0f; if (f > 1.0f) f = 1.0f;
+    px(x, y, melange(0, teinte(u * 0.04f, 1.0f, ck ? 1.0f : 0.35f), f));
+  }
+}
+inline void animKaleido(uint32_t ms) {      // kaléidoscope : un motif plié en huit
+  const float t = ms / 1000.0f;
+  for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
+    float u = fabsf(x - 15.5f), w = fabsf(y - 15.5f); if (w > u) { const float q = u; u = w; w = q; }
+    const float v = sinf(u * 0.55f + t) + sinf(w * 0.8f - t * 1.3f) + sinf((u + w) * 0.4f + t * 0.7f) + sinf(sqrtf(u * u + w * w) * 0.5f - t);
+    px(x, y, teinte(v * 0.12f + t * 0.06f, 1.0f, 0.55f + 0.45f * sinf(v * 1.5f)));
+  }
+}
+inline void animPopArt(uint32_t ms) {      // pop art : quatre cases de couleurs vives, points de trame, bulle de bande dessinée
+  const int ph = (int)((ms / 2000u) % 5u);
+  const uint32_t P[5] = {LED_RVB(255, 40, 40), LED_RVB(255, 225, 0), LED_RVB(0, 130, 255), LED_RVB(255, 60, 180), LED_RVB(40, 220, 90)};
+  for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
+    const uint32_t base = P[((y / 16) * 2 + (x / 16) + ph) % 5];
+    const bool trait = (x == 15 || x == 16 || y == 15 || y == 16);
+    const bool point = ((x & 3) == 1 && (y & 3) == 1) || ((x & 3) == 3 && (y & 3) == 3);
+    px(x, y, trait ? 0u : (point ? melange(base, 0, 0.4f) : base));
+  }
+  static const char* const MOTS[4] = {"POP", "WOW", "BAM", "ZAP"};
+  const char* m = MOTS[(ms / 2000u) % 4u]; const int w = largTexte(m, 1), x0 = (32 - w) / 2;
+  rect(x0 - 2, 11, w + 4, 11, 0); rect(x0 - 1, 12, w + 2, 9, LED_RVB(255, 235, 40)); texte(x0, 13, m, 1, 0);
+}
+inline void animNeige() {
+  struct F { float x, y, v, d; }; static F f[36]; static bool init = false;
+  if (!init) { for (auto& s : f) { s.x = aleaF() * 32; s.y = aleaF() * 32; s.v = 0.8f + aleaF() * 1.6f; s.d = aleaF() * 6.28f; } init = true; }
+  degrade(LED_RVB(6, 12, 40), LED_RVB(30, 50, 90)); rect(0, 30, 32, 2, LED_RVB(232, 240, 255));
+  for (auto& s : f) {
+    s.y += s.v * vit; s.x += sinf(s.d + s.y * 0.3f) * 0.6f; if (s.y > 30) { s.y = -aleaF() * 4; s.x = aleaF() * 32; }
+    const int x = (int)s.x, y = (int)s.y; const uint32_t c = s.v > 1.8f ? 0xFFFFFFu : LED_RVB(190, 210, 255);
+    px(x, y, c); if (s.v > 1.8f) { px(x + 1, y, c); px(x, y + 1, c); }
+  }
+}
+inline void animArtifice(uint32_t ms) {      // feux d'artifice (calculés à partir du temps : rien à garder en mémoire)
+  effacer(LED_RVB(0, 0, 10));
+  for (int b = 0; b < 3; b++) {
+    const uint32_t per = 2600u, tt = ms + (uint32_t)b * 870u, cyc = tt / per; const float ph = (tt % per) / (float)per;
+    const uint32_t sd = cyc * 2654435761u + (uint32_t)b * 40503u;
+    const float cx = 6.0f + (float)((sd >> 8) % 20u), cy = 6.0f + (float)((sd >> 16) % 10u), hue = (float)((sd >> 4) % 100u) / 100.0f;
+    if (ph < 0.3f) { const float k = ph / 0.3f; const int y = (int)(31 - k * (31 - cy)); px((int)cx, y, LED_RVB(255, 230, 160)); px((int)cx, y + 1, LED_RVB(120, 90, 40)); }
+    else {
+      const float k = (ph - 0.3f) / 0.7f, r = k * 12.0f, fade = 1.0f - k;
+      for (int i = 0; i < 14; i++) { const float a = i * 0.4488f; px((int)lroundf(cx + cosf(a) * r), (int)lroundf(cy + sinf(a) * r + k * k * 5.0f), melange(0, teinte(hue + (i & 1) * 0.08f), fade)); }
+    }
+  }
+}
+inline void animLave(uint32_t ms) {      // lampe à lave
+  const float t = ms / 1000.0f; float bx[4], by[4];
+  for (int i = 0; i < 4; i++) { bx[i] = 16 + 10 * sinf(t * (0.5f + i * 0.23f) + i * 1.7f); by[i] = 16 + 12 * cosf(t * (0.4f + i * 0.19f) + i * 2.3f); }
+  for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
+    float s = 0; for (int i = 0; i < 4; i++) { const float dx = x - bx[i], dy = y - by[i]; s += 30.0f / (dx * dx + dy * dy + 4.0f); }
+    uint32_t c;
+    if (s < 1.0f) c = melange(LED_RVB(20, 0, 40), LED_RVB(90, 0, 60), s);
+    else if (s < 1.6f) c = melange(LED_RVB(90, 0, 60), LED_RVB(255, 80, 0), (s - 1.0f) / 0.6f);
+    else c = melange(LED_RVB(255, 80, 0), LED_RVB(255, 230, 60), (s - 1.6f) / 1.2f);
+    px(x, y, c);
+  }
+}
+inline void animAurore(uint32_t ms) {      // aurore boréale
+  const float t = ms / 1000.0f;
+  for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
+    const float h = 10 + 5 * sinf(x * 0.25f + t * 0.8f) + 3 * sinf(x * 0.11f - t * 0.5f), d = y - h;
+    const float v = d > 0 ? expf(-d * 0.22f) : expf(d * 0.5f) * 0.6f;
+    const uint32_t c = melange(LED_RVB(0, 255, 120), LED_RVB(170, 60, 255), d > 0 ? (d / 14.0f > 1.0f ? 1.0f : d / 14.0f) : 0.0f);
+    px(x, y, melange(LED_RVB(0, 4, 14), c, v));
+    if (((x * 7 + y * 13) % 41) == 0 && y < 20 && v < 0.2f) px(x, y, LED_RVB(160, 160, 200));
+  }
+}
+inline void animDamier(uint32_t ms) {      // damier qui change de couleurs
+  const int ph = (int)((ms / 600u) % 4u); const float h = (ms % 20000u) / 20000.0f;
+  const uint32_t a = teinte(h, 1.0f, 1.0f), b = teinte(h + 0.5f, 1.0f, 1.0f);
+  for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) px(x, y, (((x / 8) + (y / 8) + (ph >> 1)) & 1) ? a : b);
+}
 inline void rendreAnim(int a, uint32_t ms) {
   switch (a) {
     case AN_FEU: animFeu(); break; case AN_PLUIE: animPluie(ms); break; case AN_COULEURS: animCouleurs(ms); break;
     case AN_ETOILES: animEtoiles(); break; case AN_PSYCHE: animPsyche(ms); break; case AN_CODE: animCode(); break;
-    case AN_PLASMA: animPlasma(ms); break; case AN_COEUR: animCoeur(ms); break; default: animVagues(ms); break;
+    case AN_PLASMA: animPlasma(ms); break; case AN_COEUR: animCoeur(ms); break; case AN_VAGUES: animVagues(ms); break;
+    case AN_SPIRALE: animSpirale(ms); break; case AN_TUNNEL: animTunnel(ms); break; case AN_KALEIDO: animKaleido(ms); break;
+    case AN_POPART: animPopArt(ms); break; case AN_NEIGE: animNeige(); break; case AN_ARTIFICE: animArtifice(ms); break;
+    case AN_LAVE: animLave(ms); break; case AN_AURORE: animAurore(ms); break; default: animDamier(ms); break;
   }
+}
+
+// ---------------------------------------------------------------- 3.1.66 : texte avancé (lettrages, sens, fonds, couleurs), horloges
+inline const int COUL_N = 10;      // 10 couleurs de texte ; la dernière (9) = arc-en-ciel (une teinte par lettre)
+inline const uint32_t COUL_TEXTE[COUL_N] = {LED_RVB(0, 255, 120), LED_RVB(255, 50, 50), LED_RVB(60, 120, 255), LED_RVB(255, 220, 0), LED_RVB(255, 255, 255),
+                                            LED_RVB(255, 140, 0), LED_RVB(255, 80, 190), LED_RVB(0, 230, 255), LED_RVB(170, 80, 255), LED_RVB(255, 255, 255)};
+inline int texteCoul(int x, int y, const char* t, int ech, uint32_t col, bool arc, uint32_t ms, bool gras) {
+  const char* s = t; uint8_t c; int n = 0;
+  while ((c = lireCar(s)) != 0) {
+    const Gl* g = glyphe(c); if (!g) g = glyphe('?');
+    const uint32_t cc = arc ? teinte(n * 0.11f + ms / 2500.0f, 1.0f, 1.0f) : col;
+    const char* r = g->r; const int w = largGl(g);
+    for (int j = 0; j < 7; j++) { for (int i = 0; i < w; i++) if (r[i] == '#') rect(x + i * ech, y + j * ech, ech + (gras ? 1 : 0), ech, cc); r += w + 1; }
+    x += (w + 1) * ech + (gras ? 1 : 0); n++;
+  }
+  return x;
+}
+// lettrages : 0 Grand, 1 Petit, 2 Gras, 3 Ombre, 4 Contour
+inline void styleDe(int st, int& ech, bool& gras, bool& ombre, bool& contour) { ech = (st == 1 || st == 2) ? 1 : 2; gras = (st == 2); ombre = (st == 3); contour = (st == 4); }
+inline int largTexteSt(const char* t, int st) {
+  int ech; bool g, o, c; styleDe(st, ech, g, o, c);
+  const char* s = t; uint8_t k; int w = 0;
+  while ((k = lireCar(s)) != 0) { const Gl* gl = glyphe(k); if (!gl) gl = glyphe('?'); w += (largGl(gl) + 1) * ech + (g ? 1 : 0); }
+  return w > 0 ? w - ech : 0;
+}
+inline void dessinerTexteSt(int x, int y, const char* t, int st, uint32_t col, bool arc, uint32_t ms) {
+  int ech; bool gras, ombre, contour; styleDe(st, ech, gras, ombre, contour);
+  if (ombre) texteCoul(x + 1, y + 1, t, ech, LED_RVB(70, 70, 90), false, ms, false);
+  if (contour) for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) if (dx || dy) texteCoul(x + dx, y + dy, t, ech, LED_RVB(255, 255, 255), false, ms, false);
+  texteCoul(x, y, t, ech, contour ? LED_RVB(20, 20, 20) : col, arc, ms, gras);
+  if (contour && col != 0) { /* le cœur des lettres garde la couleur choisie */ texteCoul(x, y, t, ech, col, arc, ms, false); }
+}
+inline int nbMots(const char* t) { int n = 0; bool dans = false; for (const char* p = t; *p; p++) { if (*p != ' ') { if (!dans) n++; dans = true; } else dans = false; } return n; }
+inline void motN(const char* t, int n, char* o, size_t max) {
+  o[0] = 0; int k = -1; bool dans = false; size_t l = 0;
+  for (const char* p = t; *p; p++) {
+    if (*p != ' ') { if (!dans) { k++; dans = true; } if (k == n && l + 1 < max) o[l++] = *p; } else { dans = false; if (k >= n) break; }
+  }
+  o[l] = 0;
+}
+// distance de défilement d'un texte (en points) avant de recommencer ; sens : 0 gauche, 1 droite, 2 montée, 3 mot à mot, 4 fixe
+inline int plageTexte(const char* t, int st, int sens) {
+  int ech; bool g, o, c; styleDe(st, ech, g, o, c);
+  if (sens == 2) return nbMots(t) * (ech * 7 + 3) + 32;
+  return largTexteSt(t, st) + 32;
+}
+inline void fondTexte(int f) {
+  static const uint32_t F[5] = {0, LED_RVB(0, 0, 40), LED_RVB(40, 0, 0), LED_RVB(0, 34, 0), LED_RVB(34, 0, 44)};
+  if (f == 5) degrade(LED_RVB(0, 0, 60), LED_RVB(50, 0, 60)); else effacer(F[(f < 0 || f > 4) ? 0 : f]);
+}
+inline void rendreTexteAv(const char* t, uint32_t col, bool arc, int decal, int st, int sens, int fond, bool clign, uint32_t ms) {
+  fondTexte(fond);
+  if (clign && ((ms / 600u) & 1u)) return;
+  int ech; bool g, o, c; styleDe(st, ech, g, o, c);
+  const int y0 = (32 - ech * 7) / 2, w = largTexteSt(t, st);
+  if (sens == 1) dessinerTexteSt(decal - w, y0, t, st, col, arc, ms);
+  else if (sens == 2) {
+    char mot[40]; const int n = nbMots(t);
+    for (int i = 0; i < n; i++) {
+      motN(t, i, mot, sizeof(mot)); const int ww = largTexteSt(mot, st), y = 32 - decal + i * (ech * 7 + 3);
+      if (y > -ech * 7 - 2 && y < 32) dessinerTexteSt(ww <= 32 ? (32 - ww) / 2 : 0, y, mot, st, col, arc, ms);
+    }
+  } else if (sens == 3) {
+    char mot[40]; int n = nbMots(t); if (n < 1) return;
+    motN(t, (int)((ms / 900u) % (uint32_t)n), mot, sizeof(mot)); const int ww = largTexteSt(mot, st);
+    dessinerTexteSt(ww <= 32 ? (32 - ww) / 2 : 0, y0, mot, st, col, arc, ms);
+  } else if (sens == 4 && w <= 32) dessinerTexteSt((32 - w) / 2, y0, t, st, col, arc, ms);
+  else dessinerTexteSt(32 - decal, y0, t, st, col, arc, ms);
+}
+// horloges : style 0 chiffres, 1 chiffres + barre des secondes, 2 aiguilles, 3 date ; coul : 0 cyan/orange, 1 vert, 2 rose, 3 blanc, 4 rouge/jaune, 5 arc-en-ciel
+inline void rendreHorlogeSt(int style, int coul, int h, int m, int s, bool valide, int jour, int mois, int jsem, uint32_t ms) {
+  static const uint32_t CA[6] = {LED_RVB(0, 220, 255), LED_RVB(0, 255, 120), LED_RVB(255, 80, 190), LED_RVB(255, 255, 255), LED_RVB(255, 60, 60), 0};
+  static const uint32_t CB[6] = {LED_RVB(255, 200, 60), LED_RVB(180, 255, 60), LED_RVB(255, 190, 220), LED_RVB(160, 160, 190), LED_RVB(255, 225, 0), 0};
+  if (coul < 0 || coul > 5) coul = 0;
+  const uint32_t ca = coul == 5 ? teinte(ms / 6000.0f, 1.0f, 1.0f) : CA[coul], cb = coul == 5 ? teinte(ms / 6000.0f + 0.4f, 1.0f, 1.0f) : CB[coul];
+  effacer(0);
+  char a[8], b[8];
+  if (!valide) { rendreHorloge(0, 0, false); return; }
+  if (style == 2) {
+    for (int i = 0; i < 360; i += 30) { const float an = i * 0.0174533f; const int r1 = (i % 90 == 0) ? 12 : 13; px((int)lroundf(15.5f + sinf(an) * 14.5f), (int)lroundf(15.5f - cosf(an) * 14.5f), cb); if (i % 90 == 0) px((int)lroundf(15.5f + sinf(an) * r1), (int)lroundf(15.5f - cosf(an) * r1), cb); }
+    const float am = (m + s / 60.0f) * 6.0f * 0.0174533f, ah = ((h % 12) + m / 60.0f) * 30.0f * 0.0174533f, as = s * 6.0f * 0.0174533f;
+    ligne(16, 16, 16 + (int)lroundf(sinf(ah) * 7), 16 - (int)lroundf(cosf(ah) * 7), ca);
+    ligne(16, 16, 16 + (int)lroundf(sinf(am) * 11), 16 - (int)lroundf(cosf(am) * 11), ca);
+    ligne(16, 16, 16 + (int)lroundf(sinf(as) * 13), 16 - (int)lroundf(cosf(as) * 13), LED_RVB(255, 40, 40));
+    px(16, 16, 0xFFFFFF); return;
+  }
+  if (style == 3) {
+    static const char* const JS[7] = {"DIM", "LUN", "MAR", "MER", "JEU", "VEN", "SAM"};
+    static const char* const MS[12] = {"JAN", "FEV", "MAR", "AVR", "MAI", "JUN", "JUL", "AOU", "SEP", "OCT", "NOV", "DEC"};
+    snprintf(a, sizeof(a), "%d", jour % 100);
+    texteCentre(1, JS[((jsem % 7) + 7) % 7], 1, cb); texteCentre(10, a, 2, ca); texteCentre(25, MS[((mois % 12) + 12) % 12], 1, cb); return;
+  }
+  snprintf(a, sizeof(a), "%02d", h % 100); snprintf(b, sizeof(b), "%02d", m % 100);
+  if (style == 1) {
+    texteCentre(1, a, 2, ca); texteCentre(16, b, 2, cb);
+    const int n = (s % 60) * 32 / 60 + 1; rect(0, 30, n, 2, LED_RVB(255, 60, 60)); return;
+  }
+  texteCentre(2, a, 2, ca); texteCentre(18, b, 2, cb);
+}
+
+// 3.1.66 : qualité réduite pour l'envoi de secours : niv 1 = 4 niveaux par couleur (64 couleurs), niv 2 et plus = 2 niveaux (8 couleurs)
+inline void quantifier(const uint8_t* in, uint8_t* out, int niv) {
+  for (int i = 0; i < 3072; i++) { const int v = in[i]; out[i] = niv == 1 ? (uint8_t)(((v * 3 + 127) / 255) * 85) : (uint8_t)(v >= 96 ? 255 : 0); }
 }
 
 // ---- son : le niveau du micro (0 à 1) dessine une courbe de barres qui défile
@@ -667,13 +885,14 @@ namespace led {
 enum { LE_ARRET = 0, LE_CHERCHE, LE_CONNEXION, LE_CONNECTE, LE_INTROUVABLE };
 // numéros gardés en mémoire : les 6 premiers ne changent jamais (versions 3.1.47 à 3.1.50)
 enum { MO_HORLOGE = 0, MO_METEO, MO_COMPAGNON, MO_TEXTE, MO_IMAGE, MO_ETEINT, MO_SON, MO_BILLE, MO_DESSIN,
-       MO_FEU, MO_PLUIE, MO_COULEURS, MO_ETOILES, MO_PSYCHE, MO_CODE, MO_PLASMA, MO_COEUR, MO_VAGUES, MO_NB };
+       MO_FEU, MO_PLUIE, MO_COULEURS, MO_ETOILES, MO_PSYCHE, MO_CODE, MO_PLASMA, MO_COEUR, MO_VAGUES,
+       MO_SPIRALE, MO_TUNNEL, MO_KALEIDO, MO_POPART, MO_NEIGE, MO_ARTIFICE, MO_LAVE, MO_AURORE, MO_DAMIER, MO_DIAPO, MO_PERSO, MO_NB };      // MO_FEU à MO_DAMIER : animations (même ordre que AN_*)
 inline const char* const NOMS_MODES[MO_NB] = {"horloge", "meteo", "compagnon", "texte", "image", "eteint", "son", "bille", "dessin",
-                                              "feu", "pluie", "couleurs", "etoiles", "psyche", "code", "plasma", "coeur", "vagues"};
+                                              "feu", "pluie", "couleurs", "etoiles", "psyche", "code", "plasma", "coeur", "vagues",
+                                              "spirale", "tunnel", "kaleido", "popart", "neige", "artifice", "lave", "aurore", "damier", "diapo", "perso"};
 inline const char* const LIB_MODES[MO_NB] = {"Horloge", "Météo", "Compagnon", "Texte", "Image", "Éteint", "Son", "Bille", "Dessin",
-                                             "Feu", "Pluie", "Couleurs", "Étoiles", "Psyché", "Code", "Plasma", "Cœur", "Vagues"};
-inline const uint8_t ORDRE_MODES[MO_NB] = {MO_HORLOGE, MO_METEO, MO_COMPAGNON, MO_TEXTE, MO_IMAGE, MO_DESSIN, MO_SON, MO_BILLE, MO_FEU,
-                                           MO_PLUIE, MO_COULEURS, MO_ETOILES, MO_PSYCHE, MO_CODE, MO_PLASMA, MO_COEUR, MO_VAGUES, MO_ETEINT};
+                                             "Feu", "Pluie", "Couleurs", "Étoiles", "Psyché", "Code", "Plasma", "Cœur", "Vagues",
+                                             "Spirale", "Tunnel", "Kaléidoscope", "Pop art", "Neige", "Feux d'artifice", "Lave", "Aurore", "Damier", "Diaporama", "Personnage"};
 #define LED_UUID_ECRIT "0000fa02-0000-1000-8000-00805f9b34fb"
 #define LED_UUID_NOTIF "0000fa03-0000-1000-8000-00805f9b34fb"
 #define LED_TAMPON 16400      // PNG reçu : 16 Ko au plus ; trame = PNG + 15 octets
@@ -696,6 +915,15 @@ inline char nomEcran[24] = "", adrEcran[20] = "", erreurTxt[48] = "";
 inline volatile uint8_t typeAdr = 0;
 inline uint8_t mode = MO_HORLOGE;
 inline char texteDefil[130] = "BONJOUR"; inline uint32_t couleurTexte = LED_RVB(0, 255, 120);
+// 3.1.66 : réglages gardés en mémoire permanente
+inline uint8_t vitesse = 5;                                  // 1 à 10, valable pour tous les modes (texte, animations, diaporama...)
+inline uint8_t stTexte = 0, sensTexte = 0, fondTexteN = 0, coulTexteN = 0, styleHor = 0, coulHor = 0, formePerso = 0, qualite = 0;
+inline bool clignTexte = false, arcTexte = false;
+inline volatile int niveauEnvoi = 0;                         // niveau d'envoi utilisé : 0 haute, 1 moyenne, 2 basse, 3 secours
+inline volatile int niveauReussi = -1;                       // dernier niveau dont l'écran a confirmé la réception (-1 = aucun)
+inline volatile uint8_t okSuite = 0;
+inline uint8_t msgChoisi = 0; inline uint8_t diapoIdx = 0; inline uint32_t diapoT0 = 0;
+inline float facteurVit() { return powf(1.25f, (float)vitesse - 5.0f); }
 
 // ---- appareils vus pendant la dernière recherche (rangés : écrans LED d'abord, puis par force du signal)
 struct Vu { char nom[24]; char adr[20]; uint8_t type; int8_t rssi; bool led; };
@@ -754,10 +982,13 @@ inline bool poigneeDeMain() {
 inline bool envoyerTrame(const uint8_t* t, size_t n) {
   xEventGroupClearBits(evt, EV_IMG);
   nbEnvoyees = nbEnvoyees + 1;
-  for (size_t o = 0; o < n; o += taille) {
-    size_t k = n - o < taille ? n - o : taille;
-    if (!ecrireBle(t + o, k, avecReponse)) return false;
-    if (o + k < n) vTaskDelay(pdMS_TO_TICKS(20));
+  const int niv = niveauEnvoi;      // 3.1.66 : qualité réduite = paquets plus petits, écrits avec réponse, pause plus longue entre eux
+  uint16_t tl = taille; if (niv == 1 && tl > 100) tl = 100; else if (niv >= 2 && tl > 20) tl = 20;
+  const bool rep = avecReponse || niv >= 1; const uint32_t pauseMs = niv == 0 ? 20 : (niv == 1 ? 35 : 70);
+  for (size_t o = 0; o < n; o += tl) {
+    size_t k = n - o < tl ? n - o : tl;
+    if (!ecrireBle(t + o, k, rep)) return false;
+    if (o + k < n) vTaskDelay(pdMS_TO_TICKS(pauseMs));
   }
   const bool ok = attendre(EV_IMG, 5000);
   if (ok) { uint32_t m = millis(); tConfirme = m ? m : 1; }
@@ -906,9 +1137,12 @@ inline void tacheBle(void*) {
         bool ok = envoyerTrame(envoi, n);
         if (!ok) { ok = poigneeDeMain() && envoyerTrame(envoi, n); }      // une fois de plus, après une nouvelle poignée de main
         dernierImg = millis();
-        if (ok) { nbImages = nbImages + 1; echecsImg = 0; vTaskDelay(pdMS_TO_TICKS(120)); }
-        else {
-          nbErreurs = nbErreurs + 1; renvoyer = true; echecsImg++;
+        if (ok) {
+          nbImages = nbImages + 1; echecsImg = 0; niveauReussi = niveauEnvoi; vTaskDelay(pdMS_TO_TICKS(120));
+          if (qualite == 0 && niveauEnvoi > 0 && ++okSuite >= 12) { okSuite = 0; niveauEnvoi = niveauEnvoi - 1; renvoyer = true; }      // auto : on retente une qualité plus haute de temps en temps
+        } else {
+          nbErreurs = nbErreurs + 1; renvoyer = true; echecsImg++; okSuite = 0;
+          if (qualite == 0 && niveauEnvoi < 3) niveauEnvoi = niveauEnvoi + 1;      // auto : renvoi en qualité réduite (l'image est refaite par la boucle principale)
           if (echecsImg >= 2 && !avecReponse) avecReponse = true;      // repli : écriture avec réponse
           if (echecsImg >= 3) { echecsImg = 0; cli->disconnect(); etat = LE_CHERCHE; }      // trois échecs : déconnexion puis reconnexion
         }
@@ -971,7 +1205,10 @@ inline void publier() {
   static uint8_t* png = nullptr; static uint8_t* trav = nullptr;      // en mémoire externe (jamais en mémoire rapide fixe)
   if (!png) { png = tampon(LED_PNG_TAILLE); trav = tampon(LED_PNG_TRAVAIL); }
   if (!png || !trav) return;
-  size_t n = pngDepuis(fb, png, methEnvoi != 1, trav); uint32_t c = crc32(png, n);
+  static uint8_t* tmpQ = nullptr; if (!tmpQ) tmpQ = tampon(3072);
+  const int niv = niveauEnvoi; const uint8_t* src = fb;
+  if (niv >= 1 && tmpQ) { quantifier(fb, tmpQ, niv); src = tmpQ; }      // qualité réduite : palette réduite, PNG plus petit
+  size_t n = pngDepuis(src, png, methEnvoi != 1 && niv < 3, trav); uint32_t c = crc32(png, n);
   if (c == crcDepose && !renvoyer) return;
   renvoyer = false; crcDepose = c;
   if (xSemaphoreTake(mtx, 0) != pdTRUE) { crcDepose = 0; renvoyer = true; return; }      // la tâche copie : on réessaiera au prochain tour
@@ -981,6 +1218,12 @@ inline void fixerMode(int m) {
   if (m < 0 || m >= MO_NB) return;
   mode = (uint8_t)m; rafraichir = true; decal = 0; cleMinute = -1; cleMeteo = -1000; dessinSale = true; sauveLe = millis() + 2000; if (!sauveLe) sauveLe = 1;
 }
+inline void planSauve() { sauveLe = millis() + 2000; if (!sauveLe) sauveLe = 1; }
+inline void fixerVitesse(int v) { if (v < 1) v = 1; if (v > 10) v = 10; vitesse = (uint8_t)v; rafraichir = true; planSauve(); }
+inline void fixerQualite(int q) {
+  qualite = (uint8_t)(((q % 4) + 4) % 4); niveauEnvoi = qualite == 0 ? 0 : qualite - 1; okSuite = 0; renvoyer = true; crcDepose = 0; planSauve();
+}
+inline const char* const NOMS_NIVEAUX[4] = {"Haute", "Moyenne", "Basse", "Secours"};
 inline void fixerMethode(int m) { methEnvoi = (uint8_t)(((m % 3) + 3) % 3); prefs.putUChar("ledme", methEnvoi); renvoyer = true; crcDepose = 0; reMain = true; }
 inline void fixerLum(int v) { if (v < 0) v = 0; if (v > 100) v = 100; lumVoulue = v; lumAEnvoyer = true; sauveLe = millis() + 2000; if (!sauveLe) sauveLe = 1; }
 inline void evenement(int e) { evType = e; evFin = millis() + 3000; if (mode == MO_COMPAGNON) rafraichir = true; }
@@ -1016,14 +1259,29 @@ inline const char* afficherRvb(const uint8_t* d, size_t n) {
 }
 
 inline float niveauMicro() { float v = log10f(1.0f + W.niveauSon) / 3.9f; return v < 0 ? 0 : (v > 1 ? 1 : v); }      // 0 à 1 (environ 8000 = 1)
+inline int pasTexte() { int p = (int)lroundf(8.0f * vit); if (p < 1) p = 1; if (p > 20) p = 20; return p; }
+inline const uint8_t DIAPO_SEQ[20] = {MO_PSYCHE, MO_COMPAGNON, MO_FEU, MO_TEXTE, MO_SPIRALE, MO_VAGUES, MO_POPART, MO_ETOILES, MO_HORLOGE, MO_TUNNEL,
+                                      MO_COEUR, MO_KALEIDO, MO_NEIGE, MO_ARTIFICE, MO_PLASMA, MO_METEO, MO_LAVE, MO_AURORE, MO_DAMIER, MO_PLUIE};
 inline void rendre() {      // fabrique l'image du mode courant dans fb, puis la publie
   const uint32_t m = millis();
+  vit = facteurVit();
+  const uint32_t ma = (uint32_t)((float)m * vit);      // temps accéléré ou ralenti par la vitesse réglée
   struct tm tm; bool heureOk = getLocalTime(&tm, 0);
-  switch (mode) {
+  int md = mode;
+  if (md == MO_DIAPO) {      // diaporama : un mode après l'autre, chacun 20 s à vitesse normale
+    if (!diapoT0) diapoT0 = m;
+    if (m - diapoT0 > (uint32_t)(20000.0f / vit)) { diapoT0 = m; diapoIdx = (uint8_t)((diapoIdx + 1) % 20); rafraichir = true; decal = 0; cleMinute = -1; cleMeteo = -1000; }
+    md = DIAPO_SEQ[diapoIdx % 20];
+  }
+  switch (md) {
     case MO_HORLOGE: {
+      const int sec = heureOk ? tm.tm_sec : 0;
       int cle = heureOk ? tm.tm_hour * 60 + tm.tm_min : -2;
+      if (styleHor == 1 || styleHor == 2) cle = cle * 60 + sec;
+      else if (styleHor == 3) cle = heureOk ? tm.tm_yday : -2;
+      if (coulHor == 5) cle = (int)(m / 500u);
       if (cle == cleMinute && !rafraichir) return; cleMinute = cle; rafraichir = false;
-      rendreHorloge(heureOk ? tm.tm_hour : 0, heureOk ? tm.tm_min : 0, heureOk); break; }
+      rendreHorlogeSt(styleHor, coulHor, heureOk ? tm.tm_hour : 0, heureOk ? tm.tm_min : 0, sec, heureOk, tm.tm_mday, tm.tm_mon, tm.tm_wday, m); break; }
     case MO_METEO: {
       int cle = W.meteoValide ? ((int)lroundf(W.temperature) * 100 + W.codeMeteo + 5000) : -1;
       if (cle == cleMeteo && !rafraichir) return; cleMeteo = cle; rafraichir = false;
@@ -1031,12 +1289,20 @@ inline void rendre() {      // fabrique l'image du mode courant dans fb, puis la
     case MO_COMPAGNON: {      // le personnage affiché sur le Core2 (Bulle, Enclume, Savant, Nano), avec son humeur et ses réactions
       if (m - tImage < 500 && !rafraichir) return; rafraichir = false;
       if (evType != EVL_AUCUN && (int32_t)(m - evFin) > 0) evType = EVL_AUCUN;
-      rendrePerso(FA.forme, (int)phase(), humeurActuelle(), m, evType, LED_RVB(FA.r, FA.g, FA.b)); break; }
+      rendrePerso(FA.forme, (int)phase(), humeurActuelle(), ma, evType, LED_RVB(FA.r, FA.g, FA.b)); break; }
+    case MO_PERSO: {      // 3.1.66 : un personnage choisi (0 Bulle, 1 Enclume, 2 Savant, 3 Nano, 4 Corbeau)
+      if (m - tImage < 500 && !rafraichir) return; rafraichir = false;
+      if (evType != EVL_AUCUN && (int32_t)(m - evFin) > 0) evType = EVL_AUCUN;
+      rendrePerso(formePerso, 1, humeurActuelle(), ma, evType, LED_RVB(FA.r, FA.g, FA.b)); break; }
     case MO_TEXTE: {
-      int w = largTexte(texteDefil, 2);
-      if (w <= 32) { if (!rafraichir) return; rafraichir = false; }
-      else { if (m - tImage < 500 && !rafraichir) return; rafraichir = false; decal += 8; if (decal > w + 32) decal = 0; }
-      rendreDefil(texteDefil, couleurTexte, decal); break; }
+      const bool defile = sensTexte <= 2 || (sensTexte == 4 && largTexteSt(texteDefil, stTexte) > 32);
+      const bool anime = defile || sensTexte == 3 || clignTexte || arcTexte;
+      if (!anime) { if (!rafraichir) return; rafraichir = false; }
+      else {
+        if (m - tImage < 480 && !rafraichir) return; rafraichir = false;
+        if (defile) { decal += (sensTexte == 2) ? (pasTexte() * 2 + 2) / 3 : pasTexte(); if (decal > plageTexte(texteDefil, stTexte, sensTexte)) decal = 0; }
+      }
+      rendreTexteAv(texteDefil, couleurTexte, arcTexte, decal, stTexte, sensTexte, fondTexteN, clignTexte, ma); break; }
     case MO_IMAGE: {
       if (!rafraichir) return; rafraichir = false;
       if (recuValide && fbRecu) memcpy(fb, fbRecu, 3072); else rendreMot("IMAGE", LED_RVB(160, 160, 200)); break; }
@@ -1046,7 +1312,7 @@ inline void rendre() {      // fabrique l'image du mode courant dans fb, puis la
     case MO_SON: { if (m - tImage < 450 && !rafraichir) return; rafraichir = false; rendreSon(niveauMicro()); break; }
     case MO_BILLE: { if (m - tImage < 450 && !rafraichir) return; rafraichir = false; rendreBille(-ax, -ay, m); break; }
     case MO_ETEINT: { if (!rafraichir) return; rafraichir = false; effacer(0); break; }
-    default: { if (m - tImage < 480 && !rafraichir) return; rafraichir = false; rendreAnim(mode - MO_FEU, m); break; }      // animations
+    default: { if (m - tImage < 480 && !rafraichir) return; rafraichir = false; rendreAnim(md - MO_FEU, ma); break; }      // animations
   }
   tImage = m; publier();
 }
@@ -1056,14 +1322,17 @@ inline bool chargerDessin(int s) { uint8_t b[512]; char k[8]; snprintf(k, sizeof
 inline bool dessinGarde(int s) { char k[8]; snprintf(k, sizeof(k), "ledd%d", s); return prefs.isKey(k); }
 bool sdGarderBmp(const uint8_t* rvb);      // carte_sd.h : copie du dessin sur la carte SD (si elle est là)
 
-inline uint8_t onglet = 255;      // page « Écran LED » : 0 Liaison, 1 Modes, 2 Dessin (255 = pas encore choisi)
 // appelée à chaque tour de la boucle : ne fait rien tant que l'écran LED n'est ni demandé ni affiché sur le Core2
 inline void tick() {
   if (!initFait) return;
   const uint32_t m = millis();
   if (adresseNouvelle) { adresseNouvelle = false; prefs.putString("ledad", adrEcran); prefs.putString("ledno", nomEcran); prefs.putUChar("ledat", typeAdr); }
   if (oubliFait) { oubliFait = false; prefs.remove("ledad"); prefs.remove("ledno"); prefs.remove("ledat"); }
-  if (sauveLe && (int32_t)(m - sauveLe) > 0) { sauveLe = 0; prefs.putUChar("ledmo", mode); prefs.putUChar("ledlu", (uint8_t)lumVoulue); if (mode == MO_DESSIN) sauverDessin(0); }
+  if (sauveLe && (int32_t)(m - sauveLe) > 0) {
+    sauveLe = 0; prefs.putUChar("ledmo", mode); prefs.putUChar("ledlu", (uint8_t)lumVoulue); if (mode == MO_DESSIN) sauverDessin(0);
+    prefs.putUChar("ledvi", vitesse); prefs.putUChar("ledst", stTexte); prefs.putUChar("ledse", sensTexte); prefs.putUChar("ledfo", fondTexteN); prefs.putUChar("ledco", coulTexteN);
+    prefs.putBool("ledcl", clignTexte); prefs.putUChar("ledhs", styleHor); prefs.putUChar("ledhc", coulHor); prefs.putUChar("ledfp", formePerso); prefs.putUChar("ledqu", qualite);
+  }
   if (etat != LE_CONNECTE && page != 36) return;
   static uint32_t t0 = 0; if (m - t0 < 100) return; t0 = m;
   if (!apercu) preparer();
@@ -1075,9 +1344,9 @@ inline void tick() {
 inline void jsonEtat(char* o, size_t n) {
   char hexNotif[28]; hexNotif[0] = 0; { const uint8_t k = derNotifN; for (uint8_t i = 0; i < k && i < 8; i++) snprintf(hexNotif + strlen(hexNotif), sizeof(hexNotif) - strlen(hexNotif), "%s%02x", i ? " " : "", (unsigned)derNotif[i]); }
   const char* e = etat == LE_CONNECTE ? "connecte" : (etat == LE_ARRET ? "arret" : (etat == LE_INTROUVABLE ? "introuvable" : "cherche"));
-  snprintf(o, n, "{\"connecte\":%s,\"etat\":\"%s\",\"nom\":\"%s\",\"adresse\":\"%s\",\"taille\":\"32x32\",\"mode\":\"%s\",\"lum\":%d,\"images\":%u,\"envoyees\":%u,\"erreurs\":%u,\"confirme_il_y_a_ms\":%ld,\"methode\":%d,\"liste_confirmee\":%s,\"derniere_notif\":\"%s\",\"version\":\"3\"}",
+  snprintf(o, n, "{\"connecte\":%s,\"etat\":\"%s\",\"nom\":\"%s\",\"adresse\":\"%s\",\"taille\":\"32x32\",\"mode\":\"%s\",\"lum\":%d,\"images\":%u,\"envoyees\":%u,\"erreurs\":%u,\"confirme_il_y_a_ms\":%ld,\"methode\":%d,\"liste_confirmee\":%s,\"derniere_notif\":\"%s\",\"vitesse\":%d,\"qualite\":%d,\"niveau_envoi\":%d,\"niveau_reussi\":%d,\"version\":\"3\"}",
            etat == LE_CONNECTE ? "true" : "false", e, nomEcran, adrEcran, NOMS_MODES[mode], (int)lumVoulue, (unsigned)nbImages, (unsigned)nbEnvoyees, (unsigned)nbErreurs,
-           tConfirme ? (long)(millis() - tConfirme) : -1L, (int)methEnvoi, listeConfirmee ? "true" : "false", hexNotif);
+           tConfirme ? (long)(millis() - tConfirme) : -1L, (int)methEnvoi, listeConfirmee ? "true" : "false", hexNotif, (int)vitesse, (int)qualite, (int)niveauEnvoi, (int)niveauReussi);
 }
 inline int indexMode(const char* s) {
   char b[16]; size_t i = 0; for (; s[i] && s[i] != ' ' && i < 15; i++) b[i] = (char)tolower((unsigned char)s[i]); b[i] = 0;
@@ -1094,8 +1363,8 @@ inline bool couleurHex(const char* s, uint32_t& c) {
   for (int i = 0; i < 6; i++) if (!isxdigit((unsigned char)s[i])) return false;
   c = (uint32_t)strtoul(String(s).substring(0, 6).c_str(), nullptr, 16); return true;
 }
-inline void fixerTexte(const char* t, uint32_t col) {
-  strncpy(texteDefil, t, sizeof(texteDefil) - 1); texteDefil[sizeof(texteDefil) - 1] = 0; couleurTexte = col; activer(); fixerMode(MO_TEXTE);
+inline void fixerTexte(const char* t, uint32_t col, bool arc = false) {
+  strncpy(texteDefil, t, sizeof(texteDefil) - 1); texteDefil[sizeof(texteDefil) - 1] = 0; couleurTexte = col; arcTexte = arc; activer(); fixerMode(MO_TEXTE);
 }
 // une ligne « LED ... » (sans fin de ligne) ; rend le texte de réponse (sans « LED OK » / « LED ERREUR » devant) et true si réussi
 inline bool traiterLigne(char* l, char* rep, size_t nrep) {
@@ -1124,6 +1393,8 @@ inline bool traiterLigne(char* l, char* rep, size_t nrep) {
   }
   if (!strcmp(mot, "MODE")) { int m = indexMode(arg); if (m < 0) { snprintf(rep, nrep, "mode inconnu"); return false; } activer(); fixerMode(m); snprintf(rep, nrep, "%s", NOMS_MODES[m]); return true; }
   if (!strcmp(mot, "LUM")) { if (!*arg) { snprintf(rep, nrep, "valeur manquante"); return false; } activer(); fixerLum(atoi(arg)); snprintf(rep, nrep, "%d", (int)lumVoulue); return true; }
+  if (!strcmp(mot, "VITESSE")) { if (!*arg) { snprintf(rep, nrep, "valeur manquante"); return false; } fixerVitesse(atoi(arg)); snprintf(rep, nrep, "%d", (int)vitesse); return true; }
+  if (!strcmp(mot, "QUALITE")) { if (!*arg) { snprintf(rep, nrep, "valeur manquante (0 auto, 1 haute, 2 moyenne, 3 basse)"); return false; } fixerQualite(atoi(arg)); snprintf(rep, nrep, "%d", (int)qualite); return true; }
   if (!strcmp(mot, "CHERCHER")) { chercher(); return true; }
   if (!strcmp(mot, "DECO")) { deconnecter(); return true; }
   snprintf(rep, nrep, "commande inconnue"); return false;
@@ -1141,7 +1412,7 @@ inline void serie() {
       if (!ligneIgnore && ligneBuf && ligneN > 0) {
         ligneBuf[ligneN] = 0; static char rep[96];
         if (ligneTrop) Serial.print("LED ERREUR ligne trop longue (8 Ko au plus)\n");
-        else if (!strcmp(ligneBuf, "LED?") || !strncmp(ligneBuf, "LED?\r", 5)) { static char j[400]; jsonEtat(j, sizeof(j)); Serial.print("LED ETAT "); Serial.print(j); Serial.print("\n"); }
+        else if (!strcmp(ligneBuf, "LED?") || !strncmp(ligneBuf, "LED?\r", 5)) { static char j[560]; jsonEtat(j, sizeof(j)); Serial.print("LED ETAT "); Serial.print(j); Serial.print("\n"); }
         else { bool ok = traiterLigne(ligneBuf, rep, sizeof(rep)); Serial.print(ok ? "LED OK" : "LED ERREUR"); if (rep[0]) { Serial.print(" "); Serial.print(rep); } Serial.print("\n"); }
       }
       ligneN = 0; ligneIgnore = false; ligneTrop = false; continue;
@@ -1184,12 +1455,14 @@ inline void webImage(bool rvb) {
   envoiJson(e == nullptr, e);
 }
 inline void routes() {
-  serveur.on("/api/led/etat", HTTP_GET, []() { autoriserCors(); char j[400]; jsonEtat(j, sizeof(j)); serveur.send(200, "application/json; charset=utf-8", j); });
+  serveur.on("/api/led/etat", HTTP_GET, []() { autoriserCors(); char j[560]; jsonEtat(j, sizeof(j)); serveur.send(200, "application/json; charset=utf-8", j); });
   serveur.on("/api/led/png", HTTP_POST, []() { webImage(false); }, recevoirCorps);
   serveur.on("/api/led/rgb", HTTP_POST, []() { webImage(true); }, recevoirCorps);
   serveur.on("/api/led/cmd", HTTP_GET, []() {
     autoriserCors(); String err;
     if (serveur.hasArg("lum")) { activer(); fixerLum(serveur.arg("lum").toInt()); }
+    if (serveur.hasArg("vitesse")) fixerVitesse(serveur.arg("vitesse").toInt());
+    if (serveur.hasArg("qualite")) fixerQualite(serveur.arg("qualite").toInt());
     if (serveur.hasArg("texte")) {
       uint32_t c = couleurTexte; if (serveur.hasArg("couleur")) { String h = serveur.arg("couleur"); couleurHex(h.c_str(), c); }
       String t = serveur.arg("texte"); if (t.length()) fixerTexte(t.c_str(), c); else err = "texte vide";
@@ -1208,6 +1481,17 @@ inline void init() {
   mode = prefs.getUChar("ledmo", MO_HORLOGE); if (mode >= MO_NB) mode = MO_HORLOGE;
   lumVoulue = prefs.getUChar("ledlu", 80); if (lumVoulue > 100) lumVoulue = 100;
   methEnvoi = prefs.getUChar("ledme", 0); if (methEnvoi > 2) methEnvoi = 0;
+  vitesse = prefs.getUChar("ledvi", 5); if (vitesse < 1 || vitesse > 10) vitesse = 5;
+  stTexte = prefs.getUChar("ledst", 0); if (stTexte > 4) stTexte = 0;
+  sensTexte = prefs.getUChar("ledse", 0); if (sensTexte > 4) sensTexte = 0;
+  fondTexteN = prefs.getUChar("ledfo", 0); if (fondTexteN > 5) fondTexteN = 0;
+  coulTexteN = prefs.getUChar("ledco", 0); if (coulTexteN >= COUL_N) coulTexteN = 0;
+  couleurTexte = COUL_TEXTE[coulTexteN]; arcTexte = (coulTexteN == COUL_N - 1);
+  clignTexte = prefs.getBool("ledcl", false);
+  styleHor = prefs.getUChar("ledhs", 0); if (styleHor > 3) styleHor = 0;
+  coulHor = prefs.getUChar("ledhc", 0); if (coulHor > 5) coulHor = 0;
+  formePerso = prefs.getUChar("ledfp", 0); if (formePerso > 4) formePerso = 0;
+  qualite = prefs.getUChar("ledqu", 0); if (qualite > 3) qualite = 0; niveauEnvoi = qualite == 0 ? 0 : qualite - 1;
   String a = prefs.getString("ledad", ""), n = prefs.getString("ledno", "");
   strncpy(adrEcran, a.c_str(), sizeof(adrEcran) - 1); strncpy(nomEcran, n.c_str(), sizeof(nomEcran) - 1); typeAdr = prefs.getUChar("ledat", 0);
   Serial.end(); Serial.setRxBufferSize(8192); Serial.begin(115200);      // la liaison série reçoit jusqu'à 8 Ko par ligne : tampon agrandi
@@ -1216,11 +1500,75 @@ inline void init() {
   if (voulu) demarrerTache();
 }
 
-// ---------------------------------------------------------------- page « Écran LED » (page 36) : onglets Liaison, Modes, Dessin
+// ---------------------------------------------------------------- page « Écran LED » (page 36) : dossiers, tuiles, vitesse toujours visible en bas
 inline Vu vusUI[LED_NVUS]; inline int nbVusUI = 0, nbTotalUI = -1, selUI = -1;
 inline uint8_t coulDessin = 1; inline bool gomme = false, remplir = false, garder = false;
-inline const char* const TEXTES_PRETS[6] = {"BONJOUR", "BIENVENUE", "JE T'AIME", "SILENCE SVP", "OCCUPÉ", "BONNE NUIT"};
-inline uint8_t texteChoisi = 0;
+inline const int NB_MSG = 18;
+inline const char* const MESSAGES[NB_MSG] = {"BONJOUR", "SALUT !", "BIENVENUE", "MERCI", "BRAVO", "JE T'AIME", "BONNE NUIT", "À TABLE !", "OCCUPÉ",
+                                             "SILENCE SVP", "NE PAS DÉRANGER", "EN LIGNE", "PAUSE CAFÉ", "JOYEUX ANNIVERSAIRE", "BONNE ANNÉE", "JOYEUX NOËL", "BONNE JOURNÉE", "À BIENTÔT"};
+inline const char* const NOMS_COUL[COUL_N] = {"Vert", "Rouge", "Bleu", "Jaune", "Blanc", "Orange", "Rose", "Cyan", "Violet", "Arc-en-ciel"};
+
+enum { S_ACCUEIL = 0, S_TEXTE, S_MESSAGES, S_COULEURS, S_ANIM, S_EFFETS, S_PERSOS, S_HORLOGE, S_REGLAGES, S_LIAISON, S_DESSIN, S_NB };
+inline uint8_t ecr = 255; inline uint8_t pageListe = 0;      // ecr : écran affiché (255 = pas encore choisi) ; pageListe : page d'une longue liste
+inline const uint8_t PARENT[S_NB] = {255, S_ACCUEIL, S_TEXTE, S_TEXTE, S_ACCUEIL, S_ACCUEIL, S_ACCUEIL, S_ACCUEIL, S_ACCUEIL, S_REGLAGES, S_ACCUEIL};
+inline const char* const TITRES[S_NB] = {"Écran LED", "Écran LED > Texte", "Texte > Messages", "Texte > Couleur", "Animations", "Effets", "Personnages", "Horloge et météo", "Réglages", "Liaison Bluetooth", "Dessin"};
+enum { I_MODE = 0, I_SOUS, I_CYC, I_MSG, I_COUL, I_ACT };
+enum { C_STYLE = 1, C_SENS, C_FOND, C_CLIGN, C_COULH, C_QUAL, C_METH };
+enum { A_DATE = 1, A_H0 = 10, A_H1, A_H2, A_H3, A_LUMM = 20, A_LUMP, A_VIT5, A_PERSO = 100 };
+struct Item { const char* lib; uint8_t t; int16_t v; };
+inline const Item IT_ACCUEIL[] = {{"Texte", I_SOUS, S_TEXTE}, {"Animations", I_SOUS, S_ANIM}, {"Effets", I_SOUS, S_EFFETS}, {"Personnages", I_SOUS, S_PERSOS},
+                                  {"Horloge, météo", I_SOUS, S_HORLOGE}, {"Diaporama", I_MODE, MO_DIAPO}, {"Dessin", I_SOUS, S_DESSIN}, {"Réglages", I_SOUS, S_REGLAGES}};
+inline const Item IT_TEXTE[] = {{"Messages", I_SOUS, S_MESSAGES}, {"Couleur", I_SOUS, S_COULEURS}, {"Lettrage", I_CYC, C_STYLE}, {"Sens", I_CYC, C_SENS},
+                                {"Fond", I_CYC, C_FOND}, {"Clignotant", I_CYC, C_CLIGN}, {"Date du jour", I_ACT, A_DATE}, {"Texte actuel", I_MODE, MO_TEXTE}};
+inline const Item IT_ANIM[] = {{"Feu", I_MODE, MO_FEU}, {"Pluie", I_MODE, MO_PLUIE}, {"Étoiles", I_MODE, MO_ETOILES}, {"Vagues", I_MODE, MO_VAGUES}, {"Neige", I_MODE, MO_NEIGE},
+                               {"Feux d'artifice", I_MODE, MO_ARTIFICE}, {"Lave", I_MODE, MO_LAVE}, {"Aurore", I_MODE, MO_AURORE}, {"Cœur", I_MODE, MO_COEUR}, {"Code", I_MODE, MO_CODE},
+                               {"Son (micro)", I_MODE, MO_SON}, {"Bille (penche)", I_MODE, MO_BILLE}};
+inline const Item IT_EFFETS[] = {{"Psyché", I_MODE, MO_PSYCHE}, {"Plasma", I_MODE, MO_PLASMA}, {"Couleurs", I_MODE, MO_COULEURS}, {"Spirale", I_MODE, MO_SPIRALE},
+                                 {"Tunnel", I_MODE, MO_TUNNEL}, {"Kaléidoscope", I_MODE, MO_KALEIDO}, {"Pop art", I_MODE, MO_POPART}, {"Damier", I_MODE, MO_DAMIER}};
+inline const Item IT_PERSOS[] = {{"Compagnon", I_MODE, MO_COMPAGNON}, {"Corbeau", I_ACT, A_PERSO + 4}, {"Bulle", I_ACT, A_PERSO}, {"Enclume", I_ACT, A_PERSO + 1},
+                                 {"Savant fou", I_ACT, A_PERSO + 2}, {"Nano", I_ACT, A_PERSO + 3}, {"Image reçue", I_MODE, MO_IMAGE}};
+inline const Item IT_HORLOGE[] = {{"Chiffres", I_ACT, A_H0}, {"Avec secondes", I_ACT, A_H1}, {"Aiguilles", I_ACT, A_H2}, {"Date", I_ACT, A_H3}, {"Météo", I_MODE, MO_METEO}, {"Couleur", I_CYC, C_COULH}};
+inline const Item IT_REGLAGES[] = {{"Liaison", I_SOUS, S_LIAISON}, {"Luminosité -", I_ACT, A_LUMM}, {"Luminosité +", I_ACT, A_LUMP}, {"Qualité d'envoi", I_CYC, C_QUAL},
+                                   {"Méthode d'envoi", I_CYC, C_METH}, {"Vitesse normale", I_ACT, A_VIT5}, {"Éteindre l'écran", I_MODE, MO_ETEINT}};
+inline const Item* itemsDe(int e, int& n) {
+  switch (e) {
+    case S_ACCUEIL: n = 8; return IT_ACCUEIL;
+    case S_TEXTE: n = 8; return IT_TEXTE;
+    case S_ANIM: n = 12; return IT_ANIM;
+    case S_EFFETS: n = 8; return IT_EFFETS;
+    case S_PERSOS: n = 7; return IT_PERSOS;
+    case S_HORLOGE: n = 6; return IT_HORLOGE;
+    case S_REGLAGES: n = 7; return IT_REGLAGES;
+    case S_MESSAGES: n = NB_MSG; return nullptr;
+    case S_COULEURS: n = COUL_N; return nullptr;
+    default: n = 0; return nullptr;
+  }
+}
+inline const char* valeurCycle(int c, char* b, size_t nb) {
+  static const char* const ST[5] = {"Grand", "Petit", "Gras", "Ombre", "Contour"};
+  static const char* const SE[5] = {"Gauche", "Droite", "Montée", "Mot à mot", "Fixe"};
+  static const char* const FO[6] = {"Noir", "Bleu nuit", "Rouge", "Vert", "Violet", "Dégradé"};
+  static const char* const CH[6] = {"Cyan", "Vert", "Rose", "Blanc", "Rouge", "Arc-en-ciel"};
+  static const char* const QU[4] = {"Auto", "Haute", "Moyenne", "Basse"};
+  static const char* const ME[3] = {"Compressé", "Brut", "Compr. + sortie"};
+  switch (c) {
+    case C_STYLE: return ST[stTexte % 5];
+    case C_SENS: return SE[sensTexte % 5];
+    case C_FOND: return FO[fondTexteN % 6];
+    case C_CLIGN: return clignTexte ? "Oui" : "Non";
+    case C_COULH: return CH[coulHor % 6];
+    case C_QUAL: if (qualite == 0) { snprintf(b, nb, "Auto (%s)", NOMS_NIVEAUX[niveauEnvoi & 3]); return b; } return QU[qualite % 4];
+    case C_METH: return ME[methEnvoi % 3];
+  }
+  return "";
+}
+inline const char* valeurItem(const Item& it, char* b, size_t nb) {
+  if (it.t == I_CYC) return valeurCycle(it.v, b, nb);
+  if (it.t == I_ACT && (it.v == A_LUMM || it.v == A_LUMP)) { snprintf(b, nb, "%d %%", (int)lumVoulue); return b; }
+  if (it.t == I_ACT && it.v == A_VIT5) { snprintf(b, nb, "Actuelle : %d", (int)vitesse); return b; }
+  return nullptr;
+}
+// ---- dessin
 inline void ecrireLignes(const char* t, int x, int y, int w, int maxL) {      // texte coupé en lignes (police 12)
   String s(t); int l = 0;
   while (s.length() && l < maxL) {
@@ -1233,7 +1581,84 @@ inline void bouton(int x, int y, int w, int h, const char* lib, uint16_t fond, b
   cv.fillRoundRect(x, y, w, h, 7, fond); if (actif) cv.drawRoundRect(x, y, w, h, 7, C(255, 255, 255));
   cv.setFont(f); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString(lib, x + w / 2, y + h / 2 + 1); cv.setTextDatum(top_left);
 }
-inline const char* const ONGLETS[4] = {"Liaison", "Modes", "Dessin", "Retour"};
+// grande tuile : libellé seul (16 ou 12 points, sur deux lignes si besoin) ou libellé + valeur
+inline void tuile(int x, int y, int w, int h, const char* lib, const char* val, uint16_t fond, bool actif, uint16_t texte = 0xFFFF) {
+  cv.fillRoundRect(x, y, w, h, 8, fond); if (actif) { cv.drawRoundRect(x, y, w, h, 8, C(255, 255, 255)); cv.drawRoundRect(x + 1, y + 1, w - 2, h - 2, 7, C(255, 255, 255)); }
+  cv.setTextDatum(middle_center); cv.setTextColor(texte);
+  if (val) {
+    cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(actif ? texte : C(200, 210, 240)); cv.drawString(lib, x + w / 2, y + 13);
+    cv.setTextColor(texte);
+    cv.setFont(&fonts::lgfxJapanGothic_16); if (cv.textWidth(val) > w - 8) cv.setFont(&fonts::lgfxJapanGothic_12);
+    cv.drawString(val, x + w / 2, y + h - 18);
+  } else {
+    cv.setFont(&fonts::lgfxJapanGothic_16);
+    if (cv.textWidth(lib) <= w - 8) cv.drawString(lib, x + w / 2, y + h / 2);
+    else {
+      cv.setFont(&fonts::lgfxJapanGothic_12);
+      if (cv.textWidth(lib) <= w - 8) cv.drawString(lib, x + w / 2, y + h / 2);
+      else {      // deux lignes : on coupe à l'espace le plus proche du milieu
+        String s(lib); int best = -1, mid = s.length() / 2;
+        for (int i = 1; i < (int)s.length() - 1; i++) if (s[i] == ' ' && (best < 0 || abs(i - mid) < abs(best - mid))) best = i;
+        if (best < 0) best = mid;
+        cv.drawString(s.substring(0, best), x + w / 2, y + h / 2 - 8); cv.drawString(s.substring(best + 1), x + w / 2, y + h / 2 + 8);
+      }
+    }
+  }
+  cv.setTextDatum(top_left);
+}
+inline int tuileX(int k) { return 4 + (k % 3) * 107; }
+inline int tuileY(int k) { return 26 + (k / 3) * 54; }
+inline bool modeActif(const Item& it) { return it.t == I_MODE && mode == it.v; }
+inline bool itemActif(const Item& it) {
+  if (it.t == I_MODE) return mode == it.v;
+  if (it.t == I_ACT && it.v >= A_PERSO) return mode == MO_PERSO && formePerso == it.v - A_PERSO;
+  if (it.t == I_ACT && it.v >= A_H0 && it.v <= A_H3) return mode == MO_HORLOGE && styleHor == it.v - A_H0;
+  return false;
+}
+inline void pageTuiles() {
+  int n; const Item* it = itemsDe(ecr, n);
+  const int parPage = (n <= 8) ? 8 : 7, pages = (n + parPage - 1) / parPage;
+  if (pageListe >= pages) pageListe = 0;
+  char b[32];
+  for (int k = 0; k < 9; k++) {
+    const int x = tuileX(k), y = tuileY(k);
+    if (k == 8) { tuile(x, y, 102, 50, ecr == S_ACCUEIL ? "Retour au menu" : "Retour", nullptr, C(110, 50, 60), false); continue; }
+    if (k == 7 && n > 8) { snprintf(b, sizeof(b), "%d / %d", pageListe + 1, pages); tuile(x, y, 102, 50, "Suite >", b, C(60, 70, 120), false); continue; }
+    if (k >= parPage) continue;
+    const int i = pageListe * parPage + k; if (i >= n) continue;
+    if (ecr == S_MESSAGES) { tuile(x, y, 102, 50, MESSAGES[i], nullptr, C(52, 56, 96), mode == MO_TEXTE && !strcmp(texteDefil, MESSAGES[i])); continue; }
+    if (ecr == S_COULEURS) {
+      const uint32_t c = COUL_TEXTE[i]; const bool arc = (i == COUL_N - 1);
+      const uint16_t f = arc ? C(120, 60, 160) : cv.color565((c >> 16) & 255, (c >> 8) & 255, c & 255);
+      const bool clair = !arc && (((c >> 16) & 255) + ((c >> 8) & 255) > 300);
+      tuile(x, y, 102, 50, NOMS_COUL[i], nullptr, f, coulTexteN == i, clair ? C(0, 0, 0) : C(255, 255, 255));
+      if (arc) for (int j = 0; j < 90; j++) { uint32_t cc = teinte(j / 90.0f, 1.0f, 1.0f); cv.drawFastVLine(x + 6 + j, y + 40, 6, cv.color565((cc >> 16) & 255, (cc >> 8) & 255, cc & 255)); }
+      continue;
+    }
+    const Item& e = it[i];
+    uint16_t f = C(52, 56, 96);
+    if (e.t == I_SOUS) f = C(36, 78, 120); else if (e.t == I_CYC) f = C(60, 62, 110); else if (e.t == I_MODE && e.v >= MO_FEU && e.v != MO_ETEINT) f = C(70, 50, 100);
+    const bool act = itemActif(e);
+    if (act) f = C(40, 150, 90);
+    const char* v = valeurItem(e, b, sizeof(b));
+    tuile(x, y, 102, 50, e.lib, v, f, act);
+    if (e.t == I_SOUS) cv.fillTriangle(x + 90, y + 6, x + 90, y + 16, x + 97, y + 11, C(255, 255, 255));
+  }
+}
+inline void infoLigne() {      // une ligne sous les tuiles : liaison, mode, dernier envoi réussi
+  char b[96], q[24];
+  if (niveauReussi >= 0) snprintf(q, sizeof(q), "%s", NOMS_NIVEAUX[niveauReussi & 3]); else snprintf(q, sizeof(q), "aucun");
+  const char* ec = etat == LE_CONNECTE ? "Connecté" : (balayage || etat == LE_CHERCHE || etat == LE_CONNEXION ? "Recherche..." : "Pas connecté");
+  snprintf(b, sizeof(b), "%s - %s - envoi réussi : %s", ec, LIB_MODES[mode < MO_NB ? mode : 0], q);
+  cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(etat == LE_CONNECTE ? C(120, 255, 150) : C(255, 170, 130)); cv.drawString(b, 6, 188);
+}
+inline void barreVitesse() {      // toujours visible : - / + et 10 barres (toucher une barre règle directement)
+  cv.fillRect(0, 203, 320, 37, C(10, 12, 26)); cv.drawFastHLine(0, 203, 320, C(60, 70, 120));
+  bouton(4, 206, 54, 30, "-", C(52, 56, 96), false, &fonts::lgfxJapanGothic_24); bouton(262, 206, 54, 30, "+", C(52, 56, 96), false, &fonts::lgfxJapanGothic_24);
+  for (int i = 0; i < 10; i++) cv.fillRect(66 + i * 19, 208, 17, 14, i < vitesse ? C(0, 110 + i * 14, 255 - i * 16) : C(40, 44, 70));
+  char b[32]; snprintf(b, sizeof(b), "Vitesse %d / 10", (int)vitesse);
+  cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString(b, 160, 229); cv.setTextDatum(top_left);
+}
 inline void pageLiaison() {
   const uint16_t gris = C(150, 160, 210);
   if (mtx && xSemaphoreTake(mtx, 0) == pdTRUE) { memcpy(vusUI, vus, sizeof(vus)); nbVusUI = nbVus; nbTotalUI = nbTotal; xSemaphoreGive(mtx); }
@@ -1247,124 +1672,139 @@ inline void pageLiaison() {
     case LE_INTROUVABLE: e = "Pas connecté"; ce = C(255, 130, 110); break;
     default: e = adrEcran[0] ? "Déconnecté" : "Aucun écran choisi"; ce = gris; break;
   }
-  cv.setFont(&fonts::lgfxJapanGothic_16); cv.setTextColor(ce); cv.drawString(e, 6, 50);
+  cv.setFont(&fonts::lgfxJapanGothic_16); cv.setTextColor(ce); cv.drawString(e, 6, 28);
   cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(gris);
   String msg;
   if (balayage) msg = "Garde l'écran LED allumé, près du Core2.";
-  else if (etat == LE_CONNECTE) msg = "C'est bon ! Va dans Modes pour choisir ce qui s'affiche.";
+  else if (etat == LE_CONNECTE) msg = "C'est bon ! Retour, puis choisis ce qui s'affiche.";
   else if (erreurTxt[0] && etat == LE_INTROUVABLE) msg = String(erreurTxt) + ". Ferme les applis de l'écran sur le téléphone, puis réessaie.";
   else if (nbTotalUI == 0) msg = "Le Core2 ne voit aucun appareil Bluetooth. Redémarre-le, puis Chercher.";
-  else if (nbTotalUI > 0 && (nbVusUI == 0 || !vusUI[0].led)) { snprintf(b, sizeof(b), "Je vois %d appareils, aucun écran LED.", (int)nbTotalUI); msg = String(b) + " Ferme les applis Écran LED et d'origine du téléphone (elles le gardent), débranche et rebranche l'écran, puis Chercher."; }
+  else if (nbTotalUI > 0 && (nbVusUI == 0 || !vusUI[0].led)) { snprintf(b, sizeof(b), "Je vois %d appareils, aucun écran LED.", (int)nbTotalUI); msg = String(b) + " Ferme les applis Écran LED du téléphone, débranche et rebranche l'écran, puis Chercher."; }
   else if (nbVusUI > 0) msg = "Touche ton écran dans la liste, puis Se connecter.";
   else msg = adrEcran[0] ? String("Écran gardé : ") + nomEcran + ". Se connecter pour le reprendre." : String("Touche Chercher : je liste tout ce que je vois.");
-  cv.setTextColor(etat == LE_INTROUVABLE ? C(255, 170, 130) : gris); ecrireLignes(msg.c_str(), 6, 70, 308, 2);
-  cv.drawRect(4, 102, 202, 134, C(60, 70, 120));
-  if (!nbVusUI) { cv.setTextColor(C(110, 115, 150)); cv.drawString(nbTotalUI < 0 ? "La liste apparaît ici" : "Rien de trouvé", 12, 112); }
-  for (int i = 0; i < nbVusUI && i < 6; i++) {
-    const Vu& v = vusUI[i]; const int y = 104 + i * 22; const bool s = (i == selUI) || (selUI < 0 && v.led && i == 0);
+  cv.setTextColor(etat == LE_INTROUVABLE ? C(255, 170, 130) : gris); ecrireLignes(msg.c_str(), 6, 48, 308, 2);
+  cv.drawRect(4, 84, 202, 116, C(60, 70, 120));
+  if (!nbVusUI) { cv.setTextColor(C(110, 115, 150)); cv.drawString(nbTotalUI < 0 ? "La liste apparaît ici" : "Rien de trouvé", 12, 94); }
+  for (int i = 0; i < nbVusUI && i < 5; i++) {
+    const Vu& v = vusUI[i]; const int y = 86 + i * 22; const bool s = (i == selUI) || (selUI < 0 && v.led && i == 0);
     if (s) cv.fillRoundRect(6, y, 198, 20, 5, C(40, 110, 80));
     cv.setTextColor(v.led ? C(140, 255, 170) : C(220, 225, 240)); String n = v.nom; if (n.length() > 20) n = n.substring(0, 20); cv.drawString(n, 10, y + 4);
     const int barres = v.rssi > -60 ? 4 : (v.rssi > -70 ? 3 : (v.rssi > -80 ? 2 : 1));
     for (int k = 0; k < 4; k++) cv.fillRect(178 + k * 6, y + 15 - k * 3 - 3, 4, k * 3 + 3, k < barres ? C(120, 230, 255) : C(50, 55, 80));
   }
-  bouton(212, 102, 104, 30, "Chercher", C(52, 56, 96));
-  bouton(212, 136, 104, 30, "Se connecter", C(40, 140, 80));
-  bouton(212, 170, 104, 30, "Déconnecter", C(90, 70, 50));
-  bouton(212, 204, 104, 30, "Oublier", C(100, 45, 55));
-}
-inline void pageModes() {
-  const uint16_t gris = C(150, 160, 210);
-  if (apercu) { cv.fillRect(4, 48, 98, 98, C(20, 22, 40)); apercu->pushRotateZoom(&cv, 53, 97, 0.0f, 3.0f, 3.0f); }
-  cv.drawRect(4, 48, 98, 98, C(0, 230, 255));
-  bouton(4, 150, 30, 28, "-", C(52, 56, 96), false, &fonts::lgfxJapanGothic_24); bouton(72, 150, 30, 28, "+", C(52, 56, 96), false, &fonts::lgfxJapanGothic_24);
-  char b[40]; snprintf(b, sizeof(b), "Lum. %d %%", (int)lumVoulue); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString(b, 53, 164); cv.setTextDatum(top_left);
-  { static const char* const LM[3] = {"Envoi compressé", "Envoi brut", "Envoi + sortie"}; bouton(4, 181, 98, 20, LM[methEnvoi > 2 ? 0 : methEnvoi], C(80, 60, 120), false, &fonts::lgfxJapanGothic_12); }
-  cv.setFont(&fonts::lgfxJapanGothic_12);
-  if (etat == LE_CONNECTE) {
-    snprintf(b, sizeof(b), "Confirmées %u / %u", (unsigned)nbImages, (unsigned)nbEnvoyees); cv.setTextColor(gris); cv.drawString(b, 6, 205);
-    const uint32_t tc = tConfirme;
-    if (tc) { const uint32_t s = (millis() - tc) / 1000; if (s < 100) snprintf(b, sizeof(b), "Dernière : il y a %u s", (unsigned)s); else snprintf(b, sizeof(b), "Dernière : il y a %u min", (unsigned)(s / 60)); cv.setTextColor(C(120, 255, 150)); }
-    else { snprintf(b, sizeof(b), "AUCUNE confirmation"); cv.setTextColor(C(255, 130, 110)); }
-    cv.drawString(b, 6, 220);
-  } else { cv.setTextColor(C(255, 150, 120)); cv.drawString("Pas connecté :", 6, 205); cv.drawString("onglet Liaison", 6, 220); }
-  for (int k = 0; k < MO_NB; k++) {
-    const int md = ORDRE_MODES[k], x = 106 + (k % 3) * 70, y = 48 + (k / 3) * 31;
-    const char* lib = (md == MO_TEXTE && mode == MO_TEXTE) ? "Texte >" : LIB_MODES[md];
-    bouton(x, y, 66, 28, lib, mode == md ? C(40, 150, 90) : (md >= MO_FEU && md != MO_ETEINT ? C(70, 50, 100) : C(52, 56, 96)), mode == md, &fonts::lgfxJapanGothic_12);
-  }
+  bouton(212, 86, 104, 27, "Chercher", C(52, 56, 96)); bouton(212, 115, 104, 27, "Se connecter", C(40, 140, 80), false, &fonts::lgfxJapanGothic_12);
+  bouton(212, 144, 104, 27, "Déconnecter", C(90, 70, 50), false, &fonts::lgfxJapanGothic_12); bouton(212, 173, 104, 27, "Oublier", C(100, 45, 55));
 }
 inline void pageDessin() {
-  for (int i = 0; i < 1024; i++) { uint32_t c = PAL16[dessin[i] & 15]; cv.fillRect(4 + (i % 32) * 5, 48 + (i / 32) * 5, 5, 5, cv.color565((c >> 16) & 255, (c >> 8) & 255, c & 255)); }
-  cv.drawRect(3, 47, 162, 162, C(0, 230, 255));
+  for (int i = 0; i < 1024; i++) { uint32_t c = PAL16[dessin[i] & 15]; cv.fillRect(4 + (i % 32) * 5, 28 + (i / 32) * 5, 5, 5, cv.color565((c >> 16) & 255, (c >> 8) & 255, c & 255)); }
+  cv.drawRect(3, 27, 162, 162, C(0, 230, 255));
   for (int k = 0; k < 16; k++) {
-    const int x = 170 + (k % 4) * 37, y = 48 + (k / 4) * 22; uint32_t c = PAL16[k];
+    const int x = 170 + (k % 4) * 37, y = 28 + (k / 4) * 22; uint32_t c = PAL16[k];
     cv.fillRoundRect(x, y, 34, 20, 4, cv.color565((c >> 16) & 255, (c >> 8) & 255, c & 255));
     if (k == coulDessin && !gomme) { cv.drawRoundRect(x - 1, y - 1, 36, 22, 4, C(255, 255, 255)); cv.drawRoundRect(x, y, 34, 20, 4, C(0, 0, 0)); }
   }
-  bouton(170, 140, 70, 26, "Gomme", gomme ? C(40, 150, 90) : C(52, 56, 96), gomme, &fonts::lgfxJapanGothic_12);
-  bouton(244, 140, 70, 26, "Effacer", C(100, 45, 55), false, &fonts::lgfxJapanGothic_12);
-  bouton(170, 170, 70, 26, "Remplir", remplir ? C(40, 150, 90) : C(52, 56, 96), remplir, &fonts::lgfxJapanGothic_12);
-  bouton(244, 170, 70, 26, "Garder", garder ? C(200, 140, 40) : C(52, 56, 96), garder, &fonts::lgfxJapanGothic_12);
-  for (int s = 1; s <= 4; s++) { char b[4]; snprintf(b, sizeof(b), "%d", s); bouton(170 + (s - 1) * 37, 200, 34, 24, b, dessinGarde(s) ? C(40, 110, 140) : C(36, 38, 60), false, &fonts::lgfxJapanGothic_16); }
-  cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(C(150, 160, 210));
-  cv.drawString(garder ? "Touche 1 à 4 pour garder" : "1 à 4 : ouvrir un dessin", 170, 226);
+  bouton(170, 120, 70, 26, "Gomme", gomme ? C(40, 150, 90) : C(52, 56, 96), gomme, &fonts::lgfxJapanGothic_12);
+  bouton(244, 120, 70, 26, "Effacer", C(100, 45, 55), false, &fonts::lgfxJapanGothic_12);
+  bouton(170, 148, 70, 26, "Remplir", remplir ? C(40, 150, 90) : C(52, 56, 96), remplir, &fonts::lgfxJapanGothic_12);
+  bouton(244, 148, 70, 26, "Garder", garder ? C(200, 140, 40) : C(52, 56, 96), garder, &fonts::lgfxJapanGothic_12);
+  for (int s = 1; s <= 4; s++) { char b[4]; snprintf(b, sizeof(b), "%d", s); bouton(170 + (s - 1) * 37, 176, 34, 24, b, dessinGarde(s) ? C(40, 110, 140) : C(36, 38, 60), false, &fonts::lgfxJapanGothic_16); }
+  cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(C(150, 160, 210)); cv.drawString(garder ? "Touche 1 à 4 : garder" : "1 à 4 : ouvrir", 6, 190);
 }
 inline void dessinerPage() {
-  if (onglet == 255) onglet = (etat == LE_CONNECTE || adrEcran[0]) ? 1 : 0;
-  cadrePage("Écran LED");
-  for (int k = 0; k < 4; k++) bouton(4 + k * 79, 25, 75, 20, ONGLETS[k], (k == onglet) ? C(0, 120, 160) : (k == 3 ? C(70, 40, 60) : C(36, 40, 76)), k == onglet, &fonts::lgfxJapanGothic_12);
-  if (onglet == 0) pageLiaison(); else if (onglet == 1) pageModes(); else pageDessin();
+  if (ecr == 255) ecr = (etat == LE_CONNECTE || adrEcran[0]) ? S_ACCUEIL : S_LIAISON;
+  cadrePage(TITRES[ecr < S_NB ? ecr : 0]);
+  if (ecr == S_LIAISON) pageLiaison(); else if (ecr == S_DESSIN) pageDessin(); else { pageTuiles(); infoLigne(); }
+  if (ecr == S_LIAISON || ecr == S_DESSIN) bouton(232, 2, 84, 19, "Retour", C(110, 50, 60), false, &fonts::lgfxJapanGothic_12);
+  barreVitesse();
   pousser();
 }
+inline void retour() { if (ecr == S_ACCUEIL || ecr >= S_NB) { page = 6; return; } ecr = PARENT[ecr]; pageListe = 0; }
 inline void toucherDessin(const m5::touch_detail_t& t) {
   const int x = t.x, y = t.y;
-  if (x >= 4 && x < 164 && y >= 48 && y < 208 && (t.isPressed() || t.wasPressed())) {
-    const int gx = (x - 4) / 5, gy = (y - 48) / 5; const uint8_t c = gomme ? 0 : coulDessin;
+  if (x >= 4 && x < 164 && y >= 28 && y < 188 && (t.isPressed() || t.wasPressed())) {
+    const int gx = (x - 4) / 5, gy = (y - 28) / 5; const uint8_t c = gomme ? 0 : coulDessin;
     if (remplir) { if (t.wasPressed()) remplirDessin(gx, gy, c); }
     else { dessin[gy * 32 + gx] = c; }
     dessinSale = true; if (mode != MO_DESSIN) fixerMode(MO_DESSIN); sauveLe = millis() + 3000; if (!sauveLe) sauveLe = 1;
     return;
   }
   if (!t.wasPressed()) return;
-  if (x >= 170 && y >= 48 && y < 136) { int k = ((x - 170) / 37) + ((y - 48) / 22) * 4; if (k >= 0 && k < 16) { coulDessin = (uint8_t)k; gomme = false; bip(800, 20); } return; }
-  if (y >= 140 && y < 166) { if (x >= 170 && x < 240) gomme = !gomme; else if (x >= 244) { memset(dessin, 0, sizeof(dessin)); dessinSale = true; } bip(700, 30); return; }
-  if (y >= 170 && y < 196) { if (x >= 170 && x < 240) remplir = !remplir; else if (x >= 244) garder = !garder; bip(700, 30); return; }
-  if (y >= 200 && y < 224 && x >= 170) {
+  if (x >= 170 && y >= 28 && y < 116) { int k = ((x - 170) / 37) + ((y - 28) / 22) * 4; if (k >= 0 && k < 16) { coulDessin = (uint8_t)k; gomme = false; bip(800, 20); } return; }
+  if (y >= 120 && y < 146) { if (x >= 170 && x < 240) gomme = !gomme; else if (x >= 244) { memset(dessin, 0, sizeof(dessin)); dessinSale = true; } bip(700, 30); return; }
+  if (y >= 148 && y < 174) { if (x >= 170 && x < 240) remplir = !remplir; else if (x >= 244) garder = !garder; bip(700, 30); return; }
+  if (y >= 176 && y < 200 && x >= 170) {
     int s = (x - 170) / 37 + 1; if (s < 1 || s > 4) return;
     if (garder) { sauverDessin(s); rendreDessin(); sdGarderBmp(fb); garder = false; bip(1200, 60); }
     else if (chargerDessin(s)) { if (mode != MO_DESSIN) fixerMode(MO_DESSIN); bip(900, 40); } else bip(300, 60);
   }
 }
+inline void montrerTexte() { if (etat == LE_CONNECTE || adrEcran[0]) activer(); if (mode != MO_TEXTE) fixerMode(MO_TEXTE); else { rafraichir = true; decal = 0; } }
+inline void actionItem(const Item& e) {
+  switch (e.t) {
+    case I_SOUS: ecr = (uint8_t)e.v; pageListe = 0; break;
+    case I_MODE: if (etat == LE_CONNECTE || adrEcran[0]) activer(); if (e.v == MO_DIAPO) { diapoT0 = 0; diapoIdx = 0; } fixerMode(e.v); break;
+    case I_CYC:
+      switch (e.v) {
+        case C_STYLE: stTexte = (uint8_t)((stTexte + 1) % 5); planSauve(); montrerTexte(); break;
+        case C_SENS: sensTexte = (uint8_t)((sensTexte + 1) % 5); planSauve(); montrerTexte(); break;
+        case C_FOND: fondTexteN = (uint8_t)((fondTexteN + 1) % 6); planSauve(); montrerTexte(); break;
+        case C_CLIGN: clignTexte = !clignTexte; planSauve(); montrerTexte(); break;
+        case C_COULH: coulHor = (uint8_t)((coulHor + 1) % 6); planSauve(); if (etat == LE_CONNECTE || adrEcran[0]) activer(); if (mode != MO_HORLOGE) fixerMode(MO_HORLOGE); else rafraichir = true; break;
+        case C_QUAL: fixerQualite(qualite + 1); break;
+        case C_METH: fixerMethode(methEnvoi + 1); break;
+      }
+      break;
+    case I_ACT:
+      if (e.v == A_DATE) {
+        struct tm tm; char b[64];
+        if (getLocalTime(&tm, 0)) {
+          static const char* const J[7] = {"DIMANCHE", "LUNDI", "MARDI", "MERCREDI", "JEUDI", "VENDREDI", "SAMEDI"};
+          static const char* const M[12] = {"JANVIER", "FÉVRIER", "MARS", "AVRIL", "MAI", "JUIN", "JUILLET", "AOÛT", "SEPTEMBRE", "OCTOBRE", "NOVEMBRE", "DÉCEMBRE"};
+          snprintf(b, sizeof(b), "%s %d %s", J[tm.tm_wday % 7], tm.tm_mday, M[tm.tm_mon % 12]);
+        } else snprintf(b, sizeof(b), "DATE INCONNUE");
+        fixerTexte(b, couleurTexte, arcTexte);
+      } else if (e.v >= A_H0 && e.v <= A_H3) { styleHor = (uint8_t)(e.v - A_H0); planSauve(); if (etat == LE_CONNECTE || adrEcran[0]) activer(); fixerMode(MO_HORLOGE); }
+      else if (e.v == A_LUMM) fixerLum(lumVoulue - 10);
+      else if (e.v == A_LUMP) fixerLum(lumVoulue + 10);
+      else if (e.v == A_VIT5) fixerVitesse(5);
+      else if (e.v >= A_PERSO) { formePerso = (uint8_t)(e.v - A_PERSO); planSauve(); if (etat == LE_CONNECTE || adrEcran[0]) activer(); fixerMode(MO_PERSO); }
+      break;
+  }
+}
 inline void toucher(const m5::touch_detail_t& t) {
-  if (onglet == 2 && t.y >= 46) { toucherDessin(t); return; }
-  if (!t.wasPressed()) return;
+  if (ecr == 255) ecr = (etat == LE_CONNECTE || adrEcran[0]) ? S_ACCUEIL : S_LIAISON;
   const int x = t.x, y = t.y;
-  if (y >= 22 && y < 46) { int k = (x - 4) / 79; if (k < 0) k = 0; if (k > 3) k = 3; if (k == 3) page = 6; else onglet = (uint8_t)k; bip(700, 30); return; }
-  if (onglet == 0) {
+  if (ecr == S_DESSIN && y >= 26 && y < 203) { toucherDessin(t); return; }
+  if (!t.wasPressed()) return;
+  if (y >= 203) {      // barre de vitesse
+    if (x < 60) fixerVitesse(vitesse - 1); else if (x >= 258) fixerVitesse(vitesse + 1); else if (x >= 66) fixerVitesse((x - 66) / 19 + 1);
+    bip(500 + vitesse * 60, 30); return;
+  }
+  if (y < 26) { if ((ecr == S_LIAISON || ecr == S_DESSIN) && x >= 228) { retour(); bip(700, 30); } return; }
+  if (ecr == S_LIAISON) {
     if (x >= 212) {
-      if (y >= 102 && y < 132) { selUI = -1; chercherListe(); }
-      else if (y >= 136 && y < 166) { int k = selUI; if (k < 0 && nbVusUI > 0 && vusUI[0].led) k = 0; connecter(k); }
-      else if (y >= 170 && y < 200) deconnecter();
-      else if (y >= 204) { oublier(); selUI = -1; }
+      const int k = (y - 86) / 29; if (y < 86 || (y - 86) % 29 >= 27) return;
+      if (k == 0) { selUI = -1; chercherListe(); }
+      else if (k == 1) { int s = selUI; if (s < 0 && nbVusUI > 0 && vusUI[0].led) s = 0; connecter(s); }
+      else if (k == 2) deconnecter();
+      else if (k == 3) { oublier(); selUI = -1; }
       bip(700, 40); return;
     }
-    if (x < 206 && y >= 104 && y < 236) { int i = (y - 104) / 22; if (i < nbVusUI) { selUI = i; bip(800, 20); } }
+    if (x < 206 && y >= 86 && y < 196) { int i = (y - 86) / 22; if (i < nbVusUI) { selUI = i; bip(800, 20); } }
     return;
   }
-  // onglet Modes
-  if (y >= 150 && y < 178) {
-    if (x >= 4 && x < 34) { fixerLum(lumVoulue - 10); bip(600, 30); }
-    else if (x >= 72 && x < 102) { fixerLum(lumVoulue + 10); bip(800, 30); }
-    if (x < 104) return;
-  }
-  if (x < 104 && y >= 181 && y < 202) { fixerMethode(methEnvoi + 1); bip(900, 40); return; }
-  if (x >= 106 && y >= 48) {
-    int k = ((x - 106) / 70) + ((y - 48) / 31) * 3; if (k < 0 || k >= MO_NB || (x - 106) % 70 > 66) return;
-    const int md = ORDRE_MODES[k];
-    if (md == MO_TEXTE && mode == MO_TEXTE) { texteChoisi = (uint8_t)((texteChoisi + 1) % 6); fixerTexte(TEXTES_PRETS[texteChoisi], teinte(texteChoisi / 6.0f, 0.9f, 1.0f)); }
-    else { if (etat == LE_CONNECTE || adrEcran[0]) activer(); fixerMode(md); }
-    bip(700, 40);
-  }
+  if (ecr == S_DESSIN) return;
+  if (x < 4 || y < 26 || (x - 4) % 107 >= 102 || (y - 26) % 54 >= 50) return;
+  const int col = (x - 4) / 107, row = (y - 26) / 54, k = row * 3 + col; if (k > 8) return;
+  int n; const Item* it = itemsDe(ecr, n);
+  const int parPage = (n <= 8) ? 8 : 7, pages = (n + parPage - 1) / parPage;
+  if (k == 8) { retour(); bip(700, 30); return; }
+  if (k == 7 && n > 8) { pageListe = (uint8_t)((pageListe + 1) % pages); bip(700, 30); return; }
+  if (k >= parPage) return;
+  const int i = pageListe * parPage + k; if (i >= n) return;
+  if (ecr == S_MESSAGES) { msgChoisi = (uint8_t)i; fixerTexte(MESSAGES[i], couleurTexte, arcTexte); bip(800, 30); return; }
+  if (ecr == S_COULEURS) { coulTexteN = (uint8_t)i; couleurTexte = COUL_TEXTE[i]; arcTexte = (i == COUL_N - 1); planSauve(); montrerTexte(); bip(800, 30); return; }
+  actionItem(it[i]); bip(700, 40);
 }
 
 }  // namespace led
