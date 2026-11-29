@@ -116,7 +116,7 @@ static bool stockPrend(int type) {
 }
 static bool btnVis = false;      // 3.1.37 : bouton « Visiteur » en haut de l'écran (clé cbbvis) : masqué par défaut ; les visites (gros plan, visiteur mystérieux) restent comme avant
 static uint16_t faimDess = 0xFFFF; static uint32_t faimT = 0;      // 3.1.45 : faim de la colonie (2 bits par corbeau) telle que dessinee dans la barre ; dernier controle
-static uint8_t modeCb = 0, choixL = 0, appelSub = 0;      // mode de la barre : 0 nourrir, 1 main, 2 lancer, 3 appel / effrayer, 4 fronde
+static uint8_t modeCb = 0, choixL = 0, appelSub = 0;      // mode de la barre : 0 nourrir, 1 main, 2 lancer, 3 appel / effrayer, 4 fronde, 5 regarder (3.1.64 : le doigt ne déclenche rien)
 
 // ---------- réglages du mode (nouvelles clés mémoire : cbnb, cbvis, cbsec, cbvib, cbamb, cbfps, cboeufs) ----------
 // nouvelles clés (2.9.0) : cbact (activité 1 à 5), cbgp (visites au gros plan 0 à 3), cboefq (fréquence des œufs 0 à 3), cbhor (ambiance Horreur)
@@ -542,9 +542,9 @@ static inline uint8_t lanceTyp(int i) { static const uint8_t LN[5] = {T_KUNAI, T
 static inline int lanceVieux(int i) { return (OP.ui && i >= 4) ? 5 : i; }      // indice du texte d'aide (NL / EL) de l'objet
 static inline int nbModesB() { return (OP.ui || !OP.mainv) ? 4 : 5; }      // 3.1.45 : nombre de boutons de mode (la main masquee n'a pas de bouton)
 static inline int modeDe(int s) {      // 3.1.45 : le mode du bouton n° s : interface nouvelle sans main = Nourrir, Lancer, Fronde, Voix ; avec la main = Nourrir, Main, Lancer, Voix (la fronde est un geste de la main, comme en 3.1.44) ; ancienne : sans la main Nourrir, Lancer, Appel, Fronde
-  static const uint8_t NM[4] = {0, 2, 4, 3}, NA[4] = {0, 1, 2, 3}, AM[4] = {0, 2, 3, 4};
+  static const uint8_t NM[5] = {0, 2, 4, 3, 5}, NA[5] = {0, 1, 2, 3, 5}, AM[4] = {0, 2, 3, 4};
   if (s < 0) s = 0;
-  if (OP.ui) { if (s > 3) s = 3; return OP.mainv ? NA[s] : NM[s]; }
+  if (OP.ui) { if (s > 4) s = 4; return OP.mainv ? NA[s] : NM[s]; }
   if (!OP.mainv) { if (s > 3) s = 3; return AM[s]; }
   return s > 4 ? 4 : s;
 }
@@ -571,8 +571,11 @@ static void bnPilule(M5Canvas& g, int x, int y, int w, int h, int r, bool on, bo
   g.fillRoundRect(x, y, w, h, r, pr ? C(60, 14, 20) : (on ? C(40, 9, 15) : C(14, 5, 10)));
   g.drawRoundRect(x, y, w, h, r, pr ? C(255, 150, 120) : (on ? C(222, 66, 56) : C(104, 20, 26)));
 }
-static void bnIcone(M5Canvas& g, int id, int cx, int cy, uint16_t col, uint16_t bg) {      // pictogrammes de modes : 0 nourrir (epi), 1 main, 2 lancer (etoile de lancer), 3 voix (ondes)
+static void bnIcone(M5Canvas& g, int id, int cx, int cy, uint16_t col, uint16_t bg) {      // pictogrammes de modes : 0 nourrir (epi), 1 main, 2 lancer (etoile de lancer), 3 voix (ondes), 5 regarder (oeil)
   switch (id) {
+    case 5:      // un oeil : amande, iris, reflet
+      g.fillEllipse(cx, cy, 8, 5, col); g.fillEllipse(cx, cy, 6, 3, bg); g.fillCircle(cx, cy, 3, col); g.fillCircle(cx, cy, 1, bg); g.drawPixel(cx + 1, cy - 2, bg);
+      break;
     case 0:
       g.fillRoundRect(cx - 8, cy + 2, 17, 6, 3, col);      // bol
       g.fillCircle(cx - 4, cy - 3, 2, col); g.fillCircle(cx + 1, cy - 5, 2, col); g.fillCircle(cx + 5, cy - 2, 2, col);      // graines
@@ -689,10 +692,10 @@ static void bnFaim(M5Canvas& g) {      // une pastille par corbeau present : rou
 }
 static void barreCbN(M5Canvas& g, int pr) {      // barre du bas : 4 modes (icones), puis la nourriture illustree (6) ou les objets (5), ou l'aide du geste
   g.fillRect(0, H_SCENE, 320, 34, C(5, 2, 4));
-  for (int s = 0; s < 4; s++) {
-    const int m = modeDe(s), x = 3 + s * 26; const bool on = (m == modeCb);
-    bnPilule(g, x, 209, 24, 28, 9, on, false);
-    bnIcone(g, m, x + 12 + (m == 3 ? 1 : 0), 223, on ? C(255, 240, 222) : C(196, 176, 160), on ? C(40, 9, 15) : C(14, 5, 10));
+  for (int s = 0; s < 5; s++) {      // 3.1.64 : 5 modes (le 5e : Regarder), boutons de 20 px
+    const int m = modeDe(s), x = 3 + s * 21; const bool on = (m == modeCb);
+    bnPilule(g, x, 209, 20, 28, 8, on, false);
+    bnIcone(g, m, x + 10 + (m == 3 ? 1 : 0), 223, on ? C(255, 240, 222) : C(196, 176, 160), on ? C(40, 9, 15) : C(14, 5, 10));
   }
   g.drawFastVLine(108, 212, 20, C(70, 13, 18));
   if (modeCb == 0 || modeCb == 2 || modeCb == 4) {      // 3.1.52 : en mode Fronde aussi, la nourriture se choisit dans la barre
@@ -715,10 +718,10 @@ static void barreCbN(M5Canvas& g, int pr) {      // barre du bas : 4 modes (icon
     if (modeCb == 0) bnFaim(g);
   } else {      // Voix (et Main si elle est affichee) : l'aide du geste
     bnPilule(g, 111, 209, 206, 28, 12, false, false);
-    bnIcone(g, modeCb == 4 ? 4 : (modeCb == 1 ? 1 : 3), 129, 223, C(222, 202, 186), C(14, 5, 10));
+    bnIcone(g, modeCb == 5 ? 5 : (modeCb == 4 ? 4 : (modeCb == 1 ? 1 : 3)), 129, 223, C(222, 202, 186), C(14, 5, 10));
     g.setFont(&fonts::Font0); g.setTextDatum(middle_center); g.setTextColor(C(222, 202, 186));
-    g.drawString(modeCb == 1 ? "Tiens, caresse" : (modeCb == 4 ? "Tire un corbeau en arriere" : "Touche : appel"), 228, 217);
-    g.drawString(modeCb == 1 ? "Tire : fronde" : (modeCb == 4 ? "puis lache : il est projete" : "Balaie : ils fuient"), 228, 229);
+    g.drawString(modeCb == 5 ? "Regarder" : (modeCb == 1 ? "Tiens, caresse" : (modeCb == 4 ? "Tire un corbeau en arriere" : "Touche : appel")), 228, 217);
+    g.drawString(modeCb == 5 ? "ton doigt ne derange personne" : (modeCb == 1 ? "Tire : fronde" : (modeCb == 4 ? "puis lache : il est projete" : "Balaie : ils fuient")), 228, 229);
   }
   g.setFont(&fonts::lgfxJapanGothic_12); g.setTextDatum(top_left);
 }
@@ -3341,7 +3344,7 @@ static void touchPanneau(int x, int y) {
     else if (y >= (mv ? 153 : 60) && y < (mv ? 175 : 82)) { mo::reglerRecul((uint8_t)constrain((x - 4) * 6 / 312, 0, 5)); }
     else if (y >= (mv ? 184 : 91) && y < (mv ? 204 : 113)) {      // interface des boutons : nouvelle (4 modes, pilules) ou ancienne (boutons d'avant) ; le fond est refait a la fermeture du panneau
       const uint8_t nu = (x >= 160) ? 1 : 0;
-      if (nu != OP.ui) { if (appelOn) appelFin(); OP.ui = nu; prefs.putUChar("cbui", OP.ui); choixL = 0; appelSub = 0; if (nu && OP.mainv && modeCb == 4) { modeCb = 1; if (!H.actif) tendreMain(200.0f, 140.0f); } ambChange = true; }
+      if (nu != OP.ui) { if (appelOn) appelFin(); OP.ui = nu; prefs.putUChar("cbui", OP.ui); choixL = 0; appelSub = 0; if (modeCb == 5) modeCb = 0; if (nu && OP.mainv && modeCb == 4) { modeCb = 1; if (!H.actif) tendreMain(200.0f, 140.0f); } ambChange = true; }
     }
     else return;
     if (OP.vib) vibrer(40);
@@ -3922,12 +3925,13 @@ static void infoMode(int m) {      // 3.1.45 : les modes n'ont plus de libelle d
     case 1: infoMsg("Main", "Tiens, caresse, tire un corbeau", 1800); break;
     case 2: infoMsg("Lancer", "Glisse pour lancer un objet", 1800); break;
     case 3: infoMsg("Voix", "Touche : appel. Balaie : ils fuient", 1800); break;
+    case 5: infoMsg("Regarder", "Ton doigt ne dérange personne", 1800); break;
     default: infoMsg("Fronde", "Tire un corbeau ou la nourriture en arrière, lâche", 2400); break;
   }
 }
 static void touchBarreN(int x) {      // 3.1.45 : 4 modes a gauche (pas 26 px), puis la nourriture (6 cases de 33 px) ou les objets (5 cases de 41 px), puis le bloc de faim
   if (x < 108) {
-    int s = (x - 3) / 26; if (s < 0) s = 0; if (s > 3) s = 3;
+    int s = (x - 3) / 21; if (s < 0) s = 0; if (s > 4) s = 4;
     const int m = modeDe(s);
     if (m == modeCb && m == 1) { if (H.actif) retirerMain(); else tendreMain(200.0f, 140.0f); }      // (main affichee seulement) re-toucher le mode Main : la main se retire ou ressort
     else if (m != modeCb) { if (appelOn) appelFin(); if (H.actif && m != 0 && m != 1 && m != 2) retirerMain(); VS.on = false; modeCb = (uint8_t)m; if (m == 1 && !H.actif) tendreMain(200.0f, 140.0f); son(SN_POP_APP, 90); infoMode(m); }
@@ -3975,6 +3979,7 @@ static void appui(int x, int y) {
   D.bas = true; D.x0 = D.x = (float)x; D.y0 = D.y = (float)y; D.vx = D.vy = 0; D.t0 = D.tp = m; D.cible = -1; D.type = 0; D.fait = false; D.grab = false; tpCible = 0; tpFait = false;
   if (syp >= H_SCENE) { D.bas = false; touchBarre(sxp); return; }
   if (OP.ui) { const int hk = hautTouche(sxp, syp, x, y); if (hk >= 0) { D.bas = false; hautAction(hk); return; } }
+  if (OP.ui && modeCb == 5) { D.bas = false; return; }      // 3.1.64 : mode Regarder : le doigt se pose et bouge sans rien déclencher
   else {
   if (sxp < 50 && syp < 24) { D.bas = false; page = 6; bip(700, 40); return; }
   if (sxp >= 238 && sxp < 270 && syp < 24) { D.bas = false; mo::basculer(); return; }
