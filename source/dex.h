@@ -29,7 +29,10 @@ static int sel = 0;                // œil choisi (0..NE-1 = Dex, NE = ton œil)
 static int tab = 0;                // section de la fiche : 0 Histoire, 1 Porteurs, 2 Pouvoirs, 3 Le saviez-vous ?
 static bool ouvert = false, sale = true, volVu = false;
 static int animDe = 0, animVers = 0, animSens = 0, scAnim = 0; static uint32_t animT0 = 0;      // glissement d'une fiche à l'autre
-static cb::Corbeau cbx; static bool cbxOk = false; static uint32_t tCb = 0;
+#if AVEC_CORBEAU
+static cb::Corbeau cbx;
+#endif
+static bool cbxOk = false; static uint32_t tCb = 0;
 // toucher
 static bool bas = false; static int sx = 0, sy = 0, px = 0, py = 0;
 static int cibleBt = -1;
@@ -208,7 +211,8 @@ static void ecouter(int i) {
 static const int16_t NSTEP[89] = {7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767};
 static const int8_t NIDX[16] = {-1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8};
 static const int NRC = 1024, NRCH = 6;      // échantillons par morceau, canal du haut-parleur réservé à la narration
-static int16_t nrBuf[3][NRC]; static int nrSlot = 0, nrPred = 0, nrInd = 0, nrIdx = -1; static uint32_t nrPos = 0, nrDepart = 0; static bool nrOn = false, nrAffEtat = false;
+static int16_t* nrBufP = nullptr;      // 3.1.72 : 3 tampons de 2 Ko, en PSRAM (avant : 6 Ko de mémoire interne en permanence)
+static int nrSlot = 0, nrPred = 0, nrInd = 0, nrIdx = -1; static uint32_t nrPos = 0, nrDepart = 0; static bool nrOn = false, nrAffEtat = false;
 static bool narrDispo(int i) { return i >= 0 && i < NARR_NB; }
 static bool narrActive() { return nrOn || (M5.Speaker.isRunning() && M5.Speaker.isPlaying((uint8_t)NRCH) > 0); }
 static void narrArreter() { nrOn = false; nrDepart = 0; if (M5.Speaker.isRunning()) M5.Speaker.stop((uint8_t)NRCH); }
@@ -217,7 +221,7 @@ static void narrPomper() {      // appelé à chaque image : remplit la file du 
   if (!M5.Speaker.isRunning()) { nrOn = false; return; }
   for (int g = 0; g < 2 && nrOn && M5.Speaker.isPlaying((uint8_t)NRCH) < 2; g++) {
     const uint8_t* d = (const uint8_t*)NARR_P[nrIdx]; const uint32_t ns = NARR_NS[nrIdx];
-    int n = 0; int16_t* b = nrBuf[nrSlot];
+    int n = 0; int16_t* b = nrBufP + nrSlot * NRC;
     while (n < NRC && nrPos < ns) {
       uint8_t by = d[nrPos >> 1]; int nib = (nrPos & 1) ? (by >> 4) : (by & 15);
       int step = NSTEP[nrInd], df = step >> 3; if (nib & 4) df += step; if (nib & 2) df += step >> 1; if (nib & 1) df += step >> 2;
@@ -233,6 +237,8 @@ static void narrPomper() {      // appelé à chaque image : remplit la file du 
 static void narrLancer(int i) {
   if (!narrDispo(i) || R.volume == 0 || lectureEnCours) return;
   narrArreter();
+  if (!nrBufP) { nrBufP = (int16_t*)heap_caps_malloc(3 * NRC * sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); if (!nrBufP) nrBufP = (int16_t*)malloc(3 * NRC * sizeof(int16_t)); }
+  if (!nrBufP) return;
   if (!M5.Speaker.isRunning()) { M5.Mic.end(); M5.Speaker.begin(); }
   M5.Speaker.setVolume(R.volume); M5.Speaker.setChannelVolume(NRCH, 255);
   nrIdx = i; nrPos = 0; nrPred = 0; nrInd = 0; nrSlot = 0; nrOn = true; narrPomper();
@@ -348,7 +354,11 @@ static void ecranListe(M5Canvas& g, bool bande = false) {      // bande = true :
     int th = 178, bh = th * 180 / (hListe + 4); if (bh < 14) bh = 14; int by = 25 + (th - bh) * scL / scLmax;
     g.fillRoundRect(312, 25, 3, th, 1, C(50, 12, 18)); g.fillRoundRect(312, by, 3, bh, 1, C(255, 96, 100));
   }
-  if (!bande) { bouton(g, 4, 102, "RETOUR"); bouton(g, 108, 102, "CRÉER"); bouton(g, 212, 102, "CORBEAUX"); }
+  if (!bande) { bouton(g, 4, 102, "RETOUR"); bouton(g, 108, 102, "CRÉER");
+#if AVEC_CORBEAU
+    bouton(g, 212, 102, "CORBEAUX");
+#endif
+  }
 }
 
 // ---------- écran 1 : la fiche d'un œil, en sections ----------
@@ -424,10 +434,14 @@ static void fiche(M5Canvas& g, int idx, int ox, int tb, int scrl, Mise& m) {
     texte(g, ox + TABX[k] + TABW[k] / 2, 88, TABN[k], on ? C(255, 255, 255) : C(220, 170, 170), 1);
   }
   ficheTexte(g, ox, scrl, m);
-  bouton(g, ox + 4, 74, "PRÉC"); bouton(g, ox + 82, 74, "LISTE"); bouton(g, ox + 160, 74, "SUIV"); bouton(g, ox + 238, 74, "CORBEAU");
+  bouton(g, ox + 4, 74, "PRÉC"); bouton(g, ox + 82, 74, "LISTE"); bouton(g, ox + 160, 74, "SUIV");
+#if AVEC_CORBEAU
+  bouton(g, ox + 238, 74, "CORBEAU");
+#endif
 }
 
 // ---------- écran 2 : sur le corbeau ----------
+#if AVEC_CORBEAU
 static void ecranCorbeau(M5Canvas& g) {
   g.fillScreen(C(24, 3, 8));
   if (!cbxOk) { cb::initCorbeau(cbx, 2.3f); cbx.d = 1; cbx.dv = 1; cbx.pied = true; cbx.fx = 118; cbx.fy = 176; cbx.fp = 0; cbx.pr = 0.34f; cbx.pitch = 0.34f; cbxOk = true; }
@@ -451,6 +465,7 @@ static void ecranCorbeau(M5Canvas& g) {
   bouton(g, 4, 102, "FICHE"); bouton(g, 108, 102, actif ? "RETIRER" : "ACTIVER", actif ? C(90, 20, 24) : C(20, 90, 50)); bouton(g, 212, 102, "CORBEAUX");
 }
 
+#endif
 // ---------- écran 3 : créer un œil ----------
 static void ecranCreer(M5Canvas& g) {
   g.fillScreen(BGc()); entete(g, 0, "CRÉER UN ŒIL", "");
@@ -542,7 +557,9 @@ static void dessiner() {
   switch (ecran) {
     case 0: ecranListe(cv); cvVue = 2; break;
     case 1: assurer(); fiche(cv, sel, 0, tab, scP, *mc); cvVue = 1; vueSel = sel; vueTab = tab; break;
+#if AVEC_CORBEAU
     case 2: ecranCorbeau(cv); cvVue = 0; break;
+#endif
     default: ecranCreer(cv); cvVue = 0; break;
   }
   pousser();
@@ -563,13 +580,20 @@ static void toucherBouton(int b) {
   if (ecran == 0) {
     if (b == 0) { page = 6; bip(700, 40); }
     else if (b == 1) { ecran = 3; sale = true; }
+#if AVEC_CORBEAU
     else { page = 32; bip(700, 40); }
+#endif
   } else if (ecran == 1) {
-    if (b == 0) aller(-1); else if (b == 1) { ecran = 0; batirListe(); centrerListe(); sale = true; } else if (b == 2) aller(1); else { ecran = 2; majApercuOeil(); sale = true; }
+    if (b == 0) aller(-1); else if (b == 1) { ecran = 0; batirListe(); centrerListe(); sale = true; } else if (b == 2) aller(1);
+#if AVEC_CORBEAU
+    else { ecran = 2; majApercuOeil(); sale = true; }
+#endif
   } else if (ecran == 2) {
     if (b == 0) { quitterApercu(); ecran = 1; scP = 0; sale = true; }
     else if (b == 1) { bool actif = (cb::oeilActif == sel + 1 && prefs.getUChar("cbeil2", 0) == sel + 1); cb::choisirOeil(actif ? 0 : sel + 1); majApercuOeil(); if (actif) { ecran = 1; } sale = true; }
+#if AVEC_CORBEAU
     else { page = 32; bip(700, 40); }
+#endif
   } else {
     if (b == 0) { cb::oCu.ok = 1; cb::sauverOeilCu(); cb::choisirOeil(NE + 1); sel = NE; ecran = 1; scP = 0; batirListe(); sale = true; }
     else if (b == 1) { cb::oCu.teinte = (uint8_t)random(256); cb::oCu.marques = (uint8_t)random(7); cb::oCu.motif = (uint8_t)random(4); sale = true; }

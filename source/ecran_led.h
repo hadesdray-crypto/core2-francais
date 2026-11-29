@@ -216,6 +216,7 @@ inline void rendreMot(const char* t, uint32_t col) { effacer(0); texteCentre(12,
 // humeurs : mêmes numéros que l'énumération Attitude du programme ; réactions : EVL_*
 enum { HU_NORMALE = 0, HU_CONTENT, HU_TRISTE, HU_PEUR, HU_SOMMEIL, HU_SURPRIS, HU_FROID, HU_CHAUD, HU_AFFAME, HU_ECOUTE, HU_ETOURDI, HU_PLUIE, HU_ENERVE };
 enum { EVL_AUCUN = 0, EVL_NOURRI, EVL_CARESSE, EVL_SECOUSSE, EVL_BRUIT };
+#if AVEC_CORBEAU
 inline void rendreCorbeau(int hum, uint32_t ms, int ev) {
   effacer(0);
   const int seq = (int)((ms / 500u) & 1u);
@@ -284,6 +285,7 @@ inline void rendreCorbeau(int hum, uint32_t ms, int ev) {
   if (hum == HU_ETOURDI) for (int i = 0; i < 3; i++) { int x = 16 + i * 5 + seq, y = 2 + (i & 1) * 2; px(x, y, LED_RVB(255, 230, 60)); px(x + 1, y, LED_RVB(255, 230, 60)); px(x, y + 1, LED_RVB(255, 230, 60)); px(x - 1, y, LED_RVB(255, 230, 60)); px(x, y - 1, LED_RVB(255, 230, 60)); }
   if (hum == HU_AFFAME && ev == EVL_AUCUN) { px(27, 5, LED_RVB(255, 200, 80)); px(28, 4, LED_RVB(255, 200, 80)); px(29, 4, LED_RVB(255, 200, 80)); px(29, 6, LED_RVB(255, 200, 80)); px(28, 7, LED_RVB(255, 200, 80)); px(28, 9, LED_RVB(255, 200, 80)); }
 }
+#endif
 
 // ---------------------------------------------------------------- 3.1.54 : couleurs, animations, personnages du Core2
 inline uint32_t teinte(float h, float s = 1.0f, float v = 1.0f) {      // h, s, v de 0 à 1
@@ -723,7 +725,13 @@ inline void rendreNano(int hum, uint32_t ms, int ev, uint32_t c) {
 }
 inline void rendrePerso(int forme, int phase, int hum, uint32_t ms, int ev, uint32_t c) {
   if (phase == 0) { rendreOeuf(ms, c); return; }
-  switch (forme) { case 0: rendreBulle(hum, ms, ev, c); break; case 1: rendreEnclume(hum, ms, ev, c); break; case 2: rendreSavant(hum, ms, ev, c); break; case 3: rendreNano(hum, ms, ev, c); break; default: rendreCorbeau(hum, ms, ev); break; }
+  switch (forme) { case 0: rendreBulle(hum, ms, ev, c); break; case 1: rendreEnclume(hum, ms, ev, c); break; case 2: rendreSavant(hum, ms, ev, c); break; case 3: rendreNano(hum, ms, ev, c); break; default:
+#if AVEC_CORBEAU
+    rendreCorbeau(hum, ms, ev);
+#else
+    rendreBulle(hum, ms, ev, c);
+#endif
+    break; }
 }
 
 // ---- dessin au doigt : 16 couleurs (indices), gardé en 4 bits (512 octets)
@@ -1617,7 +1625,7 @@ inline void init() {
   clignTexte = prefs.getBool("ledcl", false);
   styleHor = prefs.getUChar("ledhs", 0); if (styleHor > 3) styleHor = 0;
   coulHor = prefs.getUChar("ledhc", 0); if (coulHor > 5) coulHor = 0;
-  formePerso = prefs.getUChar("ledfp", 0); if (formePerso > 4) formePerso = 0;
+  formePerso = prefs.getUChar("ledfp", 0); if (formePerso > (AVEC_CORBEAU ? 4 : 3)) formePerso = 0;
   qualite = prefs.getUChar("ledqu", 0); if (qualite > 3) qualite = 0; niveauEnvoi = qualite == 0 ? 0 : qualite - 1;
   String a = prefs.getString("ledad", ""), n = prefs.getString("ledno", "");
   strncpy(adrEcran, a.c_str(), sizeof(adrEcran) - 1); strncpy(nomEcran, n.c_str(), sizeof(nomEcran) - 1); typeAdr = prefs.getUChar("ledat", 0);
@@ -1654,7 +1662,11 @@ inline const Item IT_ANIM[] = {{"Feu", I_MODE, MO_FEU}, {"Pluie", I_MODE, MO_PLU
                                {"Son (micro)", I_MODE, MO_SON}, {"Bille (penche)", I_MODE, MO_BILLE}};
 inline const Item IT_EFFETS[] = {{"Psyché", I_MODE, MO_PSYCHE}, {"Plasma", I_MODE, MO_PLASMA}, {"Couleurs", I_MODE, MO_COULEURS}, {"Spirale", I_MODE, MO_SPIRALE},
                                  {"Tunnel", I_MODE, MO_TUNNEL}, {"Kaléidoscope", I_MODE, MO_KALEIDO}, {"Pop art", I_MODE, MO_POPART}, {"Damier", I_MODE, MO_DAMIER}};
-inline const Item IT_PERSOS[] = {{"Compagnon", I_MODE, MO_COMPAGNON}, {"Corbeau", I_ACT, A_PERSO + 4}, {"Bulle", I_ACT, A_PERSO}, {"Enclume", I_ACT, A_PERSO + 1},
+inline const Item IT_PERSOS[] = {{"Compagnon", I_MODE, MO_COMPAGNON},
+#if AVEC_CORBEAU
+                                 {"Corbeau", I_ACT, A_PERSO + 4},
+#endif
+                                 {"Bulle", I_ACT, A_PERSO}, {"Enclume", I_ACT, A_PERSO + 1},
                                  {"Savant fou", I_ACT, A_PERSO + 2}, {"Nano", I_ACT, A_PERSO + 3}, {"Image reçue", I_MODE, MO_IMAGE}};
 inline const Item IT_HORLOGE[] = {{"Chiffres", I_ACT, A_H0}, {"Avec secondes", I_ACT, A_H1}, {"Aiguilles", I_ACT, A_H2}, {"Date", I_ACT, A_H3}, {"Météo", I_MODE, MO_METEO}, {"Couleur", I_CYC, C_COULH}};
 inline const Item IT_REGLAGES[] = {{"Liaison", I_SOUS, S_LIAISON}, {"Luminosité -", I_ACT, A_LUMM}, {"Luminosité +", I_ACT, A_LUMP}, {"Qualité d'envoi", I_CYC, C_QUAL},
@@ -1666,7 +1678,7 @@ inline const Item* itemsDe(int e, int& n) {
     case S_TEXTE: n = 8; return IT_TEXTE;
     case S_ANIM: n = 12; return IT_ANIM;
     case S_EFFETS: n = 8; return IT_EFFETS;
-    case S_PERSOS: n = 7; return IT_PERSOS;
+    case S_PERSOS: n = (int)(sizeof(IT_PERSOS) / sizeof(IT_PERSOS[0])); return IT_PERSOS;
     case S_HORLOGE: n = 6; return IT_HORLOGE;
     case S_REGLAGES: n = 8; return IT_REGLAGES;
     case S_MESSAGES: n = NB_MSG; return nullptr;
