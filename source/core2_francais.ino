@@ -29,7 +29,7 @@
 #include "habitat.h"      // 3.1.48 : la pièce de chaque personnage (palettes, habitat automatique) ; en haut du fichier : le préprocesseur d'Arduino place les prototypes avant les types du programme
 #define NB_PERSOS 4      // personnages disponibles : Bulle, Enclume, Savant, Nano (4 emplacements en mémoire)
 
-#define VERSION_PROGRAMME "3.1.59"
+#define VERSION_PROGRAMME "3.1.60"
 #define SOURCE_MAJ "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/version.json"
 #define DEBUT_BIN "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/"
 #define SOURCE_MAJ_TEST "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/version.json"      // canal « test » (par défaut) : publié automatiquement après chaque compilation réussie de la branche corbeau
@@ -170,6 +170,7 @@ void jeuOuvrir(int g, int retour);      // 3.1.53 : défini dans mini_jeux.h, ap
 enum { FL_BOULE = 0, FL_SERPENT, FL_MAIN, FL_OISEAU, FL_CUBE, FL_VAGUE, FL_POINTES, FL_NUAGE, FL_COPIE, FL_FLAQUE, FL_NB };      // les formes de Nano (fluide.h)
 void changerPieceGlisse(int dir, int vers = -1);      // 3.1.50 : déclarée ici (appelée plus haut que sa définition)
 extern uint32_t prochaineMarche;      // défini plus bas (marche au sol)
+bool fonde = false;      // 3.1.60 : pièce « Les Fondateurs » (cafe est alors vrai aussi)
 bool cafe = false;                                      // on regarde la cafétéria (le personnage actif R.perso ne change pas)
 enum { CF_ABS = 0, CF_ENTRE, CF_ATTEND, CF_MANGE, CF_PARLE, CF_PART, CF_FUIT, CF_PRET };
 struct CafeP { int8_t etat, siege; float x, y; uint32_t t0, colereFin; uint8_t bouchees, dit; };
@@ -1808,10 +1809,10 @@ void changerPieceGlisse(int dir, int vers) {
     if (!snapTente) { snapTente = true; snapAnc.setColorDepth(cv.getColorDepth()); snapAnc.setPsram(true); snapOk = snapAnc.createSprite(320, 200); }
     if (snapOk && snapAnc.getBuffer()) { memcpy(snapAnc.getBuffer(), cv.getBuffer(), (size_t)320 * 200 * bp); copie = true; }      // l'image de la pièce qu'on quitte
   }
-  const int nb = NB_PERSOS + 1, cur = cafe ? NB_PERSOS : R.perso;      // les pièces : Bulle, Enclume, Savant, Nano, puis la cafétéria
+  const int nb = NB_PERSOS + 2, cur = (cafe && fonde) ? NB_PERSOS + 1 : (cafe ? NB_PERSOS : R.perso);      // les pièces : Bulle, Enclume, Savant, Nano, puis la cafétéria
   int cible = (vers >= 0) ? vers : cur + dir; cible = ((cible % nb) + nb) % nb;
-  for (int k = 0; k < nb && cible != NB_PERSOS && !arrive(cible); k++) { if (vers >= 0 || dir == 0) return; cible = ((cible + dir) % nb + nb) % nb; }      // les pièces pas encore arrivées sont sautées
-  if (cible == NB_PERSOS) cafe = true; else { cafe = false; changerPerso(cible); }
+  for (int k = 0; k < nb && cible < NB_PERSOS && !arrive(cible); k++) { if (vers >= 0 || dir == 0) return; cible = ((cible + dir) % nb + nb) % nb; }      // les pièces pas encore arrivées sont sautées
+  if (cible == NB_PERSOS + 1) { cafe = true; fonde = true; } else if (cible == NB_PERSOS) { cafe = true; fonde = false; } else { cafe = false; fonde = false; changerPerso(cible); }
   sauverReglages();
   trDir = copie ? dir : 0; trT0 = millis(); bip(dir > 0 ? 700 : 600, 30);
 }
@@ -1835,8 +1836,8 @@ static void boutonParler() {
 }
 static void parlerAppui() { parlerFin = millis() + 3000; dire("Je t'écoute...", 3000); jouer(S_PARLER); }
 static void pointsPieces() {      // petits points en bas : la pièce où l'on est (4 personnages, puis la cafétéria)
-  const int cur = cafe ? NB_PERSOS : R.perso;
-  for (int i = 0; i <= NB_PERSOS; i++) { const int x = 160 + (i * 2 - NB_PERSOS) * 7; if (i < NB_PERSOS && !arrive(i)) { cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(middle_center); cv.setTextColor(C(120, 125, 150)); cv.drawString("?", x, 195); cv.setTextDatum(top_left); } else if (i == cur) { cv.fillCircle(x, 195, 3, C(255, 255, 255)); cv.drawCircle(x, 195, 4, C(0, 230, 255)); } else cv.fillCircle(x, 195, 2, i == NB_PERSOS ? C(230, 170, 90) : C(110, 120, 150)); }
+  const int cur = (cafe && fonde) ? NB_PERSOS + 1 : (cafe ? NB_PERSOS : R.perso);
+  for (int i = 0; i <= NB_PERSOS + 1; i++) { const int x = 160 + (i * 2 - (NB_PERSOS + 1)) * 7; if (i < NB_PERSOS && !arrive(i)) { cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(middle_center); cv.setTextColor(C(120, 125, 150)); cv.drawString("?", x, 195); cv.setTextDatum(top_left); } else if (i == cur) { cv.fillCircle(x, 195, 3, C(255, 255, 255)); cv.drawCircle(x, 195, 4, C(0, 230, 255)); } else cv.fillCircle(x, 195, 2, i == NB_PERSOS ? C(230, 170, 90) : (i > NB_PERSOS ? C(120, 220, 120) : C(110, 120, 150))); }
 }
 int pageRetourRepas = 0;
 // ---------- Cafétéria (3.1.51) : pièce commune où les personnages vont manger aux heures de repas, se rencontrer et se raconter leur journée ----------
@@ -2070,7 +2071,7 @@ void toucherRepas(int x, int y) {
   for (int i = 0; i < 3; i++) { const int yy = 40 + i * 44; if (y >= yy && y < yy + 30) {
     if (x >= 170 && x < 206) { repasMin[i] = (repasMin[i] + 1440 - 15) % 1440; cafeSauver(); bip(600, 25); }
     else if (x >= 262 && x < 298) { repasMin[i] = (repasMin[i] + 15) % 1440; cafeSauver(); bip(900, 25); } } }
-  if (x >= 90 && x < 230 && y >= 176 && y < 200 && !repasT0) { lancerRepas(-1); page = 0; cafe = true; bip(880, 60); }
+  if (x >= 90 && x < 230 && y >= 176 && y < 200 && !repasT0) { lancerRepas(-1); page = 0; cafe = true; fonde = false; bip(880, 60); }
   if (y >= 206 && x < 104) { page = pageRetourRepas; bip(700, 40); }
 }
 // ---------- Croissance (3.1.53) : phase, progression vers la suivante, décompte ; pour Nano, la prochaine forme débloquée ----------
@@ -2190,6 +2191,7 @@ void dessinerActivite(int px, int py, float e) {      // accessoires animés de 
   else if (actType == 7) { const int mx = px + (int)(60 * e), my = py + (int)(22 * e); cv.fillRect(mx - 8, my + 6, 16, 4, C(70, 70, 90)); epais(mx, my + 6, mx + 4, my - 14, 4, C(150, 155, 170)); cv.fillCircle(mx + 4, my - 16, 4, C(230, 230, 240)); }
 }
 #include "mini_jeux.h"      // 3.1.53 : un jeu par personnage (après la cafétéria dont il réutilise le dessin des personnages)
+#include "fondateurs.h"      // 3.1.60 : la civilisation miniature
 static void dessinerPieceVide() {      // ABSENCE : personne dans la piece, lumiere eteinte, 4 images/s (traces de ce qui s'est passe + vie minimale)
   sonInterrupteur();
   pr::dessinerInterrupteur(cv, false, false);
@@ -2249,6 +2251,7 @@ static void fondAccueil(bool dessus) {
   if (!dessus) boiteDessiner(1);
 }
 void dessinerAccueil() {
+  if (cafe && fonde) { dessinerFond(); return; }
   if (cafe) { dessinerCafe(); return; }
   bool sol = (FA.forme >= 1 && phase() != OEUF), dessus = (vue == 1 && rotEcran == 0);
   fondAccueil(dessus);
@@ -3662,6 +3665,7 @@ void dessinerPage() {
     case 38: dessinerRepas(); break;
     case 39: dessinerMenuJeuxPerso(); break;
     case 40: dessinerJeuPerso(); break;
+    case 41: dessinerFondHistoire(); break;
     case 31: dessinerMatinale(); break;
     case 32: corbeauDessiner(); break;
     case 33: dexDessiner(); break;
@@ -3682,6 +3686,7 @@ void gererTactilePages(const m5::touch_detail_t& t) {
   if (page == 36) { led::toucher(t); return; }
   if (page == 38) { if (clic) toucherRepas(x, y); return; }
   if (page == 39 || page == 40) { jeuToucher(t); return; }
+  if (page == 41) { toucherFondHistoire(x, y, clic); return; }
   if (page == 44) { sdc::toucher(t); return; }
   if (page == 37) { if (clic) { if (y >= 206) { if (x < 104) { page = 24; bip(700, 40); } } else if (y < 110) jrDecal = max(0, jrDecal - 3); else jrDecal = min(max(0, jrN - 5), jrDecal + 3); } return; }
   if (page == 6) {
@@ -3853,6 +3858,7 @@ void gererTactile() {
   int px, py; float e; positionEcran(px, py, e);
   uint32_t m = millis();
   int x = t.x, y = t.y;
+  if (cafe && fonde) { fondToucher(t); return; }
   if (cafe) { cafeToucher(t); return; }
   if (viensK() > 0.6f && rotEcran == 0 && viensToucher(t, px, py, e)) return;      // gros plan : on touche le personnage derrière la vitre
   if (rotEcran) { float th = rotEcran * 0.0174533f, dx = x - 160, dy = y - 120; x = 160 + (int)((dx * cosf(th) + dy * sinf(th)) / 0.75f); y = 120 + (int)((-dx * sinf(th) + dy * cosf(th)) / 0.75f); }
@@ -3863,7 +3869,7 @@ void gererTactile() {
     if (hypot(x - 296, y - 178) < 20) { parlerAppui(); return; }      // le bouton micro « Parler »
     if (x >= 6 && x < 60 && y >= 122 && y < 146) { viensLancer(); return; }      // le bouton « Viens ! »
     if (x >= 6 && x < 60 && y >= 150 && y < 174) { jeuOuvrir(R.perso, 0); return; }      // le bouton « Jouer » : le jeu de ce personnage
-    if (y >= 186 && y < 203 && abs(x - 160) <= 40) { for (int i = 0; i <= NB_PERSOS; i++) if (abs(x - (160 + (i * 2 - NB_PERSOS) * 7)) < 7 && i != R.perso && (i == NB_PERSOS || arrive(i))) { changerPieceGlisse(i > R.perso ? 1 : -1, i); return; } }      // les points sont des boutons
+    if (y >= 186 && y < 203 && abs(x - 160) <= 48) { for (int i = 0; i <= NB_PERSOS + 1; i++) if (abs(x - (160 + (i * 2 - (NB_PERSOS + 1)) * 7)) < 7 && i != R.perso && (i >= NB_PERSOS || arrive(i))) { changerPieceGlisse(i > R.perso ? 1 : -1, i); return; } }      // les points sont des boutons
     swOk = true; swX = x; swY = y; swT = m;      // armé ; désarmé si le doigt prend un objet, le personnage, le mur ou le portail
     int oSous = -1;
     if (R.objets) for (int i = 0; i < 2; i++) { int sx, sy; float e2; ecranSol(objs[i].x, objs[i].y, 0, sx, sy, e2); int r = max(6, (int)(objs[i].rayon * e2 * 1.15f)); int cy = (vue == 1) ? sy : sy - r; if (hypot(x - sx, y - cy) < r + 8) oSous = i; }
@@ -4357,7 +4363,7 @@ void loop() {
   if ((dessineBoucle || veille) && corbeauQuitterEnCours() && page != 32) corbeauQuitterPas();      // la fermeture des corbeaux se fait APRES l'affichage du nouvel ecran, une etape par tour de boucle
   else if ((dessineBoucle || veille) && dexQuitterEnCours() && page != 33) dexQuitterPas();
   if (page == 31 && !matVisible) page = 6;
-  vieDuPerso(); cafetTick();
+  vieDuPerso(); cafetTick(); fondTick();
   {   // reconnexion automatique : toutes les 12 s sans Wi-Fi, on cherche les réseaux et on prend le réseau connu qui capte le mieux
     static uint32_t tWifi = 0; static bool rechFond = false; static uint32_t debFond = 0;
     bool libre = !wifiCoupe && page != 32 && !(page >= 2 && page <= 4) && page != 7 && page != 8 && page != 9 && !sniffActif && !detection && !scanEnCours && !demandeMaj && nbConnus() > 0;
