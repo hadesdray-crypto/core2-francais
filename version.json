@@ -1,6 +1,6 @@
 {
     "version": "3.1.59",
-    "bin": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/firmware/core2_francais.bin?v=3dc88a76a820",
+    "bin": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/firmware/core2_francais.bin?v=2eff60225347",
     "changes": [
         "3.1.59 : TOUS LES JEUX REFAITS. Les trois anciens jeux du menu Jeux sont refaits avec le même écran de départ (niveau, compte à rebours, pause, vibrations, records). Attraper les étincelles : ton personnage, en bas, se déplace avec la commande de ton choix (inclinaison, barre ou flèches), avec étincelles dorées bonus, aimant, combos, gouttes et éclairs à éviter, vies et niveaux. Mémoire : quatre grosses touches couleur et note, avec les modes normal, miroir (on tape le côté opposé) et rapide. Pierre, feuille, ciseaux : grosses mains dessinées, 3, 5 ou 7 manches, variante lézard + Spock, et le personnage a ses habitudes : Bulle aime la feuille, Enclume la pierre, le Savant les ciseaux et Spock, Nano copie ton dernier coup. Forge express : la jauge de rythme est maintenant en bas. Potion folle : mode entraînement sans explosion. Forme mystère : indice payant (3 points) et manches où l'on trace la forme au doigt.",
         "3.1.58 : ON LES VOIT VIVRE, ET ON LES APPELLE. Chaque personnage a maintenant de petites occupations dans sa pièce, avec leurs accessoires : Bulle répare, regarde les étoiles ou danse ; Enclume frappe le sac, forge ou soulève des poids ; le Savant expérimente, prend des notes ou observe au microscope ; Nano joue avec les objets ; et chacun fait une sieste quand il est fatigué. Nouveau bouton Viens ! (ou double tapotement sur la vitre) : le personnage s'approche en gros plan derrière la vitre. On peut alors le toucher : caresser (glisser doucement), chatouiller (taper vite plusieurs fois), pousser (glisser vite), tenir sa main (poser le doigt), ou taper sur la vitre. Chacun réagit à sa façon et selon sa confiance en toi, une jauge mémorisée qui monte avec les bons gestes : Bulle adore les caresses et rit aux chatouilles ; Enclume refuse au début, grogne, crache des pixels si on insiste, puis accepte un check de poing quand la confiance est haute ; le Savant analyse ton doigt à la loupe et s'agace parfois ; Nano s'enroule autour du doigt, imite ta forme et se disperse si on tape fort. Un personnage de très faible confiance refuse de venir.",
@@ -176,17 +176,17 @@
         "version": "1.1",
         "html": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/app/index.html"
     },
-    "sha256": "3dc88a76a820c002693ec5d480777d54e1818ad3f94dc844271673e20be8dbd3",
-    "size": 5632880,
+    "sha256": "2eff6022534792d1eabac0f63ab81cd8306f7ef6ae43b3714b761eab689faa5d",
+    "size": 5638608,
     "canal": "test",
     "notes": [
-        "On les voit vivre et on les appelle : occupations, Viens !, gestes tactiles et confiance",
-        "3.1.58 : ON LES VOIT VIVRE, ET ON LES APPELLE. Chaque personnage a maintenant de petites occupations dans sa pièce, avec leurs accessoires : Bulle ...",
-        "3.1.57 : JEUX PLUS COMPLETS. Un écran de départ commun à tous les jeux des personnages : on choisit le niveau (facile, normal, difficile), et pour ..."
+        "Tous les jeux refaits : étincelles, mémoire, pierre-feuille-ciseaux, jauge de rythme, entraînement, indice",
+        "3.1.59 : TOUS LES JEUX REFAITS. Les trois anciens jeux du menu Jeux sont refaits avec le même écran de départ (niveau, compte à rebours, pause, vib...",
+        "3.1.58 : ON LES VOIT VIVRE, ET ON LES APPELLE. Chaque personnage a maintenant de petites occupations dans sa pièce, avec leurs accessoires : Bulle ..."
     ],
     "build": {
-        "version": "3.1.58",
-        "run": "46208534495",
-        "commit": "8d00be943c52"
+        "version": "3.1.59",
+        "run": "46209188894",
+        "commit": "4103344f3966"
     }
 }
