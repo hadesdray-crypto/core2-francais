@@ -947,7 +947,7 @@ inline volatile uint32_t nbBalayages = 0;      // 3.1.73 : nombre de recherches 
 // ---- 3.1.73 : état en direct de la connexion et rapport d'autotest (écrits par la tâche Bluetooth, lus par la page, le web et l'USB)
 enum { PH_REPOS = 0, PH_SCAN, PH_TROUVE, PH_CONNEXION, PH_SERVICES, PH_ECRITURE, PH_CONNECTE, PH_ECHEC, PH_TEST };
 inline const char* const NOMS_PHASES[9] = {"repos", "scan", "trouve", "connexion", "services", "ecriture_test", "connecte", "echec", "autotest"};
-inline volatile uint8_t phase = PH_REPOS;
+inline volatile uint8_t phaseLive = PH_REPOS;
 inline char detailPhase[112] = "";            // ce que fait la tâche en ce moment, ou la raison précise du dernier échec
 inline char erreurDetail[112] = "";           // dernière erreur précise de connexion (code NimBLE, délai, étape)
 inline char hsDetail[72] = "";                // poignée de main : étape qui a échoué
@@ -962,7 +962,8 @@ struct Rapport { Etape e[T_NB]; volatile bool enCours; volatile bool fini; bool 
 inline Rapport* rap = nullptr;                // en mémoire externe, créé au premier besoin
 inline volatile bool pTest = false;           // un autotest est demandé (lu par la tâche Bluetooth)
 inline bool testAutoFait = false;
-inline void phaseFixer(uint8_t p, const char* d) { snprintf(detailPhase, sizeof(detailPhase), "%s", d ? d : ""); phase = p; }
+inline uint32_t crcDepose = 0;      // CRC de la dernière image déposée (déplacé ici en 3.1.73 : l'autotest le remet à zéro)
+inline void phaseFixer(uint8_t p, const char* d) { snprintf(detailPhase, sizeof(detailPhase), "%s", d ? d : ""); phaseLive = p; }
 
 // ---- tampons (alloués seulement au premier besoin, de préférence en PSRAM)
 inline uint8_t* tampon(size_t n) {
@@ -1448,7 +1449,7 @@ inline void tacheBle(void*) {
 inline M5Canvas* apercu = nullptr;      // 32x32 : aperçu agrandi sur la page, et décodage des images reçues
 inline uint8_t* fbRecu = nullptr;       // dernière image reçue (3072 octets)
 inline bool recuValide = false;
-inline uint32_t crcDepose = 0; inline bool rafraichir = true;
+inline bool rafraichir = true;
 inline uint32_t tImage = 0; inline int decal = 0; inline int cleMinute = -1, cleMeteo = -1000;
 inline int evType = EVL_AUCUN; inline uint32_t evFin = 0;
 inline uint32_t sauveLe = 0; inline bool initFait = false;
@@ -1838,7 +1839,7 @@ inline void jsonRapport(String& o) {
 }
 inline void jsonEtatPlus(String& o) {      // /api/led/etat : l'état d'avant, plus la phase en direct, l'erreur précise et le dernier autotest
   char j[900]; jsonEtat(j, sizeof(j)); o += j; if (o.endsWith("}")) o.remove(o.length() - 1);
-  char b[64]; snprintf(b, sizeof(b), ",\"phase\":\"%s\",\"code_ble\":%d,\"detail\":\"", NOMS_PHASES[phase % 9], dernierCode); o += b; echapJson(o, detailPhase);
+  char b[64]; snprintf(b, sizeof(b), ",\"phase\":\"%s\",\"code_ble\":%d,\"detail\":\"", NOMS_PHASES[phaseLive % 9], dernierCode); o += b; echapJson(o, detailPhase);
   o += "\",\"erreur\":\""; echapJson(o, erreurDetail); o += "\",\"autotest\":"; jsonRapport(o); o += "}";
 }
 inline void jsonScan(String& o) {
@@ -2099,13 +2100,13 @@ inline const char* texteEtatLive(char* b, size_t nb, uint16_t& ce) {      // l'�
   if (balayage) { ce = C(255, 210, 110); return "Recherche en cours..."; }
   if (etat == LE_CONNEXION) {
     ce = C(255, 210, 110);
-    if (phase == PH_SERVICES) return "Découverte des services...";
-    if (phase == PH_ECRITURE) return "Écriture test...";
+    if (phaseLive == PH_SERVICES) return "Découverte des services...";
+    if (phaseLive == PH_ECRITURE) return "Écriture test...";
     return "Connexion en cours...";
   }
   if (etat == LE_CHERCHE) { ce = C(255, 210, 110); return "Recherche de l'écran..."; }
   if (etat == LE_INTROUVABLE) { ce = C(255, 130, 110); return "Échec"; }
-  if (phase == PH_TROUVE) { ce = C(140, 255, 170); return "Écran trouvé"; }
+  if (phaseLive == PH_TROUVE) { ce = C(140, 255, 170); return "Écran trouvé"; }
   return adrEcran[0] ? "Déconnecté" : "Aucun écran choisi";
 }
 inline void pageLiaison() {
