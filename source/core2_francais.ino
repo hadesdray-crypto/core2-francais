@@ -4618,7 +4618,8 @@ void demarrerReseau() {
 }
 
 // ---------- Programme principal ----------
-extern "C" void mbedtls_platform_set_calloc_free(void* (*calloc_func)(size_t, size_t), void (*free_func)(void*)) __attribute__((weak));
+#include <mbedtls/platform.h>
+#pragma weak mbedtls_platform_set_calloc_free
 extern "C" void heap_caps_malloc_extmem_enable(size_t limit) __attribute__((weak));
 static void* tlsCalloc(size_t n, size_t t) { void* p = heap_caps_calloc(n, t, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); if (!p) p = heap_caps_calloc(n, t, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); return p; }
 static void tlsFree(void* p) { heap_caps_free(p); }
