@@ -29,7 +29,7 @@
 #include "habitat.h"      // 3.1.48 : la pièce de chaque personnage (palettes, habitat automatique) ; en haut du fichier : le préprocesseur d'Arduino place les prototypes avant les types du programme
 #define NB_PERSOS 4      // personnages disponibles : Bulle, Enclume, Savant, Nano (4 emplacements en mémoire)
 
-#define VERSION_PROGRAMME "3.1.61"
+#define VERSION_PROGRAMME "3.1.62"
 #define SOURCE_MAJ "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/version.json"
 #define DEBUT_BIN "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/"
 #define SOURCE_MAJ_TEST "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/version.json"      // canal « test » (par défaut) : publié automatiquement après chaque compilation réussie de la branche corbeau
@@ -2649,9 +2649,12 @@ static const int NB_TUILES = sizeof(TUILES) / sizeof(TUILES[0]);
 static int tuilesVis[24], nbVis = 0;
 static int pasTuiles() { return nbVis > 18 ? 30 : 35; }      // 3.1.51 : au-delà de 6 rangées, les tuiles se resserrent un peu pour tenir à l'écran
 static void listerTuiles() { nbVis = 0; for (int i = 0; i < NB_TUILES && nbVis < 24; i++) if (matVisible || TUILES[i].page != 31) tuilesVis[nbVis++] = i; }      // la Matinale est masquée tant que le réglage est coupé
+#include "globe.h"      // 3.1.62 : le menu Globe
 void dessinerMenu() {
+  if (menuMode) { dessinerGlobe(); return; }
   cadrePage("Menu - tout ce que je sais faire");
   listerTuiles();
+  cv.fillRoundRect(236, 2, 78, 18, 6, C(70, 50, 100)); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString("Globe", 275, 11); cv.setTextDatum(top_left);
   for (int k = 0; k < nbVis; k++) {
     int i = tuilesVis[k]; int c = k % 3, r = k / 3; const int pas = pasTuiles(), h = pas - 3; int x = 6 + c * 104, y = 26 + r * pas;
     cv.fillRoundRect(x, y, 100, h, 8, TUILES[i].coul); cv.drawRoundRect(x, y, 100, h, 8, C(120, 160, 220));
@@ -3674,6 +3677,7 @@ void dessinerPage() {
     default: dessinerWifi(); break;
   }
 }
+void ouvrirTuileGlobe(int i) { page = TUILES[i].page; if (page == 44) sdc::monte = -1; pageRetourPerso = 6; retourSous = 15; if (page == 2) lancerScan(); if (page == 31 && matEtat != 2) matCommande = 1; bip(700, 40); }
 void gererTactilePages(const m5::touch_detail_t& t) {
   bool clic = t.wasPressed();
   int x = t.x, y = t.y;
@@ -3689,8 +3693,10 @@ void gererTactilePages(const m5::touch_detail_t& t) {
   if (page == 41) { toucherFondHistoire(x, y, clic); return; }
   if (page == 44) { sdc::toucher(t); return; }
   if (page == 37) { if (clic) { if (y >= 206) { if (x < 104) { page = 24; bip(700, 40); } } else if (y < 110) jrDecal = max(0, jrDecal - 3); else jrDecal = min(max(0, jrN - 5), jrDecal + 3); } return; }
+  if (page == 6 && menuMode) { globeToucher(t); return; }
   if (page == 6) {
     if (!clic) return;
+    if (y < 22 && x >= 236) { menuMode = 1; prefs.putUChar("menug", menuMode); bip(700, 40); return; }
     listerTuiles();
     for (int k = 0; k < nbVis; k++) { int i = tuilesVis[k]; int c = k % 3, r = k / 3; int tx = 6 + c * 104, ty = 26 + r * pasTuiles(); if (x >= tx && x < tx + 100 && y >= ty && y < ty + pasTuiles() - 3) { page = TUILES[i].page; if (page == 44) sdc::monte = -1; pageRetourPerso = 6; retourSous = 15; if (page == 2) lancerScan(); if (page == 31 && matEtat != 2) matCommande = 1; bip(700, 40); return; } }
     return;
@@ -4220,7 +4226,7 @@ void indicateurDonnees() {      // petit signe discret en bas à gauche
 }
 void demarrerReseau() {
   direct = prefs.getBool("direct", false); presenceOn = prefs.getBool("pres", true); reposNiv = prefs.getUChar("repos", 1); if (reposNiv > 2) reposNiv = 1; wifiToujours = prefs.getBool("wifitj", false); eco = !wifiToujours;      // Wi-Fi à la demande (économie) par défaut
-  cafeCharger(); jeuCharger(); viensCharger(); fluFin = constrain(prefs.getUChar("fluf", 1), 0, 2); vueDessusOn = prefs.getBool("vdessus", false); canalTest = prefs.getBool("canalmaj", true);      // canal de mise à jour : test par défaut
+  cafeCharger(); jeuCharger(); viensCharger(); menuMode = prefs.getUChar("menug", 0); if (menuMode > 2) menuMode = 0; fluFin = constrain(prefs.getUChar("fluf", 1), 0, 2); vueDessusOn = prefs.getBool("vdessus", false); canalTest = prefs.getBool("canalmaj", true);      // canal de mise à jour : test par défaut
   ecoForte = prefs.getUChar("econiv", 1) != 0; matVisible = prefs.getBool("matvis", false);
   WiFi.setHostname("core2-francais");
   WiFi.setAutoReconnect(true); WiFi.persistent(false);
