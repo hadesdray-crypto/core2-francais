@@ -1,6 +1,6 @@
 {
-    "version": "3.1.53",
-    "bin": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/firmware/core2_francais.bin?v=77ba353edd31",
+    "version": "3.1.54",
+    "bin": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/firmware/core2_francais.bin?v=6bb680c87807",
     "changes": [
         "3.1.54 : ÉCRAN LED REFAIT ET CARTE SD. Page Écran LED en trois onglets. Liaison : Chercher liste tout ce que le Core2 voit en Bluetooth (écrans LED en vert, force du signal), on touche son écran puis Se connecter ; Déconnecter, Oublier, et un message qui explique pourquoi rien n'est trouvé (écran gardé par le téléphone, etc.). Modes : 18 choix avec aperçu : horloge, météo, compagnon (le personnage du Core2 en petit : Bulle, Enclume dont le dos prend feu, le Savant et son portail, Nano en grains, et l'œuf), texte (re-toucher change le message), image, dessin, son (le micro fait danser l'écran), bille (on penche le Core2), feu, pluie, couleurs, étoiles, psyché, code, plasma, cœur, vagues, éteint. Dessin : grille 32x32 au doigt, 16 couleurs, gomme, remplir, 4 dessins gardés (et copiés sur la carte SD). Nouvelle tuile Carte SD : tous les fichiers et dossiers, place libre, musique MP3 et WAV (la suivante s'enchaîne), textes, images (et envoi sur l'écran LED), dossier Core2 pour s'en servir comme mémoire. Corbeaux : en mode Fronde, on choisit une nourriture dans la barre, on tire en arrière depuis un endroit vide et on lâche : elle part à l'opposé et les corbeaux foncent dessus.",
         "3.1.53 : UN JEU PAR PERSONNAGE ET LA CROISSANCE. Chaque personnage a son jeu, accessible par le bouton Jouer de sa pièce, par le bouton Jouer de la cafétéria et par Jeux > Jeux des personnages. Bulle : Attrape-étoiles, on incline le Core2 pour attraper les étoiles en évitant les gouttes. Enclume : Forge express, on tape en rythme pour forger ; trop vite, il se met en colère et son dos s'enflamme ; on secoue pour le refroidir. Savant : Potion folle, on refait de mémoire la suite de fioles (couleurs et sons), une de plus à chaque niveau ; une erreur et tout explose. Nano : Forme mystère, on devine la forme à moitié cachée parmi trois. Cafétéria : Service, on place les clients puis on glisse le bon plat à chacun avant qu'il s'impatiente, sans asseoir deux ennemis côte à côte. Gagner rend heureux, perdre peut vexer ; la difficulté monte peu à peu ; vibrations et sons ; scores et records notés dans le journal. De plus, en touchant un personnage une bulle montre sa phase, une barre de progression et le temps avant qu'il évolue (et pour Nano, les prochaines formes qu'il saura faire) ; on retrouve cela dans Perso et sur la page web.",
@@ -171,17 +171,17 @@
         "version": "1.1",
         "html": "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/app/index.html"
     },
-    "sha256": "77ba353edd31131667585a4d95e5b08bd31d99b527693affbd436473b8ea64b6",
-    "size": 5547808,
+    "sha256": "6bb680c87807506a2a015cfcb70c9ae73155b15ff1f85b8796aa17f992b44c2e",
+    "size": 5617920,
     "canal": "test",
     "notes": [
-        "Un jeu par personnage, et la croissance de chacun visible",
-        "3.1.53 : UN JEU PAR PERSONNAGE ET LA CROISSANCE. Chaque personnage a son jeu, accessible par le bouton Jouer de sa pièce, par le bouton Jouer de la...",
-        "3.1.52 : L'HEURE ET LA MÉTÉO TOUJOURS À JOUR. Le Core2 relit maintenant son horloge intégrée au démarrage : l'heure est bonne tout de suite, même s..."
+        "3.1.54 : nouveautés",
+        "3.1.54 : ÉCRAN LED REFAIT ET CARTE SD. Page Écran LED en trois onglets. Liaison : Chercher liste tout ce que le Core2 voit en Bluetooth (écrans LED...",
+        "3.1.53 : UN JEU PAR PERSONNAGE ET LA CROISSANCE. Chaque personnage a son jeu, accessible par le bouton Jouer de sa pièce, par le bouton Jouer de la..."
     ],
     "build": {
-        "version": "3.1.53",
-        "run": "46206030630",
-        "commit": "17fb9b2d9eb8"
+        "version": "3.1.54",
+        "run": "46206418825",
+        "commit": "a82f7c72ece1"
     }
 }
