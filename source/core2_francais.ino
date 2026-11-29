@@ -2111,7 +2111,7 @@ void viensLancer() {
   if (c < 4 && conf[c] < SEUIL[c]) { attitude(c == 1 ? ENERVE : PEUR, 2500); dire(c == 1 ? "Non ! Fiche-moi la paix !" : "Pas maintenant... je recule.", 3000); if (!veille) jouer(c == 1 ? S_COLERE : S_PEUR); return; }
   viensDebut = m; viensFin = m + 30000; geste = G_AUCUN; P.porte = false; finDanse = 0; actType = 0; dire(c == 1 ? "Mouais ? Quoi ?" : "Coucou ! Je viens !", 3000); bip(900, 40);
 }
-static void lancerG(Geste g, int ms) { geste = g; debutGeste = millis(); finGeste = millis() + ms; }
+static void lancerG(int g, int ms) { geste = (Geste)g; debutGeste = millis(); finGeste = millis() + ms; }
 static void viensGeste(int g) {      // g : 0 caresse, 1 chatouille, 2 pousse, 3 tient la main, 4 tape sur la vitre ; chacun réagit à sa façon selon sa confiance
   const int c = R.perso; const uint32_t m = millis(); static uint32_t derT[NMAX_PERSOS]; static int insist[NMAX_PERSOS];
   insist[c] = (m - derT[c] < 5000) ? insist[c] + 1 : 1; derT[c] = m; viensFin = max(viensFin, m + 12000); const int cf = conf[c], ins = insist[c];
