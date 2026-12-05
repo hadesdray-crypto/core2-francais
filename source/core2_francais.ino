@@ -1,7 +1,7 @@
 // Core2 français - programme du M5Stack Core2 v1.1, entièrement en français.
 // Personnage : « Bulle », l'âme du boîtier. Naît œuf, grandit, vit dans une boîte en 3D.
 // Modules activables, protection contre les plantages, mise à jour sans câble avec retour arrière.
-#define AVEC_CORBEAU 0      // 3.1.72 : 1 = mode Corbeaux compile (corbeau.h, monde.h, famille.h, nature.h, sons, oeil_pal.h) ; 0 = exclu pour liberer la memoire interne
+#define AVEC_CORBEAU 1      // 3.1.75 : les corbeaux reviennent (leurs gros tableaux sont en PSRAM) ; 3.1.72 : 1 = mode Corbeaux compile (corbeau.h, monde.h, famille.h, nature.h, sons, oeil_pal.h) ; 0 = exclu pour liberer la memoire interne
 #define AVEC_SHARINGAN 0      // 3.1.72 : 1 = Dex des yeux (page 33 : dex.h, dex_textes.h, narr_data.h, sons_pouvoirs.h) ; 0 = exclu
 #include <SD.h>            // 3.1.52 : avant M5Unified, pour que l écran sache dessiner les images de la carte SD
 #include <M5Unified.h>
@@ -33,7 +33,7 @@
 #include "habitat.h"      // 3.1.48 : la pièce de chaque personnage (palettes, habitat automatique) ; en haut du fichier : le préprocesseur d'Arduino place les prototypes avant les types du programme
 #define NB_PERSOS 4      // personnages disponibles : Bulle, Enclume, Savant, Nano (4 emplacements en mémoire)
 
-#define VERSION_PROGRAMME "3.1.74"
+#define VERSION_PROGRAMME "3.1.75"
 #define SOURCE_MAJ "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/version.json"
 #define DEBUT_BIN "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/"
 #define SOURCE_MAJ_TEST "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/version.json"      // canal « test » (par défaut) : publié automatiquement après chaque compilation réussie de la branche corbeau
@@ -4639,7 +4639,7 @@ void demarrerReseau() {
   if (!nbConnus()) modeAcces = true;
   appliquerDirect();
   sntp_set_time_sync_notification_cb(cbSntp);
-  configTzTime("CET-1CEST,M3.5.0,M3.10.0/3", "pool.ntp.org", "time.google.com");
+  configTzTime("CET-1CEST,M3.5.0,M10.5.0/3", "pool.ntp.org", "time.google.com");
   lireHorlogeMaterielle();
 }
 
@@ -4671,7 +4671,11 @@ void setup() {
     prefs.putInt("mmtry", t + 1); modeMajLeger(mmFlag, t + 1);
     delay(500); esp_restart();      // (ne revient pas)
   }
-  chargerReglages(); cof::demarrer(); memPoint("coffre"); chargerFiches(); chargerPerso(); chargerCerveau(); arriveesCharger();      // 3.1.74 : le coffre s'ouvre avant de charger la vie du monde
+  chargerReglages(); cof::demarrer(); memPoint("coffre"); fluReserver();
+#if AVEC_CORBEAU
+  cb::reserver();      // 3.1.75 : les tableaux des corbeaux, en PSRAM, avant tout usage
+#endif
+  chargerFiches(); chargerPerso(); chargerCerveau(); arriveesCharger();      // 3.1.74 : le coffre s'ouvre avant de charger la vie du monde
   majAuto = prefs.getBool("majauto", true); majAutoProchaine = millis() + 30000UL;      // 3.1.70 : première vérification automatique 30 s après le démarrage
   if (prefs.getBool("mmfait", false)) { prefs.putBool("mmfait", false); majAutoProchaine = millis() + 3600000UL; }      // 3.1.71 : on sort d'un démarrage léger : prochaine vérification dans 1 h
   modeLegerRes = prefs.getString("mmres", ""); { String me = prefs.getString("mmerr", ""); if (me.length()) { dernierEchec = me; prefs.putString("mmerr", ""); } }
@@ -4851,7 +4855,7 @@ void loop() {
     if (sntpNouveau) { sntpNouveau = false; ecrireHorlogeMaterielle(); }
     if (!brancheUsb && !rapideActif && m >= rapideProchaine) { rapideActif = true; rapideDebut = m; rapideFin = m + 45000; rapideNtp = false; }      // petite connexion rapide : heure + météo
     if (rapideActif) {
-      if (W.wifiOk && !rapideNtp) { rapideNtp = true; configTzTime("CET-1CEST,M3.5.0,M3.10.0/3", "pool.ntp.org", "time.google.com"); }      // relance la synchro de l'heure maintenant
+      if (W.wifiOk && !rapideNtp) { rapideNtp = true; configTzTime("CET-1CEST,M3.5.0,M10.5.0/3", "pool.ntp.org", "time.google.com"); }      // relance la synchro de l'heure maintenant
       const bool fait = sntpSyncMs >= rapideDebut && sntpSyncMs && W.derniereMeteo >= rapideDebut && W.derniereMeteo;
       if (fait || m > rapideFin || brancheUsb) { rapideActif = false; rapideProchaine = m + (fait ? 3UL * 3600000UL : 30UL * 60000UL); }      // réussi : prochaine dans 3 h ; sinon dans 30 min
     }

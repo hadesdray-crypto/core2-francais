@@ -173,7 +173,7 @@ static void dessiner() {
   if (monte != 1) {
     cv.setFont(&fonts::lgfxJapanGothic_16); cv.setTextColor(C(255, 170, 130)); cv.drawString("Pas de carte SD", 10, 34);
     cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(gris);
-    cv.drawString("Glisse une carte micro SD dans la fente", 10, 62); cv.drawString("sur le côté du Core2 (16 Go au plus,", 10, 78);
+    cv.drawString("Glisse une carte micro SD dans la fente", 10, 62); cv.drawString("sur le côté du Core2 (32 Go au plus,", 10, 78);
     cv.drawString("formatée en FAT32), puis Réessayer.", 10, 94);
     cv.drawString("La prise USB du Core2 ne lit pas les clés :", 10, 122); cv.drawString("elle sert seulement à le recharger.", 10, 138);
     boutonBas(4, 78, "Retour", C(52, 56, 96)); boutonBas(196, 120, "Réessayer", C(50, 130, 80)); pousser(); return;

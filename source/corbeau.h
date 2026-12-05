@@ -219,7 +219,7 @@ static inline void hmix(uint32_t v) { hAcc = (hAcc ^ v) * 16777619u; }
 struct Cmd { uint8_t t, r; uint16_t c; int16_t a[6]; };      // 16 octets : t 1 triangle, 2 disque, 3 ellipse pleine, 4 ligne, 5 contour d'ellipse
 static const int CMDMAX = 4096;
 static Cmd* cmdB = nullptr; static int cmdN = 0, cmdMax = 0; static bool cmdOvf = false, recOn = false;
-static int cmdD[NENT + 3], cmdF[NENT + 3];      // debut et fin de chaque element (et des trois groupes : nuee, plumes, eclats) dans cmdB
+static int *cmdD = nullptr, *cmdF = nullptr;      // debut et fin de chaque element (et des trois groupes : nuee, plumes, eclats) dans cmdB
 static const int SL_MI = NENT, SL_PL = NENT + 1, SL_FX = NENT + 2;
 static inline void cmdPush(uint8_t t, uint16_t c, int a0, int a1, int a2, int a3, int a4 = 0, int a5 = 0) {
   if (!recOn) return;
@@ -848,17 +848,17 @@ struct Obj { bool actif; uint8_t type; float x, y, vy, t; bool repos; int8_t res
 struct Plume { float x, y, vx, vy, rot, vr, vie, dur; bool actif; };
 struct Eclat { float x, y, t, dur, taille; bool actif; };
 
-static Corbeau cr[NCB];
+static Corbeau* cr = nullptr;      // 3.1.75 : les gros tableaux des corbeaux vivent en PSRAM (voir cb::reserver, à la fin du fichier)
 static bool natAile(int k); static bool natPatte(int k); static int natSurplus(); static uint8_t natSante(int k);      // nature.h (3.1.41)
 namespace mo { static bool partir(Corbeau& c); }
 struct VisiteGP { uint8_t ph; float t, dur, sx, sy, ex, ey, th, choc, tCl, cl, tCri, ouv, sc, dy, tChoc; int8_t k, n, nf, mir; bool jeune, impact, cri;
   float px, py, ps, dvv, pit, pk, x0, y0, s0, dv0, p0, ix[3], iy[3]; float fx0, fy0, ha0, hb0; int8_t fis; bool perche; uint32_t gr; };      // px..pit : position, taille, orientation actuelles ; x0..p0 : départ de la sortie ; ix, iy : points d'impact (fissures)      // visite d'un corbeau devant l'écran
 static VisiteGP GP; static Corbeau vcb; static float gVisGP = 60.0f; static uint32_t tToucher = 0;
 static Obj ob[NOB];
-static Plume pl[NPART];
-static Eclat fx[NFX];
-static Rect nouv[NENT], anc[NENT];
-static Rect liste[96]; static int nListe = 0;
+static Plume* pl = nullptr;
+static Eclat* fx = nullptr;
+static Rect *nouv = nullptr, *anc = nullptr;
+static Rect* liste = nullptr; static int nListe = 0;
 
 // ---------- visiteur mystérieux : silhouette de dos sur la grosse branche, entourée d'une nuée ----------
 enum { V_RIEN = 0, V_NUEE, V_PRESENT };
@@ -868,7 +868,7 @@ static float gVisite = 60.0f;                 // délai avant la prochaine appar
 static float tAnim = 0.0f;                    // temps de l'image en cours (le même pour les deux passes de dessin)
 struct Mini { float x, y, a, r, w, ph, vie, vx, vy; uint8_t mode; bool actif; };      // petit corbeau de la nuée : mode 1 = tourbillon, 2 = envol
 static const int NMINI = 18;
-static Mini mini[NMINI];
+static Mini* mini = nullptr;
 struct ObjM { bool actif; uint8_t type; float u, t; };      // objet posé dans la paume
 struct Main_ { bool actif, gauche; float x, y, ext, tx, ty, tPose, vit, tRec; float sp[5], cu[5]; uint8_t pose; ObjM om[3];
   float tHold, la; bool lok; float vx, vy, tilt, tiltV, exs, resp;      // poignet : vitesse, inclinaison (inertie), bout de manche qui glisse, respiration
@@ -1163,7 +1163,7 @@ static void deuxAiles(M5Canvas& g, const Rep& R_, const Aile& pose, float wl, ui
   else { aile(g, R_, bPu, bPv, pP, wP, col, 1.0f); aile(g, R_, bQu, bQv, pQ, wQ, col, -1.0f); }
 }
 
-static float tCs[15][14], tSn[15][14]; static bool tTrigOk = false;      // cosinus et sinus des sommets du corps et de la poitrine (6 à 14 sommets), calculés une seule fois : mêmes valeurs qu'avant, sans recalcul à chaque image
+static float (*tCs)[14] = nullptr, (*tSn)[14] = nullptr; static bool tTrigOk = false;      // cosinus et sinus des sommets du corps et de la poitrine (6 à 14 sommets), calculés une seule fois : mêmes valeurs qu'avant, sans recalcul à chaque image
 static void initTrig() { for (int n = 6; n <= 14; n++) for (int i = 0; i < n; i++) { const float a = i * (6.2832f / (float)n); tCs[n][i] = cosf(a); tSn[n][i] = sinf(a); } tTrigOk = true; }
 static void dessinerCorbeau(M5Canvas& g, const Corbeau& c) {
   if (!tTrigOk) initTrig();
@@ -2954,7 +2954,7 @@ static void dessinerEclair(M5Canvas& g) {      // éclair rouge lointain, très 
 static void dessinerFiche(M5Canvas& g);
 static const int E0 = NCB + NOB + 14;      // premiers rectangles supplémentaires : plumes (2), petits corbeaux (3), éclats (1), puis 6 morceaux du décor animé du monde
 static const int EG_PL = NCB + NOB, EG_FX = NCB + NOB + 1, EG_MI = NCB + NOB + 4, EG_DYN = E0 + 6;
-static bool chg[NENT], dr[NENT]; static uint32_t hsh[NENT], hshAnc[NENT];      // chg : l'élément a changé depuis l'image précédente ; dr : il faut le dessiner ; hsh : empreinte de son dessin
+static bool chg[NENT], dr[NENT]; static uint32_t *hsh = nullptr, *hshAnc = nullptr;      // chg : l'élément a changé depuis l'image précédente ; dr : il faut le dessiner ; hsh : empreinte de son dessin
 static inline bool hachable(int e) { return e < NCB + NOB || e == NCB + NOB + 3 || e == NCB + NOB + 5 || e == NCB + NOB + 7 || e == NCB + NOB + 9 || e == NCB + NOB + 10 || e == NCB + NOB + 2 || e >= EG_DYN; }      // éléments dont deux images identiques sont reconnues par l'empreinte (les autres sont toujours redessinés)
 static inline Rect rVide() { Rect r; r.x0 = 9997; r.y0 = 9997; r.x1 = -9996; r.y1 = -9996; return r; }
 static inline int aireR(const Rect& r) { return (r.x1 - r.x0) * (r.y1 - r.y0); }
@@ -3656,7 +3656,7 @@ static void chargerPas() {
       else fondOk = true;
     } break;
     case 11: {
-  memset(cr, 0, sizeof(cr)); memset(ob, 0, sizeof(ob)); memset(pl, 0, sizeof(pl)); memset(fx, 0, sizeof(fx)); memset(anc, 0, sizeof(anc)); memset(dernierSon, 0, sizeof(dernierSon));
+  memset(cr, 0, sizeof(Corbeau) * NCB); memset(ob, 0, sizeof(ob)); memset(pl, 0, sizeof(Plume) * NPART); memset(fx, 0, sizeof(Eclat) * NFX); memset(anc, 0, sizeof(Rect) * NENT); memset(dernierSon, 0, sizeof(dernierSon));
   static const float tailles[NCB] = {1.42f, 1.26f, 1.19f, 1.34f, 1.23f, 1.30f, 1.28f, 1.21f, 0.62f};      // adulte posé ≈ 1/6 de la hauteur de l'arbre (~31 unités pour ~185) ; le petit est plus petit
   for (int k = 0; k < NCB; k++) initCorbeau(cr[k], tailles[k] * tailleF());
   cr[0].d = -1; cr[1].d = 1; cr[2].d = 1; placer(cr[0], 3); placer(cr[1], 1); placer(cr[2], 4);
@@ -3664,7 +3664,7 @@ static void chargerPas() {
   nat::init();      // nature.h : sante, cicatrices, steles, reglages (avant fam::init pour que les rangs tiennent compte des disparus)
   fam::init();      // famille.h : la colonie (traits, rôles, rangs, perchoirs attitrés) est relue de la mémoire
   chargerNoms(); FI.k = -1; tapK = -1; pendOn = false; visType = -1;
-  gCalme = 0; memset(&V, 0, sizeof(V)); memset(mini, 0, sizeof(mini)); memset(proj, 0, sizeof(proj)); memset(&H, 0, sizeof(H)); memset(BRAIS, 0, sizeof(BRAIS)); tBraise = 0.0f; memset(&VS, 0, sizeof(VS)); memset(&FR, 0, sizeof(FR)); memset(&D, 0, sizeof(D));
+  gCalme = 0; memset(&V, 0, sizeof(V)); memset(mini, 0, sizeof(Mini) * NMINI); memset(proj, 0, sizeof(proj)); memset(&H, 0, sizeof(H)); memset(BRAIS, 0, sizeof(BRAIS)); tBraise = 0.0f; memset(&VS, 0, sizeof(VS)); memset(&FR, 0, sizeof(FR)); memset(&D, 0, sizeof(D));
   appelOn = false; modeCb = 0; choixL = 0; appelSub = 0; tpCible = 0; gVisite = delaiVisite(true); tAnim = millis() * 0.001f;
   for (int k = 3; k < NAD; k++) { cr[k].etat = E_DEHORS; cr[k].visible = false; cr[k].t = 0; cr[k].tfin = (k == 3) ? 1.2f : 3.0f + 3.0f * (k - 3); }
   cr[PC].etat = E_OFF; cr[PC].visible = false;
@@ -4127,6 +4127,19 @@ static void toucher(const m5::touch_detail_t& t) {
   if (t.wasReleased()) { if (tpCible && !tpFait) { if (tpCible == 1) gerbe(); else if (D.type != 7) lacher(choix, tpX); } tpCible = 0; relache(); }
   if (t.wasPressed()) { if (!nat::toucher(t.x, t.y)) appui(t.x, t.y); }      // un toucher sur un predateur le fait fuir
   else if (t.isPressed()) glisse(t.x, t.y);
+}
+
+// 3.1.75 : les gros tableaux des corbeaux sont en PSRAM (environ 10 Ko de mémoire rapide rendus) : réservés une seule fois, au démarrage, avant tout usage.
+static void* reserverBloc(size_t n) { void* p = ps_calloc(1, n); if (!p) p = calloc(1, n); return p; }
+static void reserver() {
+  if (cr) return;
+  cr = (Corbeau*)reserverBloc(sizeof(Corbeau) * NCB); pl = (Plume*)reserverBloc(sizeof(Plume) * NPART); fx = (Eclat*)reserverBloc(sizeof(Eclat) * NFX);
+  nouv = (Rect*)reserverBloc(sizeof(Rect) * NENT); anc = (Rect*)reserverBloc(sizeof(Rect) * NENT); liste = (Rect*)reserverBloc(sizeof(Rect) * 96);
+  mini = (Mini*)reserverBloc(sizeof(Mini) * NMINI); tCs = (float (*)[14])reserverBloc(sizeof(float) * 15 * 14); tSn = (float (*)[14])reserverBloc(sizeof(float) * 15 * 14);
+  hsh = (uint32_t*)reserverBloc(sizeof(uint32_t) * NENT); hshAnc = (uint32_t*)reserverBloc(sizeof(uint32_t) * NENT);
+  cmdD = (int*)reserverBloc(sizeof(int) * (NENT + 3)); cmdF = (int*)reserverBloc(sizeof(int) * (NENT + 3));
+  mo::gout = (mo::Goutte*)reserverBloc(sizeof(mo::Goutte) * 14); mo::rt = (mo::Rt*)reserverBloc(sizeof(mo::Rt) * NCB);
+  fam::mis = (fam::Mis*)reserverBloc(sizeof(fam::Mis) * fam::NM);
 }
 
 }  // namespace cb

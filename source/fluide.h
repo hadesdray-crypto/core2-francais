@@ -14,7 +14,8 @@ void jetsEnergie(int cx, int yBase, float haut, int n, float ecartX);
 static uint8_t fluFin = 1;      // 0 fin, 1 normal, 2 léger (clé mémoire fluf)
 static float fluAuto = 1.0f;    // 0,45 à 1 : réduction automatique du nombre de grains
 static int fluNPrev = 0;
-static float fpx[NP_FLU], fpy[NP_FLU], fpz[NP_FLU], fvx[NP_FLU], fvy[NP_FLU];     // position (en unités de corps), profondeur, vitesse de chaque grain
+static float *fpx = nullptr, *fpy = nullptr, *fpz = nullptr, *fvx = nullptr, *fvy = nullptr;     // position (en unités de corps), profondeur, vitesse de chaque grain
+static void fluReserver() { if (fpx) return; float* p = (float*)ps_calloc(5 * NP_FLU, sizeof(float)); if (!p) p = (float*)calloc(5 * NP_FLU, sizeof(float)); if (!p) return; fpx = p; fpy = p + NP_FLU; fpz = p + 2 * NP_FLU; fvx = p + 3 * NP_FLU; fvy = p + 4 * NP_FLU; }      // 3.1.75 : les grains de Nano en PSRAM (2,2 Ko de mémoire rapide rendus), réservés au démarrage
 static bool fluPret = false;
 static uint32_t fluT0 = 0;
 static float fluDir = 1.0f, fluSon = 0.0f, fluSlosh = 0.0f, fluVit = 0.9f, fluEcart = 1.1f;

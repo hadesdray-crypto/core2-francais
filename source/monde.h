@@ -337,7 +337,7 @@ static const int NHALO = 4;
 static Halo halo[NHALO];
 struct Goutte { bool on; float x, y, vx, vy, t; };
 static Onde onde[4];
-static Goutte gout[14];
+static Goutte* gout = nullptr;      // 3.1.75 : en PSRAM (cb::reserver)
 static void spawnOnde(float x, float y) { for (int i = 0; i < 4; i++) if (!onde[i].on) { onde[i].on = true; onde[i].x = x; onde[i].y = y; onde[i].t = 0; return; } }
 static void spawnGoutte(float x, float y, float vx, float vy) { for (int i = 0; i < 14; i++) if (!gout[i].on) { gout[i].on = true; gout[i].x = x; gout[i].y = y; gout[i].vx = vx; gout[i].vy = vy; gout[i].t = 0; return; } }
 static bool vis(float x0, float x1) { return TX(x1) > -12.0f && TX(x0) < 332.0f; }
@@ -447,7 +447,7 @@ static void reculer(int d) {      // pincement à deux doigts : se pincer recule
 struct Rt { uint8_t dest, ph, spot, n, hops, cop, seq, grp; float t, dur, tx, sB, tw, tl; bool away; };      // cop : compagnon + 1 ; seq : prochaine destination + 1 ; grp : vol de groupe (haltes courtes) ; tl : minuteur du duo
 static void liaisonArrivee(Corbeau& c, int idx);
 static void finR(Rt& r) { r.away = false; r.cop = r.seq = r.grp = 0; r.tl = 0.0f; }
-static Rt rt[NCB];
+static Rt* rt = nullptr;      // 3.1.75 : en PSRAM (cb::reserver)
 // ---------- petites betes : escargots, lezards, scarabees (BLOC AG) ----------
 // Au plus 4 betes, une forme ou deux par image : une escargot lent, un lezard qui court par saccades, un scarabee qui trotte. Les corbeaux les reperent (la tete se tourne),
 // vont les chercher, les attrapent et les mangent (energie : bloc J) ; un parent peut les garder pour le petit (bloc Y). Elles reapparaissent apres un delai.
@@ -1322,7 +1322,7 @@ static void maj(float dt) {
   }
 }
 static void reinit() {
-  chargerMon(); beteInit(); tK = -1; tObj = -1; tPh = 0; gTres = rnd(45.0f, 90.0f); memset(rt, 0, sizeof(rt)); memset(onde, 0, sizeof(onde)); memset(gout, 0, sizeof(gout)); memset(halo, 0, sizeof(halo)); memset(&LG, 0, sizeof(LG)); memset(&S, 0, sizeof(S)); gSoc = rnd(5.0f, 9.0f); gLng = rnd(14.0f, 24.0f); tAlertePrec = 0.0f;
+  chargerMon(); beteInit(); tK = -1; tObj = -1; tPh = 0; gTres = rnd(45.0f, 90.0f); memset(rt, 0, sizeof(Rt) * NCB); memset(onde, 0, sizeof(onde)); memset(gout, 0, sizeof(Goutte) * 14); memset(halo, 0, sizeof(halo)); memset(&LG, 0, sizeof(LG)); memset(&S, 0, sizeof(S)); gSoc = rnd(5.0f, 9.0f); gLng = rnd(14.0f, 24.0f); tAlertePrec = 0.0f;
   for (int k = 0; k < NAD; k++) { en[k] = 0.4f; tHer[k] = tJoie[k] = 0.0f; forceK[k] = 0; sBase[k] = cr[k].s; }
   for (int k = 0; k < NAD; k++) rang[k] = (int8_t)k;
   for (int k = NAD - 1; k > 0; k--) { int j = random(k + 1); int8_t q = rang[k]; rang[k] = rang[j]; rang[j] = q; }
@@ -1330,6 +1330,6 @@ static void reinit() {
   reculLent = false; tReculRe = 0.0f; suiviRet = -1; cm = CM_NON; cmFin = false; suivi = -1; lpBird = -1; cz = ZN; cxx = 160.0f; cyy = 128.0f; czv = cxv = cyv = 0.0f;
   gLarge = rnd(40.0f, 70.0f); gTrip = rnd(10.0f, 20.0f); tMonde = 0.0f;
 }
-static void fermerMonde(bool garder = false) { tresFlush(); tK = -1; tObj = -1; if (garder) { pret = false; tentee = false; } else { libererSprites(); tentee = false; } cm = CM_NON; cmFin = false; suivi = -1; memset(rt, 0, sizeof(rt)); memset(halo, 0, sizeof(halo)); memset(&LG, 0, sizeof(LG)); }
+static void fermerMonde(bool garder = false) { tresFlush(); tK = -1; tObj = -1; if (garder) { pret = false; tentee = false; } else { libererSprites(); tentee = false; } cm = CM_NON; cmFin = false; suivi = -1; memset(rt, 0, sizeof(Rt) * NCB); memset(halo, 0, sizeof(halo)); memset(&LG, 0, sizeof(LG)); }
 
 }  // namespace mo

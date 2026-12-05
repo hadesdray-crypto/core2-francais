@@ -7,7 +7,7 @@
 
 namespace cofsd {
 
-static uint32_t tSuivant = 0, tMontage = 0, tCopie = 0, tChron = 0, serieCopiee = 0, serieDebut = 0;
+static uint32_t tSuivant = 0, tMontage = 0, tCopie = 0, serieCopiee = 0, serieDebut = 0, tailleMo = 0;
 static bool demande = false, copieFaite = false;
 static int etape = 0;                         // 0 repos, 1 copie des fichiers en cours
 static std::vector<String> aCopier; static String dossier;
@@ -30,6 +30,7 @@ static bool preparerDossiers() {
     File f = SD.open("/Core2/Monde/LISEZ-MOI.txt", FILE_WRITE);
     if (f) { f.print("LE MONDE DU CORE2\n\nCe dossier est tenu par le Core2 lui-meme.\n\nchronique.txt : toutes les lignes du journal depuis le debut, pour toujours.\nSauvegardes : une copie du monde par jour (personnages, sacs, relations, Fondateurs, corbeaux).\n\nNe rien effacer ici : c'est la memoire longue du monde.\nSans la carte, le Core2 continue de vivre : tout est aussi dans sa memoire interne.\n"); f.close(); }
   }
+  tailleMo = (uint32_t)(SD.cardSize() / 1048576ULL);
   char j[16]; if (!dateDuJour(j, sizeof(j), "%Y-%m-%d")) strcpy(j, "sans-date");
   dossier = String("/Core2/Monde/Sauvegardes/") + j;
   return SD.exists(dossier.c_str()) || SD.mkdir(dossier.c_str());
@@ -71,6 +72,9 @@ static void ecrireResume() {
   f.close();
 }
 
+// 3.1.75 : la carte est refermée après usage (3 Ko de mémoire rapide rendus), sauf si la page Carte SD est ouverte ou qu'une musique joue
+static void ranger() { if (sdc::monte == 1 && page != 44 && libre()) { SD.end(); sdc::monte = -1; tMontage = 0; } }
+
 // appelée à chaque tour de la boucle principale
 static void tick() {
   if (!cof::ok) return;
@@ -84,18 +88,17 @@ static void tick() {
     }
     if (!dateDuJour(derniere, sizeof(derniere), "%d/%m/%Y %H:%M")) strcpy(derniere, "sans date");
     ecrireResume(); serieCopiee = serieDebut; tCopie = m | 1; copieFaite = true; nbCopies++; etape = 0; demande = false; erreurTxt[0] = 0;
-    return;
+    ranger(); return;
   }
   if (!demande) { if (m < 90000UL || (int32_t)(m - tSuivant) < 0) return; }      // on laisse le démarrage se terminer, puis un coup d'œil par minute
   tSuivant = m + 60000UL;
   if (!libre()) return;
-  const bool copieDue = demande || (cof::serie != serieCopiee && (!tCopie || m - tCopie > 3600000UL)) || !copieFaite;
-  const bool chronDue = demande || !tChron || m - tChron > 600000UL;
-  if (!copieDue && !chronDue) return;
+  const bool due = demande || !copieFaite || (cof::serie != serieCopiee && m - tCopie > 3600000UL);      // au démarrage, puis une fois par heure si le monde a changé
+  if (!due) return;
   if (!cartePrete()) { demande = false; return; }
   if (!preparerDossiers()) { panne("dossier impossible sur la carte"); return; }
-  if (chronDue) { tChron = m | 1; if (!envoyerChronique()) { panne("chronique impossible sur la carte"); return; } }
-  if (copieDue) { serieDebut = cof::serie; lister(); etape = 1; } else demande = false;
+  if (!envoyerChronique()) { panne("chronique impossible sur la carte"); return; }      // la chronique part avec la copie
+  serieDebut = cof::serie; lister(); etape = 1;
 }
 
 // état du coffre pour la page web et les essais : /api/coffre  (?archiver=1 : copie sur la carte tout de suite)
@@ -111,7 +114,7 @@ static String api() {
   nvs_stats_t st;
   if (nvs_get_stats(NULL, &st) == ESP_OK) { d["reglages"]["utilise"] = (uint32_t)st.used_entries; d["reglages"]["libre"] = (uint32_t)st.free_entries; d["reglages"]["total"] = (uint32_t)st.total_entries; }
   d["chronique"]["lignesDepuisDemarrage"] = cof::chronLignes; d["chronique"]["enAttente"] = (uint32_t)cof::chronAttente.length(); d["chronique"]["octetsEnvoyesSurCarte"] = chronOctets;
-  d["carteSd"]["montee"] = (sdc::monte == 1); if (sdc::monte == 1) d["carteSd"]["tailleMo"] = (uint32_t)(SD.cardSize() / 1048576ULL);
+  d["carteSd"]["ouverte"] = (sdc::monte == 1); d["carteSd"]["tailleMo"] = tailleMo;
   d["carteSd"]["copies"] = nbCopies; d["carteSd"]["fichiersCopies"] = nbFichiers; d["carteSd"]["derniereCopie"] = derniere; d["carteSd"]["dossier"] = dossier;
   d["carteSd"]["erreurs"] = nbErr; d["carteSd"]["derniereErreur"] = erreurTxt; d["carteSd"]["copieEnCours"] = (etape == 1); d["carteSd"]["copieDemandee"] = demande;
   d["memoireLibre"] = ESP.getFreeHeap(); d["blocInterne"] = grosBloc();

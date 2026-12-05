@@ -291,7 +291,7 @@ static const int NB_NID = 16;                    // brindilles d'un nid fini
 static const float T_SOLO = 45.0f, T_COUVE = 150.0f, T_POUS = 200.0f, T_JEUN = 70.0f, T_VIDE = 120.0f;
 enum { M_RIEN = 0, M_VERS_BRIN, M_PIQUE, M_VERS_NID, M_DEPOSE, M_COUPLE, M_VERS_COUVE, M_NID, M_GARDE, M_NUIT, M_RELAIS, M_OEUF, M_Y_VERS, M_Y_DONNE, M_Y_GARDE, M_Y_VEILLE, M_Y_MENACE, M_Y_ESSAI };      // M_Y_* : missions du parent attitré, des aidants et du petit (bloc Y)
 struct Mis { uint8_t ph, kind, porte; float t, def, tz, dur; };      // mission d'un parent (0 = le mâle, 1 = la femelle) ; kind : 1 brindille, 2 nourriture ; porte : ce qu'il tient au bec ; t avance image par image (pose) ; def : posture de défense (0 à 1)
-static Mis mis[NM];
+static Mis* mis = nullptr;      // 3.1.75 : en PSRAM (cb::reserver)
 struct Par { bool on, go; uint8_t step; float t, sx; bool calin; };      // calin : la parade de couple recommence en cours de cycle (sans changer l'étape de la famille)
 static Par par;
 struct Men { bool on; uint8_t kind; int8_t qui; float x, y, tOff; };      // menace sur le nid : 1 visiteur, 2 main, 3 corbeau étranger, 4 objet lancé
@@ -1099,7 +1099,7 @@ static void init() {
   for (int k = 0; k < NM; k++) { appliquer(cr[k], k); eco[k] = 0.0f; rallie[k] = false; }
   cr[0].s = 1.46f * tailleF(); cr[1].s = 1.34f * tailleF();      // le couple dominant : le mâle un peu plus grand
   for (int k = 0; k < 3; k++) if (foyer[k] >= 0 && cr[k].etat == E_PERCHE) placer(cr[k], foyer[k]);      // les trois premiers sont déjà à leur place
-  memset(mis, 0, sizeof(mis)); memset(&par, 0, sizeof(par)); memset(&men, 0, sizeof(men)); layT = 0.0f; couv = 0.0f; sui = 0; ordre = 0; tChasse = tMen = tCri = 0.0f; tNour = rnd(10.0f, 18.0f);
+  memset(mis, 0, sizeof(Mis) * NM); memset(&par, 0, sizeof(par)); memset(&men, 0, sizeof(men)); layT = 0.0f; couv = 0.0f; sui = 0; ordre = 0; tChasse = tMen = tCri = 0.0f; tNour = rnd(10.0f, 18.0f);
   for (int i = 0; i < 3; i++) { faim[i] = 0.5f; beg[i] = 0.0f; }
   if (S.fph == F_PARADE) S.fph = F_SOLO; ageF = S.age; tBrin = rnd(4.0f, 7.0f); tEuf = rnd(8.0f, 14.0f);
   pend[0].k = pend[1].k = -1; vuV = vuH = vuP = false; vuSec = dernierSecouement; tAlPrec = 0.0f; tMob = 10.0f; tDepl = 0.0f; tRappel = -1.0f;
