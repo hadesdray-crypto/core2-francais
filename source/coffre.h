@@ -125,9 +125,13 @@ static void chronique(const char* qui, const char* texte) {
 static void chroniqueVider() {      // écrit les lignes en attente à la fin du fichier (appelé avec la sauvegarde du journal)
   if (!ok || !chronAttente.length()) return;
   File f = LittleFS.open("/chronique.txt", "a"); if (!f) { noterErreur("chronique", "ouverture"); return; }
-  const size_t avant = f.size(); const size_t n = f.print(chronAttente); f.close();
+  const size_t n = f.print(chronAttente); f.close();
   if (n == chronAttente.length()) chronAttente = ""; else noterErreur("chronique", "ecriture");
-  if (avant + n > 400000UL) { if (LittleFS.exists("/chronique.1")) LittleFS.remove("/chronique.1"); LittleFS.rename("/chronique.txt", "/chronique.1"); }      // très longtemps sans carte SD : on garde les 400 à 800 derniers Ko
+  size_t poids = 0; { File g = LittleFS.open("/chronique.txt", "r"); if (g) { poids = g.size(); g.close(); } }      // 3.1.75 : taille relue sur le fichier refermé (celle d'un fichier tout juste créé n'était pas fiable)
+  if (poids > 400000UL && poids < 8000000UL) {      // très longtemps sans carte SD : on met de côté ; ce qui attend déjà n'est effacé que si la mémoire interne se remplit vraiment (plus de 1,2 Mo)
+    const bool ancien = LittleFS.exists("/chronique.1");
+    if (!ancien || poids > 1200000UL) { if (ancien) LittleFS.remove("/chronique.1"); LittleFS.rename("/chronique.txt", "/chronique.1"); }
+  }
 }
 
 }      // namespace cof
