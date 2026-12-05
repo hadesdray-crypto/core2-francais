@@ -1984,7 +1984,7 @@ inline void essaiWeb() {
   if (serveur.hasArg("sortie")) { sortie = (uint8_t)(serveur.arg("sortie").toInt() & 15); planSauve(); }
   if (serveur.hasArg("methode")) fixerMethode(serveur.arg("methode").toInt());
   String type = serveur.hasArg("type") ? serveur.arg("type") : String("image");
-  String o; o.reserve(2600); char b[200];
+  String o; o.reserve(2600); char b[360];
   auto fin = [&](bool ok, const char* err) { String r = String("{\"ok\":") + (ok ? "true" : "false") + ",\"erreur\":\""; echapJson(r, err ? err : ""); r += "\""; if (o.length()) r += o; r += "}"; serveur.send(200, "application/json; charset=utf-8", r); };
   if (type != "image" && type != "texte" && type != "anim") { fin(false, "type inconnu : image, texte ou anim"); return; }
   if (!preparer()) { fin(false, "mémoire insuffisante"); return; }
