@@ -51,7 +51,7 @@ static const float Y_MOYEN = 200.0f, Y_VIEUX = 1500.0f;      // âges de vie (vi
 static int8_t cvK = -1; static bool cvOn = false; static float tCv = 0.0f, tCvAbs = 0.0f;      // l'œuf attrapé : le corbeau qui le couve, couvaison en cours, temps couvé, temps sans couveur
 static void sauverAdu(bool force) {
   if (!saleAdu) return; if (!force && tSauvAdu < 90.0f) return;
-  ADU.age = (uint16_t)mnf(ageAdu, 65000.0f); prefs.putBytes("cbafne", &ADU, sizeof(ADU)); saleAdu = false; tSauvAdu = 0.0f;
+  ADU.age = (uint16_t)mnf(ageAdu, 65000.0f); memEcrire("cbafne", &ADU, sizeof(ADU)); saleAdu = false; tSauvAdu = 0.0f;
 }
 static float nidMul() { static const float M[3] = {1.8f, 1.0f, 0.55f}; return M[AFR.nidv > 2 ? 1 : AFR.nidv]; }      // rythme de construction du nid
 static int noeufs() { return AFR.naiss == 0 ? 1 : 3; }      // œufs d'une ponte : un seul (un petit visible, jamais caché), trois comme avant en mode libre
@@ -87,7 +87,7 @@ static void sauverY(bool force) {
   if (!pret) return;
   if (force && PE.stade >= 1 && PE.stade <= 2) saleP = true;
   if (!saleP || (!force && tSauvP < 90.0f)) return;
-  PE.age = (uint16_t)mnf(agePous, 60000.0f); prefs.putBytes("cbpet", &PE, sizeof(PE)); saleP = false; tSauvP = 0.0f;
+  PE.age = (uint16_t)mnf(agePous, 60000.0f); memEcrire("cbpet", &PE, sizeof(PE)); saleP = false; tSauvP = 0.0f;
 }
 
 static int8_t& lien(int a, int b) { if (a > b) { int t = a; a = b; b = t; } return S.lien[a * NM - a * (a + 3) / 2 + b - 1]; }
@@ -135,7 +135,7 @@ static void sauver(bool force) {
   if (!pret || !sale) return;
   if (!force && tSauv < 90.0f) return;
   S.age = (uint16_t)mnf(ageF, 60000.0f);
-  prefs.putBytes("cbgrp", &S, sizeof(S)); sale = false; tSauv = 0.0f; chg = 0.0f;
+  memEcrire("cbgrp", &S, sizeof(S)); sale = false; tSauv = 0.0f; chg = 0.0f;
 }
 
 static void sauverTard() { sale = true; if (tSauv < 87.0f) tSauv = 87.0f; }      // 3.1.26 : la sauvegarde des grands moments du nid est ecrite quelques secondes plus tard (jamais en pleine animation) ; quitter() l'ecrit tout de suite
@@ -1093,7 +1093,7 @@ static void tick(float h) {
 
 static void init() {
   bool ok = false;
-  if (prefs.getBytesLength("cbgrp") == sizeof(Sauv)) { prefs.getBytes("cbgrp", &S, sizeof(S)); ok = valide(); }
+  if (memTaille("cbgrp") == sizeof(Sauv)) { memLire("cbgrp", &S, sizeof(S)); ok = valide(); }
   sale = false; if (!ok) { generer(); sale = true; }
   pret = true; calculerFoyers(); chg = 0.0f; tSauv = 0.0f;
   for (int k = 0; k < NM; k++) { appliquer(cr[k], k); eco[k] = 0.0f; rallie[k] = false; }
@@ -1105,11 +1105,11 @@ static void init() {
   pend[0].k = pend[1].k = -1; vuV = vuH = vuP = false; vuSec = dernierSecouement; tAlPrec = 0.0f; tMob = 10.0f; tDepl = 0.0f; tRappel = -1.0f;
   gGrp = rnd(35.0f, 60.0f); gRepos = rnd(70.0f, 110.0f); repos = 0.0f; sent = -1;
   RG.on = prefs.getUChar("cbfam", 1) ? 1 : 0; RG.aide = prefs.getUChar("cbfaid", 1); if (RG.aide > 2) RG.aide = 1; RG.prot = prefs.getUChar("cbfpro", 1); if (RG.prot > 2) RG.prot = 1; RG.vit = prefs.getUChar("cbfvit", 1); if (RG.vit > 2) RG.vit = 1;
-  memset(&PE, 0, sizeof(PE)); if (prefs.getBytesLength("cbpet") == sizeof(Pet)) { prefs.getBytes("cbpet", &PE, sizeof(PE)); if (PE.ver != 1 || PE.stade > 3) memset(&PE, 0, sizeof(PE)); }
+  memset(&PE, 0, sizeof(PE)); if (memTaille("cbpet") == sizeof(Pet)) { memLire("cbpet", &PE, sizeof(PE)); if (PE.ver != 1 || PE.stade > 3) memset(&PE, 0, sizeof(PE)); }
   AFR.naiss = prefs.getUChar("cbafnai", 0); if (AFR.naiss > 1) AFR.naiss = 0; AFR.nuit = prefs.getUChar("cbafnui", 0); if (AFR.nuit > 1) AFR.nuit = 0;
   AFR.couple = prefs.getUChar("cbafcpl", 1) ? 1 : 0; AFR.nidv = prefs.getUChar("cbafnid", 1); if (AFR.nidv > 2) AFR.nidv = 1;
   memset(&ADU, 0, sizeof(ADU)); ageAdu = 0.0f; saleAdu = false; tSauvAdu = 0.0f;
-  if (prefs.getBytesLength("cbafne") == sizeof(Adu)) { prefs.getBytes("cbafne", &ADU, sizeof(ADU)); if (ADU.ver != 1 || ADU.k >= NAD) memset(&ADU, 0, sizeof(ADU)); else ageAdu = (float)ADU.age; }
+  if (memTaille("cbafne") == sizeof(Adu)) { memLire("cbafne", &ADU, sizeof(ADU)); if (ADU.ver != 1 || ADU.k >= NAD) memset(&ADU, 0, sizeof(ADU)); else ageAdu = (float)ADU.age; }
   memset(&RLV, 0, sizeof(RLV)); tRlv = rnd(40.0f, 70.0f); tCalin = rnd(60.0f, 100.0f); cvOn = false; cvK = -1; tCv = tCvAbs = 0.0f;
   saleP = false; restau = false; pNext = pondeur = hostY = -1; hostCible = 0; memset(&ym, 0, sizeof(ym)); memset(rage, 0, sizeof(rage)); memset(tmis, 0, sizeof(tmis));
   faimP = 0.4f; tSoin = 8.0f; tAide = 20.0f; tMenP = 0.0f; tBat = 15.0f; tHost = rnd(60.0f, 110.0f); tSauvP = 0.0f; tCriY = tChaY = 0.0f; tCriP = 4.0f; tEssai = rnd(25.0f, 45.0f); tSurv = 5.0f; tProche = 15.0f;

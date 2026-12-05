@@ -33,7 +33,7 @@
 #include "habitat.h"      // 3.1.48 : la pièce de chaque personnage (palettes, habitat automatique) ; en haut du fichier : le préprocesseur d'Arduino place les prototypes avant les types du programme
 #define NB_PERSOS 4      // personnages disponibles : Bulle, Enclume, Savant, Nano (4 emplacements en mémoire)
 
-#define VERSION_PROGRAMME "3.1.73"
+#define VERSION_PROGRAMME "3.1.74"
 #define SOURCE_MAJ "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/version.json"
 #define DEBUT_BIN "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/"
 #define SOURCE_MAJ_TEST "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/version.json"      // canal « test » (par défaut) : publié automatiquement après chaque compilation réussie de la branche corbeau
@@ -57,6 +57,7 @@ struct Reglages {
   int perso = 0; String reveil = ""; bool objets = true; int habitat = -1;      // habitat : -1 = Auto (la pièce du personnage), 0 à 3 = choix manuel
 } R;
 Preferences prefs;
+#include "coffre.h"      // 3.1.74 : le coffre du monde (gros blocs en fichiers dans la mémoire interne ; la carte SD : coffre_sd.h)
 
 // ---------- Réseaux connus : le Core2 se souvient de 8 réseaux et prend celui qu'il voit le mieux ----------
 #define NB_CONNUS 8
@@ -159,11 +160,11 @@ void chargerFiches() {
   for (int i = 0; i < NB_PERSOS; i++) {
     char k[8]; snprintf(k, sizeof(k), "fiche%d", i);
     fichePardefaut(FI[i], i);
-    if (prefs.getBytesLength(k) == sizeof(Fiche)) { Fiche t; prefs.getBytes(k, &t, sizeof(t)); if ((t.version == 1 || t.version == 2) && !(i >= 2 && t.forme != i)) { if (t.version == 1 && i == 1 && t.r == 190 && t.g == 45 && t.b == 38) { t.r = 40; t.g = 130; t.b = 255; } if (i == 1 && t.r == 40 && t.g == 130 && t.b == 255) { t.r = 220; t.g = 60; t.b = 35; } t.version = 2; FI[i] = t; } }
+    if (memTaille(k) == sizeof(Fiche)) { Fiche t; memLire(k, &t, sizeof(t)); if ((t.version == 1 || t.version == 2) && !(i >= 2 && t.forme != i)) { if (t.version == 1 && i == 1 && t.r == 190 && t.g == 45 && t.b == 38) { t.r = 40; t.g = 130; t.b = 255; } if (i == 1 && t.r == 40 && t.g == 130 && t.b == 255) { t.r = 220; t.g = 60; t.b = 35; } t.version = 2; FI[i] = t; } }
     FI[i].nom[15] = 0;
   }
 }
-void sauverFiche(int i) { char k[8]; snprintf(k, sizeof(k), "fiche%d", i); prefs.putBytes(k, &FI[i], sizeof(Fiche)); }
+void sauverFiche(int i) { char k[8]; snprintf(k, sizeof(k), "fiche%d", i); memEcrire(k, &FI[i], sizeof(Fiche)); }
 int dominant() { int b = 0; for (int i = 1; i < 5; i++) if (FA.carac[i] > FA.carac[b]) b = i; return b; }
 
 // ---------- Petits gestes et paroles ----------
@@ -418,6 +419,7 @@ void sauverPerso() {      // la vie de tous les personnages (celui qu'on voit es
   if (jrSale) sauverJournal(); if (relSale) relSauver();
   invSauver();      // 3.1.67 : les sacs
   noelSauver();     // 3.1.69 : les sacs de Noël
+  fondSauverSiBesoin();      // 3.1.74 : la civilisation aussi
 }
 int phasePrecVie = -1;      // phase vue au dernier tour de vieDuPerso (remis à -1 quand on change de personnage : pas de « je grandis » à tort)
 
@@ -742,7 +744,7 @@ void vieDuPerso() {
     if (P.ageMin >= AGE_MORT && phase() == ANCIEN && !enRenaissance(R.perso)) { renaissance(R.perso); return; }      // il s'éteint de vieillesse : il renaît par le portail
   }
   histoireTick();
-  if (confSale) { static uint32_t ct = 0; if (!ct) ct = m; if (m - ct > 15000) { ct = 0; prefs.putBytes("conf", conf, sizeof(conf)); confSale = false; } }
+  if (confSale) { static uint32_t ct = 0; if (!ct) ct = m; if (m - ct > 15000) { ct = 0; memEcrire("conf", conf, sizeof(conf)); confSale = false; } }
   { static uint32_t prochAct = 0; if (!prochAct) prochAct = m + 60000; if (m > prochAct) { prochAct = m + 50000 + random(60000); if (page == 0 && !cafe && !veille && phase() >= BEBE && geste == G_AUCUN && !P.porte && P.attitude == NORMALE && viensFin < m && m > finDanse && !pr::calme()) lancerActivite(); } }
   arriveesTick();
   for (int j = 0; j < NB_PERSOS; j++) if (renaisT[j] && m - renaisT[j] > 6500) { renaisT[j] = 0; if (renaisSorte[j] != 3 && j != 2 && R.perso == 2 && !cafe && page == 0) changerPieceGlisse(0, j); }      // il rejoint sa pièce
@@ -2231,7 +2233,7 @@ void dessinerCroissance(int j, int x, int y) {      // bulle d'info : phase, bar
   cv.drawString(croissanceDecompte(j), x + 8, y + 30); if (nano) cv.drawString(croissanceForme(j), x + 8, y + 45);
 }
 // ---------- Vie dans les pièces et « Viens ! » (3.1.58) ----------
-void viensCharger() { for (int i = 0; i < NMAX_PERSOS; i++) conf[i] = 30; conf[0] = 40; conf[1] = 15; conf[2] = 35; if (prefs.getBytesLength("conf") == sizeof(conf)) prefs.getBytes("conf", conf, sizeof(conf)); }
+void viensCharger() { for (int i = 0; i < NMAX_PERSOS; i++) conf[i] = 30; conf[0] = 40; conf[1] = 15; conf[2] = 35; if (memTaille("conf") == sizeof(conf)) memLire("conf", conf, sizeof(conf)); }
 static void confAjouter(int c, int d) {      // la confiance monte avec les bons gestes, baisse avec les mauvais ; les étapes sont notées dans le journal
   const int av = conf[c]; conf[c] = (uint8_t)constrain(av + d, 0, 100); confSale = true;
   if (av < 60 && conf[c] >= 60) noterJournal(c, String(FI[c].nom) + " te fait vraiment confiance !");
@@ -3368,7 +3370,7 @@ void dessinerJournal() {
 struct Cerveau { uint16_t jour; uint8_t ex[5]; uint8_t libre; uint16_t jours[14]; uint8_t notes[14]; };
 Cerveau CB;
 uint16_t jourActuel() { struct tm th; if (W.heureValide && getLocalTime(&th, 0)) return (uint16_t)((th.tm_year % 100) * 366 + th.tm_yday + 1); return 1; }
-void chargerCerveau() { memset(&CB, 0, sizeof(CB)); if (prefs.getBytesLength("cerv") == sizeof(Cerveau)) prefs.getBytes("cerv", &CB, sizeof(CB)); }
+void chargerCerveau() { memset(&CB, 0, sizeof(CB)); if (memTaille("cerv") == sizeof(Cerveau)) memLire("cerv", &CB, sizeof(CB)); }
 int noteDuJour(const uint8_t* ex) { int n = 0, s = 0; for (int i = 0; i < 5; i++) if (ex[i]) { n++; s += ex[i]; } return n ? s / n : 0; }
 void noteCerveau(int ex, int score) {
   uint16_t j = jourActuel();
@@ -3378,7 +3380,7 @@ void noteCerveau(int ex, int score) {
     CB.jour = j; memset(CB.ex, 0, 5);
   }
   if (ex >= 0 && ex < 5 && score > CB.ex[ex]) CB.ex[ex] = constrain(score, 1, 100);   // on garde le meilleur du jour
-  prefs.putBytes("cerv", &CB, sizeof(CB));
+  memEcrire("cerv", &CB, sizeof(CB));
 }
 void dessinerSynapse(int cx, int cy, float e, int humeur) {      // un petit cerveau rose, lunettes rondes et blouse blanche
   uint32_t t = millis(); cy += (int)(3 * sinf(t / 500.0f));
@@ -3821,6 +3823,7 @@ static void ajouterMesuresEcran(JsonDocument& d) {
 }
 
 #include "carte_sd.h"      // 3.1.54 : page Carte SD (page 44) : fichiers, musique, images, textes, mémoire
+#include "coffre_sd.h"      // 3.1.74 : chronique et copie datée du monde sur la carte SD, route /api/coffre
 void dessinerPage() {
   switch (page) {
     case 0: dessinerAccueil(); break;
@@ -4490,6 +4493,7 @@ void demarrerServeur() {
   serveur.on("/", HTTP_GET, []() { serveur.send_P(200, "text/html; charset=utf-8", PAGE_WEB); });
   serveur.on("/api/noel", HTTP_GET, []() { autoriserCors(); if (serveur.hasArg("r")) { const int r = serveur.arg("r").toInt(); if (r >= 0 && r <= 2) { noelReglage = (uint8_t)r; prefs.putUChar("noelr", noelReglage); noelT = 0; } } serveur.send(200, "application/json; charset=utf-8", noelApi()); });      // 3.1.69 : état de Noël (?r=0 Auto, 1 Toujours, 2 Jamais)
   serveur.on("/api/inv", HTTP_GET, []() { autoriserCors(); serveur.send(200, "application/json; charset=utf-8", invApi()); });      // 3.1.67 : sacs, visiteurs, compagnons (lecture et essais)
+  serveur.on("/api/coffre", HTTP_GET, []() { autoriserCors(); if (serveur.hasArg("archiver")) cofsd::demande = true; serveur.send(200, "application/json; charset=utf-8", cofsd::api()); });      // 3.1.74 : état du coffre (mémoire interne, réglages, carte SD) ; ?archiver=1 : copie sur la carte tout de suite
   serveur.on("/api/etat", HTTP_GET, []() { autoriserCors(); serveur.send(200, "application/json; charset=utf-8", jsonEtat()); });
   serveur.on("/api/reglages", HTTP_POST, []() {
     autoriserCors(); appliquerReglagesWeb();
@@ -4667,7 +4671,7 @@ void setup() {
     prefs.putInt("mmtry", t + 1); modeMajLeger(mmFlag, t + 1);
     delay(500); esp_restart();      // (ne revient pas)
   }
-  chargerReglages(); chargerFiches(); chargerPerso(); chargerCerveau(); arriveesCharger();
+  chargerReglages(); cof::demarrer(); memPoint("coffre"); chargerFiches(); chargerPerso(); chargerCerveau(); arriveesCharger();      // 3.1.74 : le coffre s'ouvre avant de charger la vie du monde
   majAuto = prefs.getBool("majauto", true); majAutoProchaine = millis() + 30000UL;      // 3.1.70 : première vérification automatique 30 s après le démarrage
   if (prefs.getBool("mmfait", false)) { prefs.putBool("mmfait", false); majAutoProchaine = millis() + 3600000UL; }      // 3.1.71 : on sort d'un démarrage léger : prochaine vérification dans 1 h
   modeLegerRes = prefs.getString("mmres", ""); { String me = prefs.getString("mmerr", ""); if (me.length()) { dernierEchec = me; prefs.putString("mmerr", ""); } }
@@ -4861,6 +4865,7 @@ void loop() {
   serveur.handleClient();
   led::tick(); led::serie();      // écran LED : jamais bloquant (le Bluetooth vit dans sa propre tâche)
   sdc::tick();      // carte SD : la musique suivante quand une piste est finie
+  cofsd::tick();      // 3.1.74 : chronique et copie du monde sur la carte SD (un fichier par tour, jamais pendant une musique)
   validerSiStable(); majAutotest();
   { static uint32_t bCourant = 0, bT0 = 0; const uint32_t dl = millis() - m; if (dl > bCourant) bCourant = dl; if (millis() - bT0 > 5000u) { bT0 = millis(); boucleMsMax = bCourant; bCourant = 0; } transNote(dl); }      // duree du tour de boucle (sans l'attente finale)
   delay(veille ? 40 : ((brancheUsb || (page == 32 && palierEco == 0)) ? (page == 32 && !brancheUsb ? 2 : 1) : (palierEco >= 2 ? 25 : (palierEco == 1 ? 12 : 4))));      // corbeaux en plein régime : attente courte (2 ms sur pile) pour ne pas retarder l'image suivante

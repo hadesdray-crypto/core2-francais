@@ -1683,9 +1683,10 @@ inline void rendre() {      // fabrique l'image du mode courant dans fb, puis la
   tImage = m; publier();
 }
 
-inline void sauverDessin(int s) { uint8_t b[512]; paquer(b); char k[8]; snprintf(k, sizeof(k), "ledd%d", s); prefs.putBytes(k, b, 512); }
-inline bool chargerDessin(int s) { uint8_t b[512]; char k[8]; snprintf(k, sizeof(k), "ledd%d", s); if (prefs.getBytes(k, b, 512) != 512) return false; depaquer(b); dessinSale = true; return true; }
-inline bool dessinGarde(int s) { char k[8]; snprintf(k, sizeof(k), "ledd%d", s); return prefs.isKey(k); }
+static int8_t dessinVu[8] = {-1, -1, -1, -1, -1, -1, -1, -1};      // 3.1.74 : -1 pas encore regardé, 0 absent, 1 gardé (pas de fichier ouvert à chaque image)
+inline void sauverDessin(int s) { uint8_t b[512]; paquer(b); char k[8]; snprintf(k, sizeof(k), "ledd%d", s); memEcrire(k, b, 512); if (s >= 0 && s < 8) dessinVu[s] = 1; }
+inline bool chargerDessin(int s) { uint8_t b[512]; char k[8]; snprintf(k, sizeof(k), "ledd%d", s); if (memLire(k, b, 512) != 512) return false; depaquer(b); dessinSale = true; return true; }
+inline bool dessinGarde(int s) { if (s < 0 || s >= 8) return false; if (dessinVu[s] < 0) { char k[8]; snprintf(k, sizeof(k), "ledd%d", s); dessinVu[s] = memExiste(k) ? 1 : 0; } return dessinVu[s] == 1; }
 bool sdGarderBmp(const uint8_t* rvb);      // carte_sd.h : copie du dessin sur la carte SD (si elle est là)
 
 // appelée à chaque tour de la boucle : ne fait rien tant que l'écran LED n'est ni demandé ni affiché sur le Core2
@@ -1918,7 +1919,7 @@ inline void init() {
   String a = prefs.getString("ledad", ""), n = prefs.getString("ledno", "");
   strncpy(adrEcran, a.c_str(), sizeof(adrEcran) - 1); strncpy(nomEcran, n.c_str(), sizeof(nomEcran) - 1); typeAdr = prefs.getUChar("ledat", 0);
   Serial.end(); Serial.setRxBufferSize(8192); Serial.begin(115200);      // la liaison série reçoit jusqu'à 8 Ko par ligne : tampon agrandi
-  { uint8_t b[512]; if (prefs.getBytes("ledd0", b, 512) == 512) depaquer(b); }      // le dessin en cours (gardé tout seul)
+  { uint8_t b[512]; if (memLire("ledd0", b, 512) == 512) depaquer(b); }      // le dessin en cours (gardé tout seul)
   initFait = true;
   if (voulu) demarrerTache();
 }

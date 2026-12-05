@@ -408,7 +408,7 @@ static bool oeufSecours() {
 static void sauver(bool force) {
   if (!pretN || !sale) return;
   if (!force && tSauvN < 90.0f) return;
-  SV.ver = 1; prefs.putBytes("cbnat", &SV, sizeof(SV)); sale = false; tSauvN = 0.0f;
+  SV.ver = 1; memEcrire("cbnat", &SV, sizeof(SV)); sale = false; tSauvN = 0.0f;
 }
 static void init() {
   RN.pred = prefs.getUChar("cbnpre", 1); if (RN.pred > 2) RN.pred = 1;
@@ -417,7 +417,7 @@ static void init() {
   RN.real = prefs.getUChar("cbnrea", 1) ? 1 : 0; RN.capa = prefs.getUChar("cbncap", 5); if (RN.capa < 3) RN.capa = 3; if (RN.capa > 8) RN.capa = 8;
   RN.mode = prefs.getUChar("cbnmod", 0) ? 1 : 0;
   memset(&SV, 0, sizeof(SV));
-  if (prefs.getBytesLength("cbnat") == sizeof(Sv)) { prefs.getBytes("cbnat", &SV, sizeof(SV)); if (SV.ver != 1) memset(&SV, 0, sizeof(SV)); }
+  if (memTaille("cbnat") == sizeof(Sv)) { memLire("cbnat", &SV, sizeof(SV)); if (SV.ver != 1) memset(&SV, 0, sizeof(SV)); }
   for (int k = 0; k < NCB; k++) { if (SV.sant[k] > 2) SV.sant[k] = 0; SV.cic[k] &= 3; SV.mort[k] = SV.mort[k] ? 1 : 0; tSan[k] = tFaim[k] = tExil[k] = tExilCd[k] = tMal[k] = tTrace[k] = 0.0f; }
   SV.mort[PC] = 0;
   { int vivants = 0; for (int k = 0; k < NAD && k < (int)OP.nb; k++) if (!SV.mort[k]) vivants++; if (vivants < 1) for (int k = 0; k < NAD; k++) SV.mort[k] = 0; }

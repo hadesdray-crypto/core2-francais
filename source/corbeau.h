@@ -970,12 +970,12 @@ static void chargerOeil() {
     uint8_t v = prefs.getUChar("cbeil", 0); oeilActif = ANC[v > 8 ? 0 : v]; prefs.putUChar("cbeil2", oeilActif);
   }
   if (oeilActif > NB_OEILS) oeilActif = 0;
-  if (prefs.getBytesLength("dexcr") == sizeof(OeilCu)) prefs.getBytes("dexcr", &oCu, sizeof(OeilCu));
+  if (memTaille("dexcr") == sizeof(OeilCu)) memLire("dexcr", &oCu, sizeof(OeilCu));
   if (oeilActif == NB_OEILS && !oCu.ok) oeilActif = 0;
   appliquerOeil();
 }
 static void choisirOeil(int a) { oeilActif = (uint8_t)a; prefs.putUChar("cbeil2", oeilActif); appliquerOeil(); }
-static void sauverOeilCu() { prefs.putBytes("dexcr", &oCu, sizeof(OeilCu)); }
+static void sauverOeilCu() { memEcrire("dexcr", &oCu, sizeof(OeilCu)); }
 
 // ---------- sons d'apparition et de disparition : synthèse par code (souffle filtré + claquement + battement d'ailes), 16 kHz ----------
 static uint8_t* sonApp = nullptr; static uint8_t* sonDisp = nullptr; static uint32_t nSonApp = 0, nSonDisp = 0;
@@ -3539,12 +3539,12 @@ static void pincer() {      // pincement à deux doigts : se pincer = dézoom, s
 static char nomC[NCB][9];
 static const char* const NOMS[24] = {"Ombrin", "Kraal", "Nyxel", "Skarn", "Velrik", "Morvane", "Cendre", "Brisk", "Tarvok", "Ylmar", "Nocte", "Gravel", "Ruska", "Doral", "Vesper", "Hexel", "Korvan", "Dusko", "Mirsa", "Talvek", "Orsel", "Brann", "Zorel", "Pelka"};
 static void chargerNoms() {      // noms originaux de 5 à 8 lettres, tous différents ; tirés une fois puis relus de la mémoire (clé cbnoms)
-  bool ok = (prefs.getBytesLength("cbnoms") == sizeof(nomC));
-  if (ok) { prefs.getBytes("cbnoms", nomC, sizeof(nomC)); for (int k = 0; k < NCB; k++) { nomC[k][8] = 0; if (!nomC[k][0]) ok = false; } }
+  bool ok = (memTaille("cbnoms") == sizeof(nomC));
+  if (ok) { memLire("cbnoms", nomC, sizeof(nomC)); for (int k = 0; k < NCB; k++) { nomC[k][8] = 0; if (!nomC[k][0]) ok = false; } }
   if (!ok) {
     bool pris[24]; for (int i = 0; i < 24; i++) pris[i] = false;
     for (int k = 0; k < NCB; k++) { int i; do { i = random(24); } while (pris[i]); pris[i] = true; memset(nomC[k], 0, 9); strncpy(nomC[k], NOMS[i], 8); }
-    prefs.putBytes("cbnoms", nomC, sizeof(nomC));
+    memEcrire("cbnoms", nomC, sizeof(nomC));
   }
 }
 struct FicheT { int8_t k; uint32_t t; };

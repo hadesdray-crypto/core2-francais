@@ -112,13 +112,13 @@ static char invJeuTxt[40] = "";
 
 static int invTotal(int p) { int s = 0; for (int i = 0; i < INV_N; i++) s += invS.q[p][i]; return s; }
 static void invMarquer() { invSale = true; invSaleT = millis(); }
-void invSauver() { if (!invSale) return; prefs.putBytes("invd", &invS, sizeof(invS)); invSale = false; }
+void invSauver() { if (!invSale) return; memEcrire("invd", &invS, sizeof(invS)); invSale = false; }
 static void invInitial() {
   memset(&invS, 0, sizeof(invS)); invS.ver = 1;
   for (int p = 0; p < NB_PERSOS; p++) { invS.q[p][0] = 3; invS.q[p][1] = 1; invS.eq[p] = 255; for (int s = 0; s < 3; s++) invS.dec[p][s] = 255; }
 }
 void invCharger() {
-  if (prefs.getBytesLength("invd") == sizeof(invS)) { prefs.getBytes("invd", &invS, sizeof(invS)); if (invS.ver == 1) return; }
+  if (memTaille("invd") == sizeof(invS)) { memLire("invd", &invS, sizeof(invS)); if (invS.ver == 1) return; }
   invInitial(); invSale = true; invSauver();
 }
 static bool invAjouter(int p, int i, int n = 1) {

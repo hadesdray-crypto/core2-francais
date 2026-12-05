@@ -132,11 +132,12 @@ static void fdSim() {      // une fois par seconde : nouveaux chantiers, amélio
 }
 static void fdSauverMonde() {
   if (!fdTer) return;
-  { uint8_t buf[2 + FD_BMAX * 7]; buf[0] = (uint8_t)(FD.civ & 0xFF); buf[1] = (uint8_t)fbN; memcpy(buf + 2, fb, (size_t)fbN * 7); prefs.putBytes("fondb", buf, 2 + fbN * 7); }
-  { uint8_t cl[(FD_W * FD_H + 7) / 8]; memset(cl, 0, sizeof(cl)); for (int i = 0; i < FD_W * FD_H; i++) if (fdTer[i] & 12) cl[i >> 3] |= (uint8_t)(1 << (i & 7)); prefs.putBytes("fondc", cl, sizeof(cl)); }
-  const int z = FD_ZP[fdZi]; uint8_t v[5] = {1, (uint8_t)fdZi, 0, 0, 0}; const int cx = (fdCamX + 160) / z, cy = (fdCamY + 89) / z; v[2] = (uint8_t)constrain(cx, 0, 255); v[3] = (uint8_t)constrain(cy, 0, 255); prefs.putBytes("fondv", v, 4);
+  { uint8_t buf[2 + FD_BMAX * 7]; buf[0] = (uint8_t)(FD.civ & 0xFF); buf[1] = (uint8_t)fbN; memcpy(buf + 2, fb, (size_t)fbN * 7); memEcrire("fondb", buf, 2 + fbN * 7); }
+  { uint8_t cl[(FD_W * FD_H + 7) / 8]; memset(cl, 0, sizeof(cl)); for (int i = 0; i < FD_W * FD_H; i++) if (fdTer[i] & 12) cl[i >> 3] |= (uint8_t)(1 << (i & 7)); memEcrire("fondc", cl, sizeof(cl)); }
+  const int z = FD_ZP[fdZi]; uint8_t v[5] = {1, (uint8_t)fdZi, 0, 0, 0}; const int cx = (fdCamX + 160) / z, cy = (fdCamY + 89) / z; v[2] = (uint8_t)constrain(cx, 0, 255); v[3] = (uint8_t)constrain(cy, 0, 255); memEcrire("fondv", v, 4);
 }
-static void fondSauver() { prefs.putBytes("fond", &FD, sizeof(FD)); fdSauverMonde(); fdSale = false; fdVueSale = false; fdLastSave = millis(); }
+static void fondSauver() { memEcrire("fond", &FD, sizeof(FD)); fdSauverMonde(); fdSale = false; fdVueSale = false; fdLastSave = millis(); }
+static void fondSauverSiBesoin() { if (fdInit && fdTer && (fdSale || fdVueSale)) fondSauver(); }      // 3.1.74 : appelée avec la sauvegarde des personnages (redémarrage, mise à jour, pile vide)
 static void fdClampCam() { const int z = FD_ZP[fdZi], mw = FD_W * z, mh = FD_H * z; fdCamX = mw <= 320 ? -(320 - mw) / 2 : constrain(fdCamX, 0, mw - 320); fdCamY = mh <= 178 ? -(178 - mh) / 2 : constrain(fdCamY, 0, mh - 178); }
 static void fdCenter(float cx, float cy) { const int z = FD_ZP[fdZi]; fdCamX = (int)(cx * z - 160); fdCamY = (int)(cy * z - 89); fdClampCam(); }
 static void fdZoom(int d) {
@@ -150,13 +151,13 @@ static void fdNouveauMonde() {
 static void fdChargerMonde() {
   if (!fdAlloc()) return;
   fdGenTer(); fbN = 0;
-  { uint8_t cl[(FD_W * FD_H + 7) / 8]; if (prefs.getBytesLength("fondc") == sizeof(cl)) { prefs.getBytes("fondc", cl, sizeof(cl)); for (int i = 0; i < FD_W * FD_H; i++) if (cl[i >> 3] & (1 << (i & 7))) { uint8_t& c = fdTer[i]; if ((c & 3) == 2) c |= 4; else if ((c & 3) == 0) c = 2 | 8; } } }
-  { uint8_t buf[2 + FD_BMAX * 7]; const size_t L = prefs.getBytesLength("fondb");
-  if (L >= 2 && L <= sizeof(buf)) { prefs.getBytes("fondb", buf, L); const int n = buf[1]; if (buf[0] == (uint8_t)(FD.civ & 0xFF) && n <= FD_BMAX && L == (size_t)(2 + n * 7)) { memcpy(fb, buf + 2, (size_t)n * 7); fbN = n; for (int i = 0; i < fbN; i++) { if (fb[i].t >= FD_TNB || fb[i].x >= FD_W || fb[i].y >= FD_H) { fbN = 0; break; } if (fb[i].par != 255 && fb[i].par >= fbN) fb[i].par = 255; } } } }
+  { uint8_t cl[(FD_W * FD_H + 7) / 8]; if (memTaille("fondc") == sizeof(cl)) { memLire("fondc", cl, sizeof(cl)); for (int i = 0; i < FD_W * FD_H; i++) if (cl[i >> 3] & (1 << (i & 7))) { uint8_t& c = fdTer[i]; if ((c & 3) == 2) c |= 4; else if ((c & 3) == 0) c = 2 | 8; } } }
+  { uint8_t buf[2 + FD_BMAX * 7]; const size_t L = memTaille("fondb");
+  if (L >= 2 && L <= sizeof(buf)) { memLire("fondb", buf, L); const int n = buf[1]; if (buf[0] == (uint8_t)(FD.civ & 0xFF) && n <= FD_BMAX && L == (size_t)(2 + n * 7)) { memcpy(fb, buf + 2, (size_t)n * 7); fbN = n; for (int i = 0; i < fbN; i++) { if (fb[i].t >= FD_TNB || fb[i].x >= FD_W || fb[i].y >= FD_H) { fbN = 0; break; } if (fb[i].par != 255 && fb[i].par >= fbN) fb[i].par = 255; } } } }
   fdV_init(); fdZi = 0; fdCenter(FD_CX + 0.5f, FD_CY + 0.5f);
-  uint8_t v[5]; if (prefs.getBytesLength("fondv") == 4) { prefs.getBytes("fondv", v, 4); if (v[0] == 1 && v[1] < 4) { fdZi = v[1]; fdCenter(v[2] + 0.5f, v[3] + 0.5f); } }
+  uint8_t v[5]; if (memTaille("fondv") == 4) { memLire("fondv", v, 4); if (v[0] == 1 && v[1] < 4) { fdZi = v[1]; fdCenter(v[2] + 0.5f, v[3] + 0.5f); } }
 }
-static void fondCharger() { FondS t; if (prefs.getBytesLength("fond") == sizeof(FondS)) { prefs.getBytes("fond", &t, sizeof(t)); if (t.ver == 1) FD = t; } if (FD.vit > 4) FD.vit = 1; }
+static void fondCharger() { FondS t; if (memTaille("fond") == sizeof(FondS)) { memLire("fond", &t, sizeof(t)); if (t.ver == 1) FD = t; } if (FD.vit > 4) FD.vit = 1; }
 static void fondAgeSuivant(bool vis) {
   if (FD.age >= 9) { FD.civ++; FD.age = 0; FD.hist = 0; FD.pop = 6; FD.mem = 0; fondNote(String("La fusée décolle ! Civilisation ") + FD.civ + " : tout recommence."); fdNouv = true; if (vis) { fdLancT = millis(); fdFoc = true; if (!veille) jouer(S_PORTAIL); } }
   else { FD.age++; FD.hist |= (1 << FD.age); fondNote(FD_TXT[FD.age]); if (vis && !veille) bip(900 + FD.age * 60, 80); }

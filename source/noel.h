@@ -47,9 +47,9 @@ static uint16_t nlCoulRar(int r) { return r >= 2 ? C(255, 210, 80) : (r == 1 ? C
 void noelCharger() {
   noelReglage = prefs.getUChar("noelr", 0); if (noelReglage > 2) noelReglage = 0;
   memset(&nlS, 0, sizeof(nlS)); nlS.ver = 1;
-  if (prefs.getBytesLength("noels") == sizeof(nlS)) { NlSave t; prefs.getBytes("noels", &t, sizeof(t)); if (t.ver == 1) nlS = t; }
+  if (memTaille("noels") == sizeof(nlS)) { NlSave t; memLire("noels", &t, sizeof(t)); if (t.ver == 1) nlS = t; }
 }
-void noelSauver() { if (!nlSale) return; prefs.putBytes("noels", &nlS, sizeof(nlS)); nlSale = false; }
+void noelSauver() { if (!nlSale) return; memEcrire("noels", &nlS, sizeof(nlS)); nlSale = false; }
 static int nlTotal(int p) { int s = 0; for (int i = 0; i < NL_N; i++) s += nlS.q[p][i]; return s; }
 static bool nlAjouter(int p, int i, int n = 1) {
   if (p < 0 || p >= NB_PERSOS || i < 0 || i >= NL_N) return false;

@@ -33,9 +33,9 @@ static void teinteRVB(float h, float& r, float& g, float& b) {      // teinte 0.
   r *= 255; g *= 255; b *= 255;
 }
 static inline void appliquerOeil() {}
-static void chargerOeil() { if (prefs.getBytesLength("dexcr") == sizeof(OeilCu)) prefs.getBytes("dexcr", &oCu, sizeof(OeilCu)); }
+static void chargerOeil() { if (memTaille("dexcr") == sizeof(OeilCu)) memLire("dexcr", &oCu, sizeof(OeilCu)); }
 static inline void choisirOeil(int) {}
-static void sauverOeilCu() { prefs.putBytes("dexcr", &oCu, sizeof(OeilCu)); }
+static void sauverOeilCu() { memEcrire("dexcr", &oCu, sizeof(OeilCu)); }
 static void vitesseEcran(bool rapide) {      // vitesse d'ecriture du bus de l'ecran : 40 MHz (d'usine) ou 80 MHz
   auto* p = M5.Display.getPanel(); if (!p) return;
   auto* b = p->getBus(); if (!b) return;

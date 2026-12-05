@@ -10,16 +10,20 @@ static Perso PSL[NMAX_PERSOS];
 // ---------- journal commun ----------
 #define JR_N 60
 #define JR_L 56
-static char jr[JR_N][JR_L];            // jr[i][0] = numéro du personnage ('0'..), puis le texte
+static char (*jr)[JR_L] = nullptr;      // jr[i][0] = numéro du personnage ('0'..), puis le texte ; 3.1.74 : en PSRAM (3,4 Ko de mémoire rapide rendus)
+#define JR_OCTETS ((size_t)JR_N * JR_L)
+static bool jrPret() { if (!jr) { jr = (char (*)[JR_L])ps_calloc(JR_N, JR_L); if (!jr) jr = (char (*)[JR_L])calloc(JR_N, JR_L); } return jr != nullptr; }
 static int jrN = 0; static bool jrSale = false; static uint32_t jrT = 0;
-static void sauverJournal() { prefs.putBytes("jrnl", jr, sizeof(jr)); prefs.putInt("jrn", jrN); jrSale = false; }
+static void sauverJournal() { if (jr) { memEcrire("jrnl", jr, JR_OCTETS); prefs.putInt("jrn", jrN); } cof::chroniqueVider(); jrSale = false; }      // 3.1.74 : le bloc va dans le coffre, les lignes nouvelles dans la chronique
 static void chargerJournal() {
-  memset(jr, 0, sizeof(jr)); jrN = 0;
-  if (prefs.getBytesLength("jrnl") == sizeof(jr)) { prefs.getBytes("jrnl", jr, sizeof(jr)); jrN = constrain(prefs.getInt("jrn", 0), 0, JR_N); }
+  jrN = 0; if (!jrPret()) return; memset(jr, 0, JR_OCTETS);
+  if (memTaille("jrnl") == JR_OCTETS) { memLire("jrnl", jr, JR_OCTETS); while (jrN < JR_N && jr[jrN][0]) jrN++; }      // 3.1.74 : le nombre de lignes se lit dans le bloc lui-même
 }
 static void noterJournal(int who, const String& t) {
+  if (!jr) return;
   if (jrN >= JR_N) { memmove(jr[0], jr[1], (size_t)(JR_N - 1) * JR_L); jrN = JR_N - 1; }
   memset(jr[jrN], 0, JR_L); jr[jrN][0] = (char)('0' + constrain(who, 0, NMAX_PERSOS - 1)); strncpy(jr[jrN] + 1, t.c_str(), JR_L - 2); jrN++;
+  cof::chronique(FI[constrain(who, 0, NMAX_PERSOS - 1)].nom, t.c_str());      // 3.1.74 : la ligne est aussi gardée pour toujours (chronique)
   jrSale = true; jrT = millis();
 }
 
@@ -31,8 +35,8 @@ static void relDefauts() {      // départ : tous s'apprécient un peu ; Nano a 
   for (int a = 0; a < NMAX_PERSOS; a++) for (int b = 0; b < NMAX_PERSOS; b++) if (a != b) REL[a][b][RL_AFF] = 25;
   REL[3][1][RL_PEUR] = 60; REL[1][2][RL_RIV] = 45; REL[2][1][RL_RIV] = 45; REL[0][3][RL_AMOUR] = 55; REL[0][3][RL_AFF] = 50; REL[2][3][RL_AFF] = 75; REL[3][2][RL_AFF] = 50;
 }
-static void relCharger() { relDefauts(); if (prefs.getBytesLength("rel") == sizeof(REL)) prefs.getBytes("rel", REL, sizeof(REL)); }
-static void relSauver() { prefs.putBytes("rel", REL, sizeof(REL)); relSale = false; }
+static void relCharger() { relDefauts(); if (memTaille("rel") == sizeof(REL)) memLire("rel", REL, sizeof(REL)); }
+static void relSauver() { memEcrire("rel", REL, sizeof(REL)); relSale = false; }
 static void relAjouter(int a, int b, int k, int d) {      // évolue lentement : on ajoute de petits pas
   if (a < 0 || b < 0 || a >= NMAX_PERSOS || b >= NMAX_PERSOS || a == b || k < 0 || k >= RL_NB) return;
   int v = (int)REL[a][b][k] + d; REL[a][b][k] = (uint8_t)constrain(v, 0, 100); relSale = true; jrT = millis();
