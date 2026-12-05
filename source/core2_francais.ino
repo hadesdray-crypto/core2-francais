@@ -1,7 +1,7 @@
 // Core2 français - programme du M5Stack Core2 v1.1, entièrement en français.
 // Personnage : « Bulle », l'âme du boîtier. Naît œuf, grandit, vit dans une boîte en 3D.
 // Modules activables, protection contre les plantages, mise à jour sans câble avec retour arrière.
-#define AVEC_CORBEAU 0      // 3.1.72 : 1 = mode Corbeaux compile (corbeau.h, monde.h, famille.h, nature.h, sons, oeil_pal.h) ; 0 = exclu pour liberer la memoire interne
+#define AVEC_CORBEAU 1      // 3.1.72 : 1 = mode Corbeaux compile (corbeau.h, monde.h, famille.h, nature.h, sons, oeil_pal.h) ; 0 = exclu pour liberer la memoire interne
 #define AVEC_SHARINGAN 0      // 3.1.72 : 1 = Dex des yeux (page 33 : dex.h, dex_textes.h, narr_data.h, sons_pouvoirs.h) ; 0 = exclu
 #include <SD.h>            // 3.1.52 : avant M5Unified, pour que l écran sache dessiner les images de la carte SD
 #include <M5Unified.h>
