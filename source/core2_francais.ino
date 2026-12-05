@@ -33,7 +33,7 @@
 #include "habitat.h"      // 3.1.48 : la pièce de chaque personnage (palettes, habitat automatique) ; en haut du fichier : le préprocesseur d'Arduino place les prototypes avant les types du programme
 #define NB_PERSOS 4      // personnages disponibles : Bulle, Enclume, Savant, Nano (4 emplacements en mémoire)
 
-#define VERSION_PROGRAMME "3.1.75"
+#define VERSION_PROGRAMME "3.1.76"
 #define SOURCE_MAJ "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/version.json"
 #define DEBUT_BIN "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/"
 #define SOURCE_MAJ_TEST "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/version.json"      // canal « test » (par défaut) : publié automatiquement après chaque compilation réussie de la branche corbeau
@@ -119,7 +119,8 @@ float cibleX[4] = {0, 0.63f, -0.75f, 0}, cibleY[4] = {0, 0.70f, 0.76f, 0.15f};  
 int cible = 0; uint32_t finRepas = 0; extern uint32_t debutCharge;
 
 Phase phase() { Phase p = OEUF; for (int i = 0; i < 6; i++) { if (P.ageMin < FIN_PHASE_MIN[i]) { p = (Phase)i; break; } } return p; }
-void attitude(Attitude a, uint32_t ms) { P.attitude = a; P.finAttitude = millis() + ms; }
+namespace led { inline void evenement(int e); inline void noterScore(int jeu, int score, bool gagne); }      // 3.1.76 : définis dans ecran_led.h (inclus plus bas)
+void attitude(Attitude a, uint32_t ms) { if (a == ENERVE && P.attitude != ENERVE) led::evenement(5); P.attitude = a; P.finAttitude = millis() + ms; }      // 3.1.76 : la colère se voit tout de suite sur l'écran LED (5 = EVL_COLERE)
 
 
 // ---------- Fiches des personnages : tout est réglable et gardé en mémoire ----------
@@ -230,7 +231,7 @@ const char* phrase(int type) { return PHRASES[dominant()][type]; }
 bool forcerReaction = false;     // pour montrer une réaction dans l'aperçu des réglages
 static const uint16_t REFROIDI[EV_NB] = {4000, 1500, 2500, 3000, 20000, 20000, 20000, 20000, 30000, 30000, 5000};
 // Il réagit selon ce qu'il aime ou déteste : content ou, s'il déteste, énervé (ou triste s'il n'est pas bougon).
-namespace led { inline void evenement(int e); inline void pauserPourMaj(bool on); }      // défini dans ecran_led.h (inclus plus bas)
+namespace led { inline void pauserPourMaj(bool on); }      // défini dans ecran_led.h (inclus plus bas)
 void reagir(int ev) {
   static uint32_t dernier[EV_NB]; uint32_t m = millis();
   if (ev < 0 || ev >= EV_NB) return;
@@ -1820,8 +1821,16 @@ static uint8_t imgPlein = 0, imgRotation = 0;
 static uint16_t imgPct = 100;      // part de l'ecran envoyee a la derniere image (en %)
 static uint32_t imgUs = 0;         // duree (comparaison + envoi) de la derniere image, en microsecondes
 static int imgPageVue = -1;
+// 3.1.76 : le bouton Menu, toujours dans le coin en haut à droite : un appui ramène à l'accueil (zone tactile 56 x 30)
+static bool boutonMenuPage(int p) { return p == 1 || (p >= 5 && p <= 30 && p != 31 && p != 32 && p != 33 && p != 41) || (p >= 34 && p <= 40) || (p >= 44 && p <= 50); }
+static void dessinerBoutonMenu() {
+  cv.fillRoundRect(266, 1, 52, 20, 7, C(70, 50, 100)); cv.drawRoundRect(266, 1, 52, 20, 7, C(190, 170, 255));
+  cv.fillRect(272, 7, 10, 2, C(255, 255, 255)); cv.fillRect(272, 11, 10, 2, C(255, 255, 255)); cv.fillRect(272, 15, 10, 2, C(255, 255, 255));
+  cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString("Menu", 300, 11); cv.setTextDatum(top_left);
+}
 static void invaliderImage() { imgPrecOk = false; }      // a appeler quand quelque chose a dessine directement sur l'ecran, hors de pousser()
 static void pousser() {
+  if (boutonMenuPage(page) && !veille) dessinerBoutonMenu();
   const uint32_t t0 = micros();
   imgPousse = true;
   uint8_t* cur = (uint8_t*)cv.getBuffer();
@@ -2489,7 +2498,7 @@ static const String& codeMajTexte() { if (!codeMajOk) { codeMajCache = prefs.get
 void dessinerReglages() {
   cv.fillScreen(C(18, 20, 34)); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(top_left); cv.setTextColor(C(255, 255, 255));
   cv.drawString("Modules : touche = changer", 8, 6);
-  cv.fillRoundRect(178, 3, 120, 17, 7, matVisible ? C(50, 130, 80) : C(90, 70, 110)); cv.setTextDatum(middle_center); cv.drawString(matVisible ? "Matinale : oui" : "Matinale : non", 238, 12); cv.setTextDatum(top_left);
+  cv.fillRoundRect(138, 3, 120, 17, 7, matVisible ? C(50, 130, 80) : C(90, 70, 110)); cv.setTextDatum(middle_center); cv.drawString(matVisible ? "Matinale : oui" : "Matinale : non", 198, 12); cv.setTextDatum(top_left);
   cv.setFont(&fonts::lgfxJapanGothic_16);
   for (int i = 0; i < M_NB; i++) {
     int bx = 6 + (i % 2) * 158, by = 24 + (i / 2) * 30;
@@ -2749,13 +2758,13 @@ static void paragrapheMaj(const String& s, int x, int& y, int maxc, int pas, int
   }
 }
 void dessinerMajAuto() {
-  cadrePage("Mise à jour automatique");
+  cadrePage("Mise à jour");
   const bool co = (WiFi.status() == WL_CONNECTED); const uint32_t m = millis();
   static bool vouluAvant = false;
   if (majVoulue && m - debutAttenteMaj > 150000) { majVoulue = false; etatVerif = 3; infoMaj = "Pas de réponse d'Internet après 150 s : vérifie ta box ou le partage du téléphone. " + memTexte() + "."; traceMaj(infoMaj); }
   if (vouluAvant && !majVoulue && !demandeMaj && !versionDispo.length() && (int32_t)(finMaj - m) > 15000 && !wifiToujours) finMaj = m + 15000;      // fini sans mise à jour : le Wi-Fi reprend son économie dans 15 s
   vouluAvant = majVoulue;
-  cv.setTextDatum(middle_center); cv.setFont(&fonts::lgfxJapanGothic_12); cv.fillRoundRect(236, 3, 80, 17, 6, C(52, 56, 96)); cv.setTextColor(C(220, 225, 255)); cv.drawString("Envoi PC", 276, 12);
+  cv.setTextDatum(middle_center); cv.setFont(&fonts::lgfxJapanGothic_12); cv.fillRoundRect(176, 3, 80, 17, 6, C(52, 56, 96)); cv.setTextColor(C(220, 225, 255)); cv.drawString("Envoi PC", 216, 12);
   cv.setTextDatum(top_left); cv.setTextColor(C(150, 160, 210));
   cv.drawString(String("Installée : ") + VERSION_PROGRAMME + "     Canal : " + (canalTest ? "test" : "stable"), 8, 27);
   cv.setFont(&fonts::lgfxJapanGothic_16);
@@ -2817,23 +2826,30 @@ static const Tuile TUILES[] = {
 #if AVEC_SHARINGAN
   {"Dex", 33, 0x9000},
 #endif
-  {"Écran LED", 36, 0x04B2}, {"Carte SD", 44, 0x5B0C}, {"Noël", 46, 0xA0A4},
+  {"Écran LED", 36, 0x04B2}, {"Carte SD", 44, 0x5B0C}, {"Fichiers", 50, 0x3B8C}, {"Noël", 46, 0xA0A4},
 };
 static const int NB_TUILES = sizeof(TUILES) / sizeof(TUILES[0]);
 static int tuilesVis[24], nbVis = 0;
 static int pasTuiles() { return nbVis > 18 ? 30 : 35; }      // 3.1.51 : au-delà de 6 rangées, les tuiles se resserrent un peu pour tenir à l'écran
 static void listerTuiles() { nbVis = 0; for (int i = 0; i < NB_TUILES && nbVis < 24; i++) if (matVisible || TUILES[i].page != 31) tuilesVis[nbVis++] = i; }      // la Matinale est masquée tant que le réglage est coupé
 #include "globe.h"      // 3.1.62 : le menu Globe
+static int menuPage = 0;      // 3.1.76 : neuf tuiles de 100 x 48 par page, boutons < et > de 76 x 48 en bas
 void dessinerMenu() {
   if (menuMode) { dessinerGlobe(); return; }
-  cadrePage("Menu - tout ce que je sais faire");
+  cadrePage("Menu");
   listerTuiles();
-  cv.fillRoundRect(236, 2, 78, 18, 6, C(70, 50, 100)); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString("Globe", 275, 11); cv.setTextDatum(top_left);
-  for (int k = 0; k < nbVis; k++) {
-    int i = tuilesVis[k]; int c = k % 3, r = k / 3; const int pas = pasTuiles(), h = pas - 3; int x = 6 + c * 104, y = 26 + r * pas;
-    cv.fillRoundRect(x, y, 100, h, 8, TUILES[i].coul); cv.drawRoundRect(x, y, 100, h, 8, C(120, 160, 220));
-    cv.setFont(&fonts::lgfxJapanGothic_16); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString(TUILES[i].nom, x + 50, y + h / 2);
+  const int pages = max(1, (nbVis + 8) / 9); if (menuPage >= pages) menuPage = 0;
+  cv.fillRoundRect(176, 2, 84, 18, 6, C(70, 50, 100)); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString("Globe", 218, 11); cv.setTextDatum(top_left);
+  for (int j = 0; j < 9; j++) {
+    const int k = menuPage * 9 + j; if (k >= nbVis) break;
+    const int i = tuilesVis[k]; const int c = j % 3, r = j / 3; const int x = 6 + c * 104, y = 26 + r * 52;
+    cv.fillRoundRect(x, y, 100, 48, 8, TUILES[i].coul); cv.drawRoundRect(x, y, 100, 48, 8, C(120, 160, 220));
+    cv.setFont(&fonts::lgfxJapanGothic_16); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString(TUILES[i].nom, x + 50, y + 24);
   }
+  cv.setFont(&fonts::lgfxJapanGothic_24); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255));
+  cv.fillRoundRect(4, 190, 76, 48, 10, pages > 1 ? C(52, 56, 96) : C(26, 28, 46)); cv.drawString("<", 42, 213);
+  cv.fillRoundRect(240, 190, 76, 48, 10, pages > 1 ? C(52, 56, 96) : C(26, 28, 46)); cv.drawString(">", 278, 213);
+  cv.setFont(&fonts::lgfxJapanGothic_16); cv.setTextColor(C(190, 200, 240)); cv.drawString(String("Page ") + (menuPage + 1) + " / " + pages, 160, 213);
   cv.setTextDatum(top_left); pousser();
 }
 void dessinerRadarWifi() {
@@ -3214,7 +3230,7 @@ void dessinerJeuAttraper() {
         c.actif = false;
       } else if (c.y > 200) { if (c.type == 0) jAVies--; c.actif = false; }
     }
-    if (jAVies <= 0) { jAEtat = 2; gagner(jAScore); jouer(S_PILE); attitude(FA.carac[3] >= 60 ? ENERVE : TRISTE, 2500); }
+    if (jAVies <= 0) { jAEtat = 2; gagner(jAScore); led::noterScore(5, jAScore, jAScore >= 10); jouer(S_PILE); attitude(FA.carac[3] >= 60 ? ENERVE : TRISTE, 2500); }
   }
   for (int i = 0; i < 6; i++) if (chutes[i].actif) {
     const Chute& c = chutes[i]; int cx = (int)c.x, cy = (int)c.y;
@@ -3260,8 +3276,8 @@ void toucheMemoire(int x, int y) {
   jMLum = i; jMT = millis() + 220; bip(FREQ_M[i], 110);
   if (i == jMSeq[jMPos]) {
     jMPos++;
-    if (jMPos >= jMLen) { if (jMLen >= 29) { jMEtat = 3; gagner(jMLen); attitude(CONTENT, 3000); return; } jMSeq[jMLen++] = random(4); jMEtat = 1; jMStep = 0; jMT = millis() + 800; jMLum = -1; attitude(CONTENT, 1000); }
-  } else { jMEtat = 3; gagner(max(0, jMLen - 1)); attitude(FA.carac[3] >= 60 ? ENERVE : TRISTE, 2500); jouer(S_PILE); }
+    if (jMPos >= jMLen) { if (jMLen >= 29) { jMEtat = 3; gagner(jMLen); led::noterScore(6, jMLen, true); attitude(CONTENT, 3000); return; } jMSeq[jMLen++] = random(4); jMEtat = 1; jMStep = 0; jMT = millis() + 800; jMLum = -1; attitude(CONTENT, 1000); }
+  } else { jMEtat = 3; gagner(max(0, jMLen - 1)); led::noterScore(6, max(0, jMLen - 1), jMLen - 1 >= 5); attitude(FA.carac[3] >= 60 ? ENERVE : TRISTE, 2500); jouer(S_PILE); }
 }
 
 static int jPJoueur = -1, jPCore = -1, jPSerie = 0;
@@ -3292,6 +3308,7 @@ void touchePFC(int x, int y) {
   if (y < 152 || y >= 204) return;
   int i = constrain((x - 6) / 104, 0, 2); jPJoueur = i; jPCore = random(3);
   int r = (i - jPCore + 3) % 3; bip(660 + i * 100, 60);
+  led::noterScore(7, jPSerie + (r == 1 ? 1 : 0), r == 1);
   if (r == 1) { gagner(2); jPSerie++; attitude(CONTENT, 2500); } else if (r == 0) gagner(1); else { jPSerie = 0; attitude(FA.carac[3] >= 60 ? ENERVE : TRISTE, 2500); }
 }
 
@@ -3834,6 +3851,7 @@ void dessinerPage() {
     case 49: dessinerJournalMaj(); break;
     case 36: led::dessinerPage(); break;
     case 44: sdc::dessiner(); break;
+    case 50: sdc::dessinerFichiers(); break;
     case 45: invDessinerPage(); break;
     case 46: case 47: case 48: noelDessinerToutesPages(); break;
     case 6: dessinerMenu(); break;
@@ -3868,7 +3886,7 @@ void dessinerPage() {
     default: dessinerWifi(); break;
   }
 }
-void ouvrirTuileGlobe(int i) { page = TUILES[i].page; if (page == 44) sdc::monte = -1; pageRetourPerso = 6; retourSous = 15; if (page == 2) lancerScan(); if (page == 31 && matEtat != 2) matCommande = 1; bip(700, 40); }
+void ouvrirTuileGlobe(int i) { page = TUILES[i].page; if (page == 44) sdc::monte = -1; if (page == 50) sdc::telVu = false; pageRetourPerso = 6; retourSous = 15; if (page == 2) lancerScan(); if (page == 31 && matEtat != 2) matCommande = 1; bip(700, 40); }
 void gererTactilePages(const m5::touch_detail_t& t) {
   bool clic = t.wasPressed();
   int x = t.x, y = t.y;
@@ -3883,15 +3901,18 @@ void gererTactilePages(const m5::touch_detail_t& t) {
   if (page == 39 || page == 40) { jeuToucher(t); return; }
   if (page == 41) { toucherFondHistoire(x, y, clic); return; }
   if (page == 44) { sdc::toucher(t); return; }
+  if (page == 50) { sdc::toucherFichiers(t); return; }
   if (page == 45) { invToucherPage(t); return; }
   if (page >= 46 && page <= 48) { noelToucherPage(t); return; }
   if (page == 37) { if (clic) { if (y >= 206) { if (x < 104) { page = 24; bip(700, 40); } } else if (y < 110) jrDecal = max(0, jrDecal - 3); else jrDecal = min(max(0, jrN - 5), jrDecal + 3); } return; }
   if (page == 6 && menuMode) { globeToucher(t); return; }
   if (page == 6) {
     if (!clic) return;
-    if (y < 22 && x >= 236) { menuMode = 1; prefs.putUChar("menug", menuMode); bip(700, 40); return; }
+    if (y < 30 && x >= 172 && x < 262) { menuMode = 1; prefs.putUChar("menug", menuMode); bip(700, 40); return; }
     listerTuiles();
-    for (int k = 0; k < nbVis; k++) { int i = tuilesVis[k]; int c = k % 3, r = k / 3; int tx = 6 + c * 104, ty = 26 + r * pasTuiles(); if (x >= tx && x < tx + 100 && y >= ty && y < ty + pasTuiles() - 3) { page = TUILES[i].page; if (page == 44) sdc::monte = -1; pageRetourPerso = 6; retourSous = 15; if (page == 2) lancerScan(); if (page == 31 && matEtat != 2) matCommande = 1; bip(700, 40); return; } }
+    const int pages = max(1, (nbVis + 8) / 9); if (menuPage >= pages) menuPage = 0;
+    if (y >= 190) { if (pages > 1) { if (x < 84) menuPage = (menuPage + pages - 1) % pages; else if (x >= 236) menuPage = (menuPage + 1) % pages; } bip(700, 30); return; }
+    for (int j = 0; j < 9; j++) { const int k = menuPage * 9 + j; if (k >= nbVis) break; const int c = j % 3, r = j / 3; const int tx = 6 + c * 104, ty = 26 + r * 52; if (x >= tx && x < tx + 100 && y >= ty && y < ty + 50) { ouvrirTuileGlobe(tuilesVis[k]); return; } }
     return;
   }
   if (page == 14) { if (clic && y >= 180 && y < 206 && x < 100) { page = 6; bip(700, 40); } else if (t.isPressed()) lampeNiveau = constrain((int)(255.0f * x / 320.0f), 10, 255); return; }
@@ -4010,6 +4031,7 @@ void gererTactile() {
   auto t = M5.Touch.getDetail();
   if (t.wasPressed() || t.isPressed()) { activiteReelle(); nbTouch++; }
   if (t.y >= 240) { if (t.wasReleased()) { P.porte = false; touchePerso = false; } return; }   // zone des boutons ronds : gérée par gererBoutons()
+  if (t.wasPressed() && boutonMenuPage(page) && t.x >= 262 && t.y < 30) { page = 0; bip(700, 40); return; }      // 3.1.76 : le bouton Menu ramène à l'accueil
   if (page == 5) {
     if (t.wasPressed() && t.y >= 204) {
       if (t.x < 96) page = 1;
@@ -4033,7 +4055,7 @@ void gererTactile() {
   }
   if (page == 35) {      // Mise à jour automatique : Envoi PC (en haut), Retour, Canal test/stable, Mettre à jour
     if (t.wasPressed()) {
-      if (t.y < 24 && t.x >= 230) { ouvrirRecevoir(); bip(700, 40); }
+      if (t.y < 24 && t.x >= 170 && t.x < 262) { ouvrirRecevoir(); bip(700, 40); }
       else if (t.y >= 170 && t.y < 204 && t.x >= 230) { journalDecal = 0; page = 49; bip(700, 40); }
       else if (t.y >= 204) {
         if (t.x < 84) { if (!wifiToujours) finMaj = millis(); majVoulue = false; page = 1; bip(700, 40); }
@@ -4049,7 +4071,7 @@ void gererTactile() {
     if (t.wasPressed()) {
       int x = t.x, y = t.y;
       for (int i = 0; i < M_NB; i++) { int bx = 6 + (i % 2) * 158, by = 24 + (i / 2) * 30; if (x >= bx && x < bx + 152 && y >= by && y < by + 26) { R.actif[i] = !R.actif[i]; sauverReglages(); bip(R.actif[i] ? 880 : 440, 60); } }
-      if (y < 22 && x >= 178 && x < 299) { reglerMatinale(!matVisible); bip(matVisible ? 880 : 440, 60); }
+      if (y < 22 && x >= 138 && x < 260) { reglerMatinale(!matVisible); bip(matVisible ? 880 : 440, 60); }
       else if (x >= 164 && x < 240 && y >= 114 && y < 140) { page = 5; bip(700, 60); }
       else if (x >= 240 && y >= 114 && y < 140) { ouvrirMajAuto(); bip(880, 60); }
       else if (x >= 218 && y >= 142 && y < 158) { page = 2; lancerScan(); bip(700, 60); }
@@ -4598,6 +4620,7 @@ void demarrerServeur() {
     String r; serializeJson(d, r); serveur.send(200, "application/json; charset=utf-8", r);
   });
   led::routes();      // 3.1.47 : /api/led/...
+  sdc::routes();      // 3.1.76 : /api/fichiers (Téléchargements sur la carte SD)
   serveur.begin();
   MDNS.addService("http", "tcp", 80);
 }

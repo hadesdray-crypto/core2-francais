@@ -246,6 +246,228 @@ static void toucher(const m5::touch_detail_t& t) {
   }
 }
 
+// =====================================================================================================
+// 3.1.76 : « Téléchargements » : dossier /Core2/Telechargements. Routes web (envoi en flux par morceaux, jamais le fichier entier en mémoire) et page « Fichiers » du Core2 (page 50).
+// La carte est refermée après usage (sauf si elle servait déjà : page Carte SD, copie du monde, musique).
+// =====================================================================================================
+static const char* const DIR_TEL = "/Core2/Telechargements";
+static bool telVu = false;                 // la page Fichiers est ouverte (la liste a été lue)
+static std::vector<Ent> LT;                // la liste du dossier
+static int telHaut = 0, telSel = -1;       // première ligne affichée ; fichier choisi (-1 : la liste)
+static uint8_t telVue = 0;                 // 0 liste, 1 fichier choisi, 2 image, 3 « supprimer ? »
+static String telInfo; static uint32_t telInfoFin = 0;
+static uint64_t telLibre = 0, telTotal = 0;
+static void fermer() { SD.end(); monte = -1; }
+static bool carteLibre() { return !joue && !lectureEnCours; }
+static String nomSur(const String& brut) {      // nom de fichier sans chemin, sans accents ni caractères interdits
+  String n = brut; int p = max(n.lastIndexOf('/'), n.lastIndexOf('\\')); if (p >= 0) n = n.substring(p + 1);
+  String o; o.reserve(64);
+  for (int i = 0; i < (int)n.length() && o.length() < 60; i++) {
+    const uint8_t c = (uint8_t)n[i];
+    if (c == 0xC3 && i + 1 < (int)n.length()) {      // lettres accentuées usuelles
+      const uint8_t d = (uint8_t)n[++i]; const char* T = "AAAAAAACEEEEIIIIDNOOOOO*OUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";
+      if (d >= 0x80 && d <= 0xBF) { const char r = T[d - 0x80]; o += (r == '*' || r == '/') ? 'x' : r; } else o += '_';
+    } else if (c >= 0x80) { if ((c & 0xC0) != 0x80) o += '_'; }
+    else if (isalnum(c) || c == '.' || c == '-' || c == '_' || c == ' ') o += (char)c;
+    else o += '_';
+  }
+  o.trim(); while (o.startsWith(".")) o = o.substring(1);
+  return o;
+}
+static bool prepTel() {
+  if (!monter()) return false;
+  if (!SD.exists("/Core2") && !SD.mkdir("/Core2")) return false;
+  return SD.exists(DIR_TEL) || SD.mkdir(DIR_TEL);
+}
+static void listerTel() {
+  LT.clear(); telLibre = telTotal = 0;
+  if (!prepTel()) return;
+  File d = SD.open(DIR_TEL); if (!d) return;
+  while (LT.size() < 200) { File f = d.openNextFile(); if (!f) break; String n = f.name(); int sl = n.lastIndexOf('/'); if (sl >= 0) n = n.substring(sl + 1); if (!f.isDirectory() && n.length() && n[0] != '.') LT.push_back({n, false, (uint32_t)f.size()}); f.close(); }
+  d.close();
+  std::sort(LT.begin(), LT.end(), [](const Ent& a, const Ent& b) { return strcasecmp(a.nom.c_str(), b.nom.c_str()) < 0; });
+  telTotal = SD.totalBytes(); const uint64_t pris = SD.usedBytes(); telLibre = telTotal > pris ? telTotal - pris : 0;
+}
+// appelée par le coffre quand il n'a rien à faire : si la page Fichiers vient d'être quittée, la carte est refermée
+static void quitterFichiers() {
+  if (!telVu || page == 50 || page == 44) return;
+  telVu = false; telVue = 0; telSel = -1; telHaut = 0; LT.clear();
+  if (monte == 1 && carteLibre()) fermer();
+}
+static const char* typeMime(const String& n) {
+  const String x = extension(n);
+  if (x == "png") return "image/png"; if (x == "jpg" || x == "jpeg") return "image/jpeg"; if (x == "bmp") return "image/bmp"; if (x == "gif") return "image/gif";
+  if (x == "mp3") return "audio/mpeg"; if (x == "wav") return "audio/wav"; if (x == "txt" || x == "log" || x == "md" || x == "csv") return "text/plain; charset=utf-8";
+  if (x == "json") return "application/json"; if (x == "htm" || x == "html") return "text/html; charset=utf-8"; if (x == "pdf") return "application/pdf";
+  return "application/octet-stream";
+}
+// ---- routes web
+static File telF; static String telNom, telErr; static bool telOk = false, telEtaitMonte = false; static uint32_t telOctets = 0;
+static void telEnvoyer(int code, bool ok, const char* err, const String& nom, uint32_t taille) {
+  autoriserCors(); String r = String("{\"ok\":") + (ok ? "true" : "false");
+  if (ok) { r += ",\"nom\":\""; led::echapJson(r, nom.c_str()); r += "\",\"taille\":" + String(taille); } else { r += ",\"erreur\":\""; led::echapJson(r, err); r += "\""; }
+  if (monte == 1) { const uint64_t pris = SD.usedBytes(), tot = SD.totalBytes(); char b[64]; snprintf(b, sizeof(b), ",\"libre\":%llu", (unsigned long long)(tot > pris ? tot - pris : 0)); r += b; }
+  r += "}"; serveur.send(code, "application/json; charset=utf-8", r);
+}
+static void telFinUsage() { if (!telEtaitMonte && page != 44 && page != 50 && monte == 1 && carteLibre()) fermer(); }
+static void telEnvoiFlux() {      // appelée à chaque morceau du fichier reçu (multipart) : écrit tout de suite sur la carte
+  HTTPUpload& u = serveur.upload();
+  if (u.status == UPLOAD_FILE_START) {
+    telOk = false; telErr = ""; telOctets = 0; telNom = ""; telEtaitMonte = (monte == 1);
+    if (!carteLibre()) { telErr = "musique en cours : arrête-la d'abord"; return; }
+    if (!prepTel()) { telErr = "pas de carte SD, ou carte illisible"; return; }
+    telNom = nomSur(serveur.hasArg("nom") ? serveur.arg("nom") : u.filename);
+    if (!telNom.length()) { telErr = "nom de fichier vide"; return; }
+    const String ch = String(DIR_TEL) + "/" + telNom; if (SD.exists(ch)) SD.remove(ch);
+    telF = SD.open(ch, FILE_WRITE); if (!telF) { telErr = "impossible de créer le fichier sur la carte"; return; }
+    telOk = true;
+  } else if (u.status == UPLOAD_FILE_WRITE) {
+    esp_task_wdt_reset();
+    if (telOk && u.currentSize) { if (telF.write(u.buf, u.currentSize) != u.currentSize) { telOk = false; telErr = "écriture impossible : carte pleine ?"; telF.close(); SD.remove((String(DIR_TEL) + "/" + telNom).c_str()); } else telOctets += (uint32_t)u.currentSize; }
+  } else if (u.status == UPLOAD_FILE_END) { if (telOk) { telF.close(); } }
+  else if (u.status == UPLOAD_FILE_ABORTED) { if (telOk) { telF.close(); SD.remove((String(DIR_TEL) + "/" + telNom).c_str()); } telOk = false; telErr = "envoi interrompu"; }
+}
+static void routes() {
+  serveur.on("/api/fichiers", HTTP_POST, []() {
+    if (telOk) { telEnvoyer(200, true, nullptr, telNom, telOctets); telOk = false; }
+    else telEnvoyer(telErr.indexOf("pleine") >= 0 ? 507 : (telErr.startsWith("pas de carte") ? 503 : 400), false, telErr.length() ? telErr.c_str() : "aucun fichier reçu (envoie le fichier en multipart/form-data)", "", 0);
+    telFinUsage();
+  }, telEnvoiFlux);
+  serveur.on("/api/fichiers", HTTP_GET, []() {
+    const bool etaitMonte = (monte == 1);
+    if (!carteLibre() && !etaitMonte) { telEnvoyer(503, false, "carte occupée", "", 0); return; }
+    listerTel();
+    if (monte != 1) { telEnvoyer(503, false, "pas de carte SD, ou carte illisible", "", 0); return; }
+    String r; r.reserve(300 + LT.size() * 60); char b[96];
+    snprintf(b, sizeof(b), "{\"ok\":true,\"dossier\":\"%s\",\"libre\":%llu,\"total\":%llu,\"nombre\":%d,\"fichiers\":[", DIR_TEL, (unsigned long long)telLibre, (unsigned long long)telTotal, (int)LT.size()); r += b;
+    for (size_t i = 0; i < LT.size(); i++) { if (i) r += ","; r += "{\"nom\":\""; led::echapJson(r, LT[i].nom.c_str()); r += "\",\"taille\":" + String(LT[i].taille) + "}"; }
+    r += "]}"; autoriserCors(); serveur.send(200, "application/json; charset=utf-8", r);
+    if (!etaitMonte && page != 44 && page != 50 && carteLibre()) fermer();
+  });
+  serveur.on("/api/fichiers/lire", HTTP_GET, []() {
+    const bool etaitMonte = (monte == 1);
+    const String n = nomSur(serveur.arg("nom"));
+    if (!n.length()) { telEnvoyer(400, false, "paramètre nom manquant", "", 0); return; }
+    if (!carteLibre() && !etaitMonte) { telEnvoyer(503, false, "carte occupée", "", 0); return; }
+    if (!prepTel()) { telEnvoyer(503, false, "pas de carte SD, ou carte illisible", "", 0); return; }
+    File f = SD.open(String(DIR_TEL) + "/" + n); if (!f || f.isDirectory()) { if (f) f.close(); telEnvoyer(404, false, "fichier introuvable", "", 0); if (!etaitMonte && page != 44 && page != 50 && carteLibre()) fermer(); return; }
+    autoriserCors(); serveur.sendHeader("Content-Disposition", String("inline; filename=\"") + n + "\"");
+    serveur.streamFile(f, typeMime(n)); f.close();
+    if (!etaitMonte && page != 44 && page != 50 && carteLibre()) fermer();
+  });
+  serveur.on("/api/fichiers/supprimer", HTTP_GET, []() {
+    const bool etaitMonte = (monte == 1);
+    const String n = nomSur(serveur.arg("nom"));
+    if (!n.length()) { telEnvoyer(400, false, "paramètre nom manquant", "", 0); return; }
+    if (!carteLibre() && !etaitMonte) { telEnvoyer(503, false, "carte occupée", "", 0); return; }
+    if (!prepTel()) { telEnvoyer(503, false, "pas de carte SD, ou carte illisible", "", 0); return; }
+    const String ch = String(DIR_TEL) + "/" + n; const bool ok = SD.exists(ch) && SD.remove(ch);
+    if (ok) { LT.clear(); telVu = false; }
+    telEnvoyer(ok ? 200 : 404, ok, "fichier introuvable ou impossible à supprimer", n, 0);
+    if (!etaitMonte && page != 44 && page != 50 && carteLibre()) fermer();
+  });
+  const char* chemins[] = {"/api/fichiers", "/api/fichiers/lire", "/api/fichiers/supprimer"};
+  for (const char* c : chemins) serveur.on(c, HTTP_OPTIONS, []() { autoriserCors(); serveur.sendHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS"); serveur.sendHeader("Access-Control-Allow-Headers", "*"); serveur.sendHeader("Access-Control-Allow-Private-Network", "true"); serveur.send(204); });
+}
+// ---- page « Fichiers » du Core2 (page 50) : lignes et boutons d'au moins 48 points de haut
+static bool telEstImage(const String& n) { const String x = extension(n); return x == "png" || x == "jpg" || x == "jpeg" || x == "bmp"; }
+static bool telEstSon(const String& n) { const String x = extension(n); return x == "mp3" || x == "wav"; }
+static void telBouton(int x, int y, int w, int h, const char* lib, uint16_t fond) {
+  cv.fillRoundRect(x, y, w, h, 8, fond); cv.drawRoundRect(x, y, w, h, 8, C(120, 130, 190));
+  cv.setFont(&fonts::lgfxJapanGothic_16); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString(lib, x + w / 2, y + h / 2); cv.setTextDatum(top_left);
+}
+static void telMessage(const String& m) { telInfo = m; telInfoFin = millis() + 3500; }
+static void telImageVersLed() {
+  if (telSel < 0 || telSel >= (int)LT.size()) return;
+  if (!led::preparer() || !led::apercu) { telMessage("Mémoire insuffisante"); return; }
+  led::apercu->fillScreen(0);
+  if (!dessinerFichierImage(led::apercu, String(DIR_TEL) + "/" + LT[telSel].nom, 32, 32)) { telMessage("Image illisible"); return; }
+  led::depuisApercu(); led::activer(); led::fixerMode(led::MO_IMAGE);
+  telMessage(led::etat == led::LE_CONNECTE ? "Envoyée sur l'écran LED" : "Prête : l'écran LED n'est pas connecté");
+}
+static void dessinerFichiers() {
+  if (!telVu) { telVu = true; telVue = 0; telSel = -1; telHaut = 0; listerTel(); }      // première image de la page : la carte est lue une seule fois
+  cadrePage("Fichiers");
+  cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(top_left);
+  if (monte != 1) {
+    cv.setFont(&fonts::lgfxJapanGothic_16); cv.setTextColor(C(255, 170, 130)); cv.drawString("Pas de carte SD", 10, 40);
+    cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(C(150, 160, 210)); cv.drawString("Glisse une carte micro SD dans le Core2.", 10, 66);
+    telBouton(4, 190, 150, 48, "Retour", C(52, 56, 96)); telBouton(166, 190, 150, 48, "Réessayer", C(50, 130, 80)); pousser(); return;
+  }
+  if (telVue == 2) {      // image en grand
+    cv.fillRect(0, 23, 320, 167, 0);
+    if (imgSd && imgOk) imgSd->pushSprite(&cv, 0, 22); else { cv.setTextColor(C(255, 170, 130)); cv.drawString("Image illisible", 10, 40); }
+    telBouton(4, 190, 100, 48, "Retour", C(52, 56, 96)); telBouton(110, 190, 206, 48, "Sur l'écran LED", C(0, 110, 140)); pousser(); return;
+  }
+  if (telSel >= 0 && telSel < (int)LT.size() && telVue >= 1) {      // un fichier choisi
+    const Ent& e = LT[telSel]; String n = e.nom; while (n.length() > 3 && cv.textWidth(n) > 300) n = n.substring(0, n.length() - 1);
+    cv.setTextColor(C(0, 230, 255)); cv.drawString(n, 8, 28); cv.setTextColor(C(150, 160, 210)); cv.drawString(tailleTexte(e.taille), 8, 44);
+    if (telVue == 3) {
+      cv.setFont(&fonts::lgfxJapanGothic_16); cv.setTextColor(C(255, 220, 120)); cv.setTextDatum(middle_center); cv.drawString("Supprimer ce fichier ?", 160, 100); cv.setTextDatum(top_left);
+      telBouton(4, 130, 150, 56, "Oui, supprimer", C(150, 45, 50)); telBouton(166, 130, 150, 56, "Non", C(52, 56, 96));
+    } else {
+      if (telEstImage(e.nom)) { telBouton(4, 62, 154, 56, "Afficher", C(40, 110, 150)); telBouton(162, 62, 154, 56, "Sur l'écran LED", C(0, 110, 140)); }
+      else if (telEstSon(e.nom)) telBouton(4, 62, 154, 56, (joue && titreSon == e.nom) ? "Arrêter" : "Jouer", C(150, 50, 110));
+      telBouton(4, 126, 154, 56, "Supprimer", C(130, 45, 55)); telBouton(162, 126, 154, 56, "Retour", C(52, 56, 96));
+    }
+    if ((int32_t)(telInfoFin - millis()) > 0) { cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(C(255, 220, 120)); cv.drawString(telInfo, 8, 192); }
+    pousser(); return;
+  }
+  // la liste : trois lignes de 48
+  { char b[64]; snprintf(b, sizeof(b), "%d fichiers, %s libres", (int)LT.size(), tailleTexte(telLibre).c_str()); cv.setTextColor(C(150, 160, 210)); cv.drawString(b, 8, 27); }
+  if (LT.empty()) { cv.setTextColor(C(110, 115, 150)); cv.drawString("Aucun fichier. Envoie-en depuis la page web du Core2", 8, 60); cv.drawString("(bloc Téléchargements) ou depuis l'appli.", 8, 76); }
+  for (int i = 0; i < 3 && telHaut + i < (int)LT.size(); i++) {
+    const Ent& e = LT[telHaut + i]; const int y = 44 + i * 48;
+    cv.fillRoundRect(4, y, 312, 46, 8, C(26, 30, 56)); cv.drawRoundRect(4, y, 312, 46, 8, C(60, 70, 130));
+    const int t = telEstImage(e.nom) ? 2 : (telEstSon(e.nom) ? 1 : 4); static const char* const TAG[5] = {"Dossier", "Musique", "Image", "Texte", "Fichier"};
+    const uint16_t COUL[5] = {C(200, 160, 40), C(200, 60, 140), C(40, 150, 200), C(80, 170, 90), C(90, 90, 110)};
+    cv.fillRoundRect(10, y + 12, 58, 22, 5, COUL[t]); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(C(255, 255, 255)); cv.setTextDatum(middle_center); cv.drawString(TAG[t], 39, y + 23); cv.setTextDatum(top_left);
+    String n = e.nom; cv.setFont(&fonts::lgfxJapanGothic_16); while (n.length() > 3 && cv.textWidth(n) > 170) n = n.substring(0, n.length() - 1); if (n != e.nom) n += "...";
+    cv.setTextColor(C(230, 232, 245)); cv.drawString(n, 76, y + 6); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(C(150, 160, 210)); cv.drawString(tailleTexte(e.taille), 76, y + 27);
+  }
+  const bool plusHaut = telHaut > 0, plusBas = telHaut + 3 < (int)LT.size();
+  telBouton(4, 190, 74, 48, "Haut", plusHaut ? C(52, 56, 96) : C(26, 28, 46)); telBouton(82, 190, 74, 48, "Bas", plusBas ? C(52, 56, 96) : C(26, 28, 46));
+  telBouton(160, 190, 74, 48, "Actualiser", C(50, 100, 80)); telBouton(238, 190, 78, 48, "Retour", C(110, 50, 60));
+  pousser();
+}
+static void toucherFichiers(const m5::touch_detail_t& t) {
+  if (!t.wasPressed()) return;
+  const int x = t.x, y = t.y;
+  if (monte != 1) { if (y >= 190) { if (x < 160) page = 6; else { fermer(); LT.clear(); listerTel(); } bip(700, 40); } return; }
+  if (telVue == 2) { if (y >= 190) { if (x < 106) telVue = 1; else telImageVersLed(); bip(700, 40); } return; }
+  if (telSel >= 0 && telSel < (int)LT.size() && telVue >= 1) {
+    const Ent e = LT[telSel];
+    if (telVue == 3) {
+      if (y >= 130 && y < 186) {
+        if (x < 160) { const bool ok = SD.remove((String(DIR_TEL) + "/" + e.nom).c_str()); telMessage(ok ? "Fichier supprimé" : "Impossible de supprimer"); listerTel(); telSel = -1; telVue = 0; if (telHaut > 0 && telHaut >= (int)LT.size()) telHaut = max(0, (int)LT.size() - 3); }
+        else telVue = 1;
+        bip(700, 40);
+      }
+      return;
+    }
+    if (y >= 62 && y < 118) {
+      if (telEstImage(e.nom)) {
+        if (x < 160) {
+          if (!imgSd) { imgSd = new M5Canvas(&M5.Display); imgSd->setColorDepth(16); imgSd->setPsram(true); if (!imgSd->createSprite(320, 182)) { delete imgSd; imgSd = nullptr; } }
+          if (!imgSd) { telMessage("Mémoire insuffisante"); return; }
+          imgSd->fillScreen(0); imgOk = dessinerFichierImage(imgSd, String(DIR_TEL) + "/" + e.nom, 320, 167); telVue = 2;
+        } else telImageVersLed();
+      } else if (telEstSon(e.nom)) { if (joue && titreSon == e.nom) arreterSon(); else jouer(DIR_TEL, e.nom); }
+      bip(800, 30); return;
+    }
+    if (y >= 126 && y < 182) { if (x < 160) telVue = 3; else { telVue = 0; telSel = -1; } bip(700, 40); }
+    return;
+  }
+  if (y >= 190) {
+    if (x < 80) { if (telHaut > 0) telHaut = max(0, telHaut - 3); }
+    else if (x < 158) { if (telHaut + 3 < (int)LT.size()) telHaut += 3; }
+    else if (x < 236) { listerTel(); telHaut = 0; telMessage("Liste mise à jour"); }
+    else page = 6;
+    bip(700, 30); return;
+  }
+  if (y >= 44 && y < 188) { const int i = telHaut + (y - 44) / 48; if (i < (int)LT.size()) { telSel = i; telVue = 1; bip(800, 30); } }
+}
+
 }  // namespace sdc
 
 namespace led {

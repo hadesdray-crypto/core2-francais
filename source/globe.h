@@ -46,7 +46,7 @@ void dessinerGlobe() {
     if (z < 0.2f) { const int dens = (z < 0.0f) ? 3 : 2; for (int dy = -sz / 2; dy < sz / 2; dy++) for (int dx = -sz / 2; dx < sz / 2; dx++) if (dx * dx + dy * dy < sz * sz / 4 && ((dx + dy * 2) & 3) < dens) cv.drawPixel(gSx[i] + dx, gSy[i] + dy, C(10, 12, 26)); }      // les tuiles de derrière sont atténuées
   }
   if (front >= 0) { cv.drawCircle(gSx[front], gSy[front], gSs[front] / 2 + 3, C(0, 230, 255)); cv.setFont(&fonts::lgfxJapanGothic_16); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString(TUILES[tuilesVis[front]].nom, 160, 226); cv.setTextDatum(top_left); }
-  cv.fillRoundRect(150, 2, 82, 18, 6, C(40, 60, 110)); cv.fillRoundRect(236, 2, 78, 18, 6, C(70, 50, 100)); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString(menuMode == 1 ? "Billes" : "Carrés", 191, 11); cv.drawString("Grille", 275, 11); cv.setTextDatum(top_left);
+  cv.fillRoundRect(86, 2, 82, 18, 6, C(40, 60, 110)); cv.fillRoundRect(172, 2, 82, 18, 6, C(70, 50, 100)); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString(menuMode == 1 ? "Billes" : "Carrés", 127, 11); cv.drawString("Grille", 213, 11); cv.setTextDatum(top_left);
   pousser();
 }
 void ouvrirTuileGlobe(int i);
@@ -56,7 +56,7 @@ void globeToucher(const m5::touch_detail_t& t) {
   if (M5.Touch.getCount() >= 2) { const auto a = M5.Touch.getDetail(0), b = M5.Touch.getDetail(1); const float d = hypotf((float)(a.x - b.x), (float)(a.y - b.y)); if (!pinch) { pinch = true; p0 = max(10.0f, d); z0 = gZoom; } gZoom = constrain(z0 * d / p0, 0.8f, 1.35f); down = false; return; }      // pincer : zoom
   pinch = false;
   if (t.wasPressed()) {
-    if (y < 22) { if (x >= 236) { menuMode = 0; prefs.putUChar("menug", menuMode); bip(700, 40); } else if (x >= 150 && x < 232) { menuMode = (menuMode == 1) ? 2 : 1; prefs.putUChar("menug", menuMode); bip(800, 30); } return; }
+    if (y < 30) { if (x >= 172 && x < 262) { menuMode = 0; prefs.putUChar("menug", menuMode); bip(700, 40); } else if (x >= 86 && x < 170) { menuMode = (menuMode == 1) ? 2 : 1; prefs.putUChar("menug", menuMode); bip(800, 30); } return; }
     down = true; moved = false; x0 = xl = x; y0 = yl = y; t0 = m; gVy = gVp = 0; gCible = -1;
   }
   if (t.isPressed() && down) { if (hypotf((float)(x - x0), (float)(y - y0)) > 9) moved = true; if (moved) { gYaw += (x - xl) * 0.012f; gPit -= (y - yl) * 0.012f; gVy = (x - xl) * 0.012f; gVp = -(y - yl) * 0.012f; } xl = x; yl = y; }

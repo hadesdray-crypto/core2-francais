@@ -51,6 +51,12 @@ select{background:#0d0f22;color:#fff;border:1px solid #445;border-radius:8px;pad
 <div style="font-size:13px;color:#9ab;margin-top:8px">Ou bien envoyer un fichier à la main :</div>
 <label>Code <input type="text" id="cod" value="666666"></label><input type="file" id="fic" accept=".bin"><button onclick="maj()">Envoyer la nouvelle version</button>
 <button class="d" onclick="retour()">Revenir à l'ancienne version</button><div id="rmaj"></div></div>
+<h2>Téléchargements (carte SD)</h2><div class="c">
+<div id="tinfo" style="font-size:14px;color:#bcd">Lecture de la carte…</div>
+<input type="file" id="tfic" multiple style="margin:8px 0;width:100%">
+<button onclick="envoyerFichiers()">Envoyer sur la carte SD</button>
+<div style="background:#0d0f22;border-radius:8px;height:14px;margin:6px 0"><div id="tbar" style="background:#4a5bd0;height:14px;border-radius:8px;width:0"></div></div>
+<div id="tmsg" style="font-size:14px;color:#bcd"></div><div id="tliste"></div></div>
 <h2>Personnage</h2><div class="c" id="fiche">Chargement…</div>
 <script>
 let ssidModifie=false,ancienSsid='';
@@ -87,6 +93,20 @@ fiche.innerHTML=h;
 fp.onchange=async()=>{await envoyer('perso='+fp.value);chargerFiche()};fn.onchange=()=>P('pnom',fn.value);fc.onchange=()=>P('couleur',fc.value.slice(1));fa.onchange=()=>P('couleur',fa.checked?'auto':fc.value.slice(1));fh.onchange=()=>P('humeurcol',fh.checked?1:0);fo.onchange=()=>P('objets',fo.checked?1:0);fr.onchange=()=>P('reveilheure',fr.value);
 fiche.querySelectorAll('[data-k]').forEach(x=>x.onchange=()=>P(x.dataset.k,x.value));
 fiche.querySelectorAll('[data-h]').forEach(x=>x.onchange=()=>P('hum'+x.dataset.h,x.value.slice(1)));fiche.querySelectorAll('[data-hn]').forEach(x=>x.onchange=()=>P('hum'+x.dataset.hn,x.checked?fiche.querySelector('[data-h="'+x.dataset.hn+'"]').value.slice(1):'none'))}
+function oct(n){return n<1024?n+' o':n<1048576?(n/1024).toFixed(0)+' Ko':n<1073741824?(n/1048576).toFixed(1)+' Mo':(n/1073741824).toFixed(1)+' Go'}
+async function listerFichiers(){try{const r=await (await fetch('/api/fichiers')).json();if(!r.ok){tinfo.textContent='Carte SD : '+r.erreur;tliste.innerHTML='';return}
+tinfo.textContent=r.nombre+' fichier(s) dans '+r.dossier+' · '+oct(r.libre)+' libres sur '+oct(r.total);
+tliste.innerHTML='';r.fichiers.forEach(f=>{const d=document.createElement('div');d.className='c';d.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:8px';
+const a=document.createElement('a');a.href='/api/fichiers/lire?nom='+encodeURIComponent(f.nom);a.target='_blank';a.style.color='#9cf';a.textContent=f.nom+' ('+oct(f.taille)+')';
+const b=document.createElement('button');b.className='d';b.style.width='auto';b.textContent='Supprimer';b.onclick=async()=>{if(confirm('Supprimer '+f.nom+' ?')){await fetch('/api/fichiers/supprimer?nom='+encodeURIComponent(f.nom));listerFichiers()}};
+d.appendChild(a);d.appendChild(b);tliste.appendChild(d)})}catch(e){tinfo.textContent='Pas de réponse du Core2.'}}
+function envoyerFichiers(){const fs=[...tfic.files];if(!fs.length){tmsg.textContent='Choisis d\'abord un ou plusieurs fichiers.';return}
+let i=0;const suite=()=>{if(i>=fs.length){tmsg.textContent='Terminé.';tbar.style.width='0';tfic.value='';listerFichiers();return}
+const f=fs[i++],x=new XMLHttpRequest(),d=new FormData();d.append('fichier',f,f.name);
+x.upload.onprogress=e=>{if(e.lengthComputable){tbar.style.width=(100*e.loaded/e.total).toFixed(0)+'%';tmsg.textContent=f.name+' : '+(100*e.loaded/e.total).toFixed(0)+' %'}};
+x.onload=()=>{let r={};try{r=JSON.parse(x.responseText)}catch(e){}if(r.ok){tmsg.textContent=f.name+' envoyé.';suite()}else{tmsg.textContent='Échec pour '+f.name+' : '+(r.erreur||x.status);listerFichiers()}};
+x.onerror=()=>{tmsg.textContent='Pas de réponse du Core2.'};x.open('POST','/api/fichiers');x.send(d)};suite()}
+listerFichiers();
 chargerFiche();
 charger();setInterval(charger,10000);
 </script></body></html>)RAW";

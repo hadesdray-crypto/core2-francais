@@ -27,6 +27,7 @@ static void jxFin(bool gagne) {
   const int ow = JX_PERSO[jxId] < 0 ? R.perso : JX_PERSO[jxId];
   if (jxSc > 0 || gagne) noterJournal(ow, String(JX_NOM[jxId]) + " : " + jxSc + (rec ? " (record !)" : (gagne ? " (gagné)" : "")));
   gagner(max(1, jxSc / 2));
+  led::noterScore(jxId, jxSc, gagne);      // 3.1.76 : le dernier score s'affiche sur l'écran LED
   invGainTxt[0] = 0; if (jxSc > 0 || gagne) invRecompense(ow, 0, gagne ? 2 : (jxSc >= 6 ? 1 : 0));      // 3.1.67 : un objet du sac du personnage peut se gagner
   Perso& q = (ow == R.perso) ? P : PSL[ow];
   if (gagne) { q.joie = min(100.0f, q.joie + 15); if (ow == R.perso) { attitude(CONTENT, 6000); dire("Youpi ! J'ai gagné !", 3500); } if (!veille) jouer(S_RIRE); vibrer(200); }
@@ -59,10 +60,10 @@ static void jxDepart() {
 void jeuOuvrir(int g, int retour) { if (g < 4 && !arrive(g)) { bip(300, 60); return; } jxId = constrain(g, 0, 7); jxRetour = retour; jxEt = 0; page = 40; bip(700, 40); }
 static void jxEntete() {
   cadrePage(JX_NOM[jxId]); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(top_right); cv.setTextColor(C(255, 230, 120));
-  cv.drawString(String("Score ") + jxSc + "  Record " + jxBest[jxId], 316, 6); cv.setTextDatum(top_left);
+  cv.drawString(String(jxSc) + " (rec. " + jxBest[jxId] + ")", 262, 6); cv.setTextDatum(top_left);
   if (jxEt == 1 && jxId != 7) for (int i = 0; i < jxVies; i++) cv.fillCircle(200 + i * 12, 30, 4, C(255, 70, 90));
 }
-static void jxBouton(int x, int y, int w, int h, const char* l, bool on) { cv.fillRoundRect(x, y, w, h, 8, on ? C(0, 120, 160) : C(30, 34, 72)); cv.drawRoundRect(x, y, w, h, 8, on ? C(255, 230, 120) : C(70, 75, 120)); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString(l, x + w / 2, y + h / 2); }
+static void jxBouton(int x, int y, int w, int h, const char* l, bool on) { cv.fillRoundRect(x, y, w, h, 8, on ? C(0, 120, 160) : C(30, 34, 72)); cv.drawRoundRect(x, y, w, h, 8, on ? C(255, 230, 120) : C(70, 75, 120)); cv.setFont(h >= 40 ? &fonts::lgfxJapanGothic_16 : &fonts::lgfxJapanGothic_12); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString(l, x + w / 2, y + h / 2); }
 static bool jxEcranTitre() {      // écran de départ commun (choix de la commande et du niveau), compte à rebours, pause, écran de fin
   const uint32_t m = millis();
   if (jxEt == 3) { cv.fillScreen(C(10, 12, 26)); jxEntete(); cv.setFont(&fonts::lgfxJapanGothic_24); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 230, 120)); const int n = (int)((jxCompte - m) / 1000) + 1; cv.drawString(String(n), 160, 110); { const char* eq = (jxId != 7) ? invJeuApercu(JX_PERSO[jxId] < 0 ? R.perso : JX_PERSO[jxId]) : ""; if (eq[0]) { cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(C(80, 220, 255)); cv.drawString(String("Objet de jeu : ") + eq, 160, 150); } } cv.setTextDatum(top_left); if (JX_PERSO[jxId] >= 0) cafeDessinerQui(JX_PERSO[jxId], 160, 170, CONTENT, false); boutonBas(4, 100, "Retour", C(52, 56, 96)); pousser(); if (m >= jxCompte) { jxDepart(); jxPrec = millis(); } return true; }
@@ -73,12 +74,12 @@ static bool jxEcranTitre() {      // écran de départ commun (choix de la comma
   else {
     static const char* const AID[8] = {"Attrape les étoiles et les bonus, évite les gouttes et les éclairs !", "Tape quand le repère est dans le vert. Trop vite = colère. Secoue pour refroidir !", "Regarde la suite de fioles, puis refais-la.", "Devine la forme à moitié cachée.", "Place chacun, puis glisse son plat. Pas d'ennemis côte à côte !", "Déplace ton personnage : étincelles dorées, aimant, combos ; évite gouttes et éclairs !", "Refais la suite de touches couleur + note. Modes miroir et rapide.", "Bats le personnage aux manches. Chacun a ses habitudes !"};
     cv.setTextColor(C(255, 255, 255)); String sa = AID[jxId]; cv.setFont(&fonts::lgfxJapanGothic_12); int y = 30; while (sa.length()) { int c = sa.length() > 40 ? sa.lastIndexOf(' ', 40) : -1; if (c < 5) c = sa.length() > 40 ? 40 : sa.length(); cv.drawString(sa.substring(0, c), 160, y); sa = sa.substring(min((int)sa.length(), c + 1)); y += 15; }
-    if (jxId == 0 || jxId == 5) { static const char* const CM[3] = {"Incliner", "Barre", "Flèches"}; for (int i = 0; i < 3; i++) jxBouton(8 + i * 104, 76, 96, 30, CM[i], jxCmd == i); }
-    else if (jxId == 6) { static const char* const MD[3] = {"Normal", "Miroir", "Rapide"}; for (int i = 0; i < 3; i++) jxBouton(8 + i * 104, 76, 96, 30, MD[i], jxMode == i); }
-    else if (jxId == 7) { static const char* const MD[2] = {"Classique", "Lézard + Spock"}; for (int i = 0; i < 2; i++) jxBouton(8 + i * 156, 76, 148, 30, MD[i], jxMode == i); }
-    { static const char* const DF[3] = {"Facile", "Normal", "Difficile"}, *const MA[3] = {"3 manches", "5 manches", "7 manches"}; for (int i = 0; i < 3; i++) jxBouton(8 + i * 104, 114, 96, 30, jxId == 7 ? MA[i] : DF[i], jxDif == i); }
-    if (jxId == 2) jxBouton(8, 156, 100, 42, jxTrain ? "Entraînement : oui" : "Entraînement : non", jxTrain);
-    cv.fillRoundRect(jxId == 2 ? 120 : 60, 156, jxId == 2 ? 140 : 200, 42, 12, C(40, 140, 80)); cv.drawRoundRect(jxId == 2 ? 120 : 60, 156, jxId == 2 ? 140 : 200, 42, 12, C(255, 230, 120)); cv.setFont(&fonts::lgfxJapanGothic_16); cv.setTextColor(C(255, 255, 255)); cv.drawString("Jouer", jxId == 2 ? 190 : 160, 177);
+    if (jxId == 0 || jxId == 5) { static const char* const CM[3] = {"Incliner", "Doigt", "Manette"}; for (int i = 0; i < 3; i++) jxBouton(8 + i * 104, 72, 96, 48, CM[i], jxCmd == i); }
+    else if (jxId == 6) { static const char* const MD[3] = {"Normal", "Miroir", "Rapide"}; for (int i = 0; i < 3; i++) jxBouton(8 + i * 104, 72, 96, 48, MD[i], jxMode == i); }
+    else if (jxId == 7) { static const char* const MD[2] = {"Classique", "Lézard + Spock"}; for (int i = 0; i < 2; i++) jxBouton(8 + i * 156, 72, 148, 48, MD[i], jxMode == i); }
+    { static const char* const DF[3] = {"Facile", "Normal", "Difficile"}, *const MA[3] = {"3 manches", "5 manches", "7 manches"}; for (int i = 0; i < 3; i++) jxBouton(8 + i * 104, 122, 96, 48, jxId == 7 ? MA[i] : DF[i], jxDif == i); }
+    if (jxId == 2) jxBouton(112, 174, 98, 48, jxTrain ? "Entraîn. : oui" : "Entraîn. : non", jxTrain);
+    cv.fillRoundRect(jxId == 2 ? 214 : 112, 174, jxId == 2 ? 102 : 204, 48, 12, C(40, 140, 80)); cv.drawRoundRect(jxId == 2 ? 214 : 112, 174, jxId == 2 ? 102 : 204, 48, 12, C(255, 230, 120)); cv.setFont(&fonts::lgfxJapanGothic_16); cv.setTextColor(C(255, 255, 255)); cv.drawString("Jouer", jxId == 2 ? 265 : 214, 198);
   }
   cv.setTextDatum(top_left); boutonBas(4, 100, "Retour", C(52, 56, 96)); pousser(); return true;
 }
@@ -152,9 +153,9 @@ void dessinerJeuPerso() {
     static const uint16_t FOND[4] = {0x0881, 0x0105, 0x1005, 0x0820}; cv.fillRect(0, 23, 320, 177, FOND[(jxNiveau - 1) % 4]);      // le fond change à chaque niveau
     const auto t = M5.Touch.getDetail(); const int by = (jxCmd == 0) ? 184 : 164;
     if (jxCmd == 0) { if (t.isPressed() && t.y < 200) jxBx += (t.x - jxBx) * 0.35f; else jxBx += (-gxL) * 240.0f * dt; }
-    else if (jxCmd == 1) { if (t.isPressed() && t.y >= 184 && t.y < 206) jxBx += (t.x - jxBx) * 0.5f; cv.fillRoundRect(10, 188, 300, 12, 6, C(40, 44, 90)); cv.fillRoundRect((int)jxBx - 16, 186, 32, 16, 7, C(0, 200, 230)); }
-    else { const bool g = t.isPressed() && t.y >= 176 && t.y < 206 && t.x < 110, d2 = t.isPressed() && t.y >= 176 && t.y < 206 && t.x > 210; if (g) jxBx -= 260 * dt; if (d2) jxBx += 260 * dt;
-      cv.fillRoundRect(6, 178, 92, 24, 8, g ? C(0, 160, 200) : C(40, 44, 90)); cv.fillTriangle(60, 184, 60, 196, 40, 190, C(255, 255, 255)); cv.fillRoundRect(222, 178, 92, 24, 8, d2 ? C(0, 160, 200) : C(40, 44, 90)); cv.fillTriangle(260, 184, 260, 196, 280, 190, C(255, 255, 255)); }
+    else if (jxCmd == 1) { if (t.isPressed() && t.y >= 90 && t.y < 206) jxBx += (t.x - jxBx) * 0.5f; cv.fillRoundRect(10, 188, 300, 12, 6, C(40, 44, 90)); cv.fillRoundRect((int)jxBx - 16, 186, 32, 16, 7, C(0, 200, 230)); }      // 3.1.76 : le doigt guide depuis toute la moitié basse de l'écran
+    else { const bool g = t.isPressed() && t.y >= 190 && t.x < 108, d2 = t.isPressed() && t.y >= 190 && t.x > 212; if (g) jxBx -= 260 * dt; if (d2) jxBx += 260 * dt;      // 3.1.76 : manette à l'écran, deux gros boutons de 100 x 48 en bas
+      cv.fillRoundRect(4, 190, 100, 48, 10, g ? C(0, 160, 200) : C(40, 44, 90)); cv.drawRoundRect(4, 190, 100, 48, 10, C(120, 130, 190)); cv.fillTriangle(68, 200, 68, 228, 38, 214, C(255, 255, 255)); cv.fillRoundRect(216, 190, 100, 48, 10, d2 ? C(0, 160, 200) : C(40, 44, 90)); cv.drawRoundRect(216, 190, 100, 48, 10, C(120, 130, 190)); cv.fillTriangle(252, 200, 252, 228, 282, 214, C(255, 255, 255)); }
     jxBx = constrain(jxBx, 28.0f, 292.0f);
     if (m > jxProch) { for (int i = 0; i < 8; i++) if (!jxSa[i]) { jxSa[i] = true; jxSx[i] = random(16, 304); jxSy[i] = 34; jxSv[i] = (70 + jxSc * 2 + random(30)) * vit; const int r = random(100); jxSt[i] = r < 55 ? 0 : (r < 70 ? 1 : (r < 80 ? (jxNiveau >= 2 ? 4 : 1) : (r < 90 ? 2 : 3))); break; } jxProch = m + (uint32_t)max(260.0f, (850 - jxSc * 8) / vit); }
     const bool aimant = m < jxMagnetFin;
@@ -250,23 +251,26 @@ void dessinerJeuPerso() {
     if (jxVies <= 0) jxFin(false); else if (jxSc >= 12) jxFin(true);
   }
   if ((jxId == 0 || jxId == 2 || jxId == 3) && jxEt == 1) cafeDessinerQui(JX_PERSO[jxId], 292, 78, (millis() < jxMoodT) ? jxMoodA : NORMALE, false);      // le personnage joue et réagit
-  boutonBas(4, 100, "Retour", C(52, 56, 96)); boutonBas(232, 84, "Pause", C(70, 60, 30)); pousser();
+  if ((jxId == 0 || jxId == 5) && jxCmd == 2) { cv.fillRoundRect(112, 190, 98, 48, 10, C(70, 60, 30)); cv.drawRoundRect(112, 190, 98, 48, 10, C(120, 130, 190)); cv.setFont(&fonts::lgfxJapanGothic_16); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString("Pause", 161, 214); cv.setTextDatum(top_left); }      // manette : Pause au milieu (le bouton Menu en haut permet de quitter)
+  else { boutonBas(4, 100, "Retour", C(52, 56, 96)); boutonBas(232, 84, "Pause", C(70, 60, 30)); }
+  pousser();
 }
 void jeuToucher(const m5::touch_detail_t& t) {
   const int x = t.x, y = t.y;
-  if (t.wasPressed() && y >= 206 && x < 104) { page = (page == 39) ? 20 : jxRetour; jxPause = false; bip(700, 40); return; }
+  const bool manette = (page == 40 && jxEt == 1 && !jxPause && (jxId == 0 || jxId == 5) && jxCmd == 2);      // 3.1.76 : en manette, le bas de l'écran sert aux gros boutons
+  if (!manette && t.wasPressed() && y >= 206 && x < 104) { page = (page == 39) ? 20 : jxRetour; jxPause = false; bip(700, 40); return; }
   if (page == 39 && t.wasPressed() && y < 22) { static int nt = 0; static uint32_t tt0 = 0; if (millis() - tt0 > 4000) nt = 0; tt0 = millis(); if (++nt >= 5) { nt = 0; arrMasque = 15; prefs.putInt("arr", 15); noterJournal(R.perso, "Tous les personnages sont là !"); bip(1200, 120); } return; }      // réglage caché : tous les personnages tout de suite
   if (page == 39) { if (t.wasPressed()) for (int i = 0; i < 5; i++) { const int yy = 28 + i * 34; if (y >= yy && y < yy + 30) jeuOuvrir(i, 39); } return; }
   if (page != 40 || !t.wasPressed()) return;
   if (jxEt == 1) { if (jxPause) { jxPause = false; const uint32_t d = millis() - jxPauseT0; jxT0 += d; jxProch += d; jxCoupT += d; jxMancheT += d; jxFlashT += d; jxExplT += d; jxArrT += d; jxMagnetFin += d; jxPrec = millis(); }
-    else if (y >= 206 && x >= 232) { jxPause = true; jxPauseT0 = millis(); } return; }
+    else if (manette ? (y >= 190 && x >= 112 && x < 212) : (y >= 206 && x >= 232)) { jxPause = true; jxPauseT0 = millis(); } return; }
   if (jxEt == 2 && millis() - jxDern > 500 && y < 206) { jxEt = 3; jxCompte = millis() + 3000; return; }
-  if (jxEt == 0 && y < 206) {
-    if ((jxId == 0 || jxId == 5) && y >= 76 && y < 106) { jxCmd = constrain((x - 8) / 104, 0, 2); prefs.putInt("jcmd", jxCmd); bip(800, 20); }
-    else if (jxId == 6 && y >= 76 && y < 106) { jxMode = constrain((x - 8) / 104, 0, 2); bip(800, 20); }
-    else if (jxId == 7 && y >= 76 && y < 106) { jxMode = (x > 160) ? 1 : 0; bip(800, 20); }
-    else if (jxId == 2 && y >= 156 && x < 112) { jxTrain = !jxTrain; bip(800, 20); }
-    else if (y >= 114 && y < 144) { jxDif = constrain((x - 8) / 104, 0, 2); prefs.putInt("jdif", jxDif); bip(800, 20); }
-    else if (y >= 156 && y < 200) { jxEt = 3; jxCompte = millis() + 3000; bip(900, 40); }
+  if (jxEt == 0) {
+    if ((jxId == 0 || jxId == 5) && y >= 72 && y < 120) { jxCmd = constrain((x - 8) / 104, 0, 2); prefs.putInt("jcmd", jxCmd); bip(800, 20); }
+    else if (jxId == 6 && y >= 72 && y < 120) { jxMode = constrain((x - 8) / 104, 0, 2); bip(800, 20); }
+    else if (jxId == 7 && y >= 72 && y < 120) { jxMode = (x > 160) ? 1 : 0; bip(800, 20); }
+    else if (jxId == 2 && y >= 174 && y < 222 && x >= 112 && x < 212) { jxTrain = !jxTrain; bip(800, 20); }
+    else if (y >= 122 && y < 170) { jxDif = constrain((x - 8) / 104, 0, 2); prefs.putInt("jdif", jxDif); bip(800, 20); }
+    else if (y >= 174 && y < 224 && x >= (jxId == 2 ? 214 : 112)) { jxEt = 3; jxCompte = millis() + 3000; bip(900, 40); }
   }
 }

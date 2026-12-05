@@ -406,7 +406,7 @@ static void nlUtiliser(int p, int i) {
 void noelDessinerSac() {
   const int p = constrain(R.perso, 0, NB_PERSOS - 1); char b[70];
   snprintf(b, sizeof(b), "Sac de Noël de %s", FI[p].nom); cadrePage(b);
-  cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(middle_right); cv.setTextColor(C(255, 230, 120)); snprintf(b, sizeof(b), "%d objets", nlTotal(p)); cv.drawString(b, 314, 11); cv.setTextDatum(top_left);
+  cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(middle_right); cv.setTextColor(C(255, 230, 120)); snprintf(b, sizeof(b), "%d objets", nlTotal(p)); cv.drawString(b, 260, 11); cv.setTextDatum(top_left);
   for (int i = 0; i < NL_N; i++) {
     const int y = 26 + i * 22; const NlObj& o = NL_OBJ[i]; const bool a = nlS.q[p][i] > 0;
     cv.fillRoundRect(6, y, 308, 20, 6, a ? C(40, 30, 60) : C(24, 24, 40)); cv.drawRoundRect(6, y, 308, 20, 6, a ? nlCoulRar(o.rar) : C(50, 50, 80));

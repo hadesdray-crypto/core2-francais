@@ -478,7 +478,7 @@ void invDessinerPage() {
     snprintf(b, sizeof(b), "Sac de %s", FI[p].nom); cadrePage(b);
     const int tot = invTotal(p), cap = INV_CAP[p];
     cv.setFont(&fonts::lgfxJapanGothic_16); cv.setTextDatum(middle_right); cv.setTextColor(tot >= cap ? C(255, 110, 100) : C(255, 230, 120));
-    snprintf(b, sizeof(b), "%d / %d", tot, cap); cv.drawString(b, 312, 11); cv.setTextDatum(top_left);
+    snprintf(b, sizeof(b), "%d / %d", tot, cap); cv.drawString(b, 260, 11); cv.setTextDatum(top_left);
     cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(C(150, 160, 210)); snprintf(b, sizeof(b), "Capacité : %d (%s)", cap, INV_CAP_TXT[p]); cv.drawString(b, 8, 25);
     cv.fillRect(8, 40, 304, 4, C(30, 34, 72)); cv.fillRect(8, 40, (int)(304L * min(tot, cap) / cap), 4, tot >= cap ? C(255, 90, 80) : C(80, 220, 140));
     static const char* const FT[5] = {"Tout", "Manger", "Décor", "Cadeau", "Jeu"};
@@ -500,7 +500,7 @@ void invDessinerPage() {
     boutonBas(4, 100, "Retour", C(52, 56, 96)); boutonBas(108, 100, "Amis", C(40, 90, 70)); boutonBas(212, 104, "Pièce", C(90, 60, 110));
   } else if (invEt == 1) {
     const int i = invSel; const InvObj& o = INV_OBJ[p][i];
-    cadrePage(o.nom); invIcone(o.cat, i, o.rar, 296, 11, 8);
+    cadrePage(o.nom); invIcone(o.cat, i, o.rar, 244, 11, 8);
     cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(invCoulRar(o.rar)); snprintf(b, sizeof(b), "%s - %s - en stock : %d", INV_CAT[o.cat], INV_RAR[o.rar], invS.q[p][i]); cv.drawString(b, 8, 28);
     cv.setTextColor(C(220, 225, 255)); invTexteUsage(p, i, b, sizeof(b)); cv.drawString(b, 8, 45);
     cv.setTextColor(C(150, 160, 210)); cv.drawString((o.src & INV_PIECE) ? ((o.src & INV_GAGNE) ? "Se ramasse dans la pièce ou se gagne" : "Se ramasse dans la pièce") : "Se gagne en jouant et en vivant", 8, 61);

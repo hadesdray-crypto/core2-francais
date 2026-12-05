@@ -73,12 +73,13 @@ static void ecrireResume() {
 }
 
 // 3.1.75 : la carte est refermée après usage (3 Ko de mémoire rapide rendus), sauf si la page Carte SD est ouverte ou qu'une musique joue
-static void ranger() { if (sdc::monte == 1 && page != 44 && libre()) { SD.end(); sdc::monte = -1; tMontage = 0; } }
+static void ranger() { if (sdc::monte == 1 && page != 44 && page != 50 && libre()) { SD.end(); sdc::monte = -1; tMontage = 0; } }
 
 // appelée à chaque tour de la boucle principale
 static void tick() {
   if (!cof::ok) return;
   const uint32_t m = millis();
+  if (etape == 0) sdc::quitterFichiers();      // 3.1.76 : la page Fichiers vient d'être quittée : la carte est refermée
   if (etape == 1) {      // copie en cours : un fichier par tour
     if (!libre()) return;
     if (!aCopier.empty()) {
