@@ -975,7 +975,7 @@ inline volatile int8_t rssiLiaison = 0; inline volatile uint32_t tRssi = 0; inli
 inline uint32_t signalFin = 0, signalT0 = 0; inline bool signalAtt = false;      // 3.1.77 : symbole connecté + barres affichés 3 s
 inline void montrerSignal() { signalAtt = true; signalFin = 0; signalT0 = millis(); rssiVeut = true; }
 inline volatile bool effacerVeut = false, effacerTout = true, effacePrefs = false, effaceFait = false; inline volatile uint32_t nbEffaces = 0;      // 3.1.78 : effacement de la mémoire de l'écran (programmes et textes gardés)
-inline volatile bool slotRaw = false; inline volatile uint8_t slotTyp = 0, typEnCours = 0; inline volatile bool liveActif = false;      // typEnCours : 0 trame PNG, 1 pixels, 2 image brute
+inline volatile bool envoiSansAccuse = false; inline volatile bool slotRaw = false; inline volatile uint8_t slotTyp = 0, typEnCours = 0; inline volatile bool liveActif = false;      // typEnCours : 0 trame PNG, 1 pixels, 2 image brute
 inline volatile uint8_t puissanceVeut = 0; inline volatile bool puissanceFaite = false, ecranAllume = true;      // 3.1.79 : 1 allumer, 2 éteindre (routes /api/led/allumer et /eteindre) inline volatile bool envoiSansAccuse = false;
 inline volatile uint8_t sortie = 0;            // 3.1.76 : comment faire AFFICHER l'image reçue : 1 mode DIY à la connexion (05 00 04 01 01), 2 liste de lecture 101 après chaque image, 4 liste de lecture 101 à la connexion
 inline volatile bool pAuto = false;            // 3.1.76 : la tâche repart de zéro (pas d'attente) pour se reconnecter
