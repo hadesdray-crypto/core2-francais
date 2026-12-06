@@ -30,7 +30,7 @@ export function ecranMajModal() {
     if (e.phase === "rien") { v.remove(); arret(); return; }
     corps.replaceChildren(); pied.replaceChildren();
     if (e.phase === "propose") {
-      corps.append(h("h2", {}, "Nouvelle mise à jour !"), h("p", {}, h("b", {}, e.titre)), h("ul", {}, ...e.points.map((p) => h("li", {}, p))), h("p", { class: "note" }, "Tes réglages et tes dessins sont gardés."), e.taille ? h("p", {}, `Téléchargement : environ ${e.taille} Mo. Mieux avec le Wi-Fi.`) : "");
+      corps.append(h("h2", {}, "Nouvelle mise à jour !"), h("p", {}, h("b", {}, e.nouvelle && !/^Version/.test(e.titre) ? `Version 1.${e.nouvelle} : ` + e.titre : e.titre)), h("ul", {}, ...e.points.map((p) => h("li", {}, p))), h("p", { class: "note" }, "Tes réglages et tes dessins sont gardés."), e.taille ? h("p", {}, `Téléchargement : environ ${e.taille} Mo. Mieux avec le Wi-Fi.`) : "");
       pied.append(B("Plus tard", () => fermerMaj()), B("Mettre à jour", () => lancerMaj(), true));
     } else if (e.phase === "telechargement") corps.append(h("h2", {}, "Chargement…"), h("p", {}, "Laisse l'application ouverte."), h("div", { class: "barre" }, h("span", { style: { width: Math.max(4, e.pourcent) + "%" } })), h("p", {}, e.pourcent + " %"));
     else if (e.phase === "pret") { corps.append(h("h2", {}, "C'est prêt !"), h("div", { class: "barre" }, h("span", { style: { width: "100%" } })), h("p", {}, "Touche le bouton : l'application va se relancer toute seule.")); pied.append(B("Redémarrer", () => redemarrer(), true)); }

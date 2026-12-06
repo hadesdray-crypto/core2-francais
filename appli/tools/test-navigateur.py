@@ -96,6 +96,7 @@ CONTROLE = r"""() => {
     if (r.left < -0.5 || r.right > W + 0.5) res.push("déborde (" + el.tagName + "." + el.className + " " + Math.round(r.left) + ".." + Math.round(r.right) + ") : " + (el.textContent || "").slice(0, 30));
   }
   const hd = document.querySelector(".haut"); if (hd) { const r = hd.getBoundingClientRect(); if (r.top < -0.5 || r.bottom > innerHeight) res.push("barre du haut cachée"); }
+  const pi = document.querySelector(".pilule"); if (pi && pi.getBoundingClientRect().height < 47.5) res.push("bouton « ? » trop petit");
   const modal = document.querySelector(".voile .fenetre__pied"); if (modal) { const r = modal.getBoundingClientRect(); if (r.bottom > innerHeight + 0.5 || r.top < 0) res.push("boutons de la fenêtre hors écran"); }
   return res;
 }"""
@@ -109,7 +110,7 @@ CLIQUABLES = r"""() => {
     const r = e.getBoundingClientRect(), x = Math.min(Math.max(r.left + r.width / 2, 1), innerWidth - 1), y = Math.min(Math.max(r.top + r.height / 2, 1), innerHeight - 1);
     const t = document.elementFromPoint(x, y);
     if (!(t === e || e.contains(t) || (t && t.contains && t.closest("label") === e) || (e.id && t && t.closest && t.closest("label[for=" + e.id + "]")))) res.push("non cliquable : " + e.tagName + " " + (e.textContent || e.getAttribute("aria-label") || e.className).slice(0, 30) + " couvert par " + (t ? t.tagName + "." + t.className : "rien"));
-    if (r.height < 30 && e.tagName === "BUTTON") res.push("bouton trop petit : " + (e.textContent || "").slice(0, 20));
+    if (r.height < 47.5 && e.tagName === "BUTTON") res.push("bouton trop petit : " + (e.textContent || "").slice(0, 20));
   }
   return res;
 }"""
@@ -119,6 +120,8 @@ def controler(page, nom, vp):
     for m in page.evaluate(CLIQUABLES): verifie(False, f"[{vp}] {nom} : {m}")
     page.screenshot(path=f"{OUT}/{vp}-{nom.replace(' ', '-').replace('/', '-')}.png")
 
+import re
+RESEAU = re.compile(r"http://(192\.168\.\d+|10\.0\.0|172\.20\.10)\.\d+/.*")
 PIX = lambda im: [im.getpixel((x, y)) for y in range(32) for x in range(32)]
 def png_ok(octets, nom):
     try:
@@ -132,21 +135,36 @@ def une_session(p, largeur, hauteur):
     b = p.chromium.launch(executable_path="/usr/bin/google-chrome", headless=True, args=["--no-sandbox"])
     ctx = b.new_context(viewport={"width": largeur, "height": hauteur}, device_scale_factor=2, is_mobile=True, has_touch=True, locale="fr-FR", user_agent="Mozilla/5.0 (Linux; Android 13; Pixel) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
     ctx.add_init_script(FAUX)
-    etat_maj = {"version": 5}; core = {"posts": [], "cmds": [], "etat": {"connecte": True, "nom": "LED_BLE_1A2B3C4D", "mode": "compagnon", "lum": 70, "images": 12, "erreurs": 0}}
+    etat_maj = {"version": 5}; core = {"present": False, "ip": None, "sondes": 0, "posts": [], "posts_hotes": [], "cmds": [], "appels": [], "ancien": False, "etat": {"connecte": True, "nom": "LED_BLE_1A2B3C4D", "adresse": "AA:BB:CC:DD:EE:FF", "pris_par": "core2", "mode": "compagnon", "lum": 70, "images": 12, "erreurs": 0}}
     def raw(route):
         u = route.request.url
         if "derniere.json" in u: route.fulfill(status=200, content_type="application/json", body=json.dumps({"version": etat_maj["version"], "sha256": "ab" * 32, "taille": 150000}))
         elif "nouveautes.json" in u: route.fulfill(status=200, content_type="application/json", body=json.dumps([{"version": 5, "titre": "Test de mise à jour", "points": ["Premier changement", "Deuxième changement"]}]))
         else: route.fulfill(status=404, body="")
     ctx.route("**/raw.githubusercontent.com/**", raw)
-    def c2(route):
-        r = route.request; cors = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*"}
-        if r.method == "OPTIONS": route.fulfill(status=204, headers=cors); return
-        if r.url.endswith("/api/led/etat"): route.fulfill(status=200, content_type="application/json", headers=cors, body=json.dumps(core["etat"]))
-        elif r.url.endswith("/api/led/png"): core["posts"].append(r.post_data_buffer); route.fulfill(status=200, content_type="application/json", headers=cors, body='{"ok":true}')
-        elif "/api/led/cmd" in r.url: core["cmds"].append(r.url.split("/api/led/cmd")[1]); route.fulfill(status=200, content_type="application/json", headers=cors, body='{"ok":true}')
+    JS = lambda route, corps, statut=200: route.fulfill(status=statut, content_type="application/json", headers={"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*"}, body=corps)
+    def c2(route):  # le Core2 de la maison : répond sur core2-francais.local ou, si core["ip"] est fixé, seulement à cette adresse
+        r = route.request; hote = r.url.split("/")[2]
+        if not core["present"] or (core["ip"] is None and not hote.endswith(".local")) or (core["ip"] is not None and hote != core["ip"]): route.abort(); return
+        if r.method == "OPTIONS": route.fulfill(status=204, headers={"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*"}); return
+        chemin = "/" + r.url.split("/", 3)[3]
+        if chemin == "/api/test": core["sondes"] += 1; JS(route, json.dumps({"version": "3.1.76", "secondesDepuisDemarrage": 4321, "ip": core["ip"] or "192.168.1.50"}))
+        elif chemin == "/api/led/etat":
+            e = dict(core["etat"]); 
+            if core["ancien"]: e.pop("pris_par", None)
+            JS(route, json.dumps(e))
+        elif chemin == "/api/led/png": core["posts"].append(r.post_data_buffer); core["posts_hotes"].append(hote); JS(route, '{"ok":true}')
+        elif chemin == "/api/led/liberer":
+            core["appels"].append("liberer")
+            if core["ancien"]: route.fulfill(status=404, body=""); return
+            core["etat"].update({"pris_par": "telephone", "connecte": False}); JS(route, '{"ok":true}')
+        elif chemin == "/api/led/reprendre":
+            core["appels"].append("reprendre")
+            if core["ancien"]: route.fulfill(status=404, body=""); return
+            core["etat"].update({"pris_par": "core2", "connecte": True}); JS(route, '{"ok":true}')
+        elif chemin.startswith("/api/led/cmd"): core["cmds"].append(chemin.split("/api/led/cmd")[1]); JS(route, '{"ok":true}')
         else: route.fulfill(status=404, body="")
-    ctx.route("http://core2-francais.local/**", c2)
+    ctx.route(RESEAU, c2); ctx.route("http://core2-francais.local/**", c2)
     page = ctx.new_page(); page.set_default_timeout(15000)
     page.on("pageerror", lambda e: erreurs.append((vp, "page", str(e))))
     page.on("console", lambda m: erreurs.append((vp, "console", m.text)) if m.type == "error" else None)
@@ -176,11 +194,15 @@ def une_session(p, largeur, hauteur):
     etat_maj["version"] = 0; page.reload(); page.wait_for_timeout(1000)  # la page redémarre : on repart avec « à jour »
     verifie(page.locator(".maj-modal").count() == 0, "fenêtre de mise à jour encore ouverte alors que tout est à jour")
     # --- accueil + connexion automatique en cascade (Bluetooth direct)
-    controler(page, "accueil-deconnecte", vp)
-    verifie("Déconnecté" in page.inner_text(".puce"), "état « Déconnecté » absent en haut")
-    page.get_by_role("button", name="Connecter l'écran").click()
-    page.wait_for_function("document.querySelector('.puce') && document.querySelector('.puce').textContent.includes('Bluetooth direct')", timeout=15000)
-    verifie(True, ""); controler(page, "accueil-connecte", vp)
+    # la page Connexion s'ouvre toute seule : aucun écran n'est relié ni mémorisé
+    verifie(page.locator("h1", has_text="Connexion").count() == 1, "Connexion : la page ne s'ouvre pas d'office quand aucun écran n'est relié")
+    verifie(page.locator(".puce").inner_text() == "Pas relié", "bandeau « Pas relié » absent en haut")
+    page.wait_for_function("document.querySelector('.corps').innerText.includes('Core2 introuvable')", timeout=20000); controler(page, "connexion-office", vp)
+    page.get_by_role("button", name="Connecter mon écran").click()
+    page.wait_for_function("document.querySelector('.puce') && document.querySelector('.puce').textContent === 'Relié en direct'", timeout=15000)
+    verifie("Relié en direct" in page.inner_text(".corps"), "Connexion : état en direct absent de la page"); controler(page, "connexion-direct", vp)
+    page.go_back(); page.wait_for_timeout(300); controler(page, "accueil-connecte", vp)
+    verifie(page.get_by_role("button", name="Connexion à l'écran").count() == 1, "Accueil : gros bouton « Connexion à l'écran » absent")
     verifie(any("Écran connecté" in s for s in page.evaluate("window.__panel.spoken")), "annonce vocale « Écran connecté » absente")
     verifie(page.evaluate("window.__panel.poignees") == 1, "poignée de main non faite une fois")
     # --- flèche retour : depuis l'accueil -> fenêtre « Quitter ? »
@@ -382,7 +404,7 @@ def une_session(p, largeur, hauteur):
     # Horloge
     ouvre("Horloge"); controler(page, "horloge", vp); n0 = nb_images()
     page.get_by_role("button", name="Afficher l'heure").click(); verifie(attend_images(n0 + 1), "Horloge : aucune image"); png_ok(page.evaluate("window.__panel.images")[-1], "Horloge")
-    page.get_by_role("button", name="Demander l'horloge au Core2").click(); page.wait_for_timeout(500); verifie(any("mode=horloge" in c for c in core["cmds"]), "Horloge : commande au Core2 non envoyée")
+    core["present"] = True; page.get_by_role("button", name="Demander l'horloge au Core2").click(); page.wait_for_timeout(500); core["present"] = False; verifie(any("mode=horloge" in c for c in core["cmds"]), "Horloge : commande au Core2 non envoyée")
     page.get_by_role("button", name="Arrêter l'horloge").click()
     # --- version 4 : polices de l'horloge
     verifie(page.locator(".btn--police").count() >= 11, "Horloge : moins de 11 polices proposées")
@@ -551,12 +573,12 @@ def une_session(p, largeur, hauteur):
     while time.time() - t < 25 and "Passage en mode Direct" not in page.inner_text(".carte"): page.wait_for_timeout(300)
     verifie("Passage en mode Direct" in page.inner_text(".carte"), "Animations : pas de message de repli en Direct"); page.wait_for_timeout(2200); verifie(nb_images() > n0, "Animations : après l'échec du GIF, aucune image en Direct")
     page.evaluate("window.__panel.muetGif = false"); page.get_by_role("button", name="Arrêter l'animation").click(); controler(page, "animations-repli", vp)
-    page.wait_for_function("document.querySelector('.puce').textContent.includes('Bluetooth direct')", timeout=15000)
+    page.wait_for_function("document.querySelector('.puce').textContent === 'Relié en direct'", timeout=15000)
     rapport.append(f"{vp} : GIF fluides {tailles} octets")
     retour_accueil("Animations")
     # Compagnon
-    ouvre("Compagnon"); page.wait_for_timeout(500); controler(page, "compagnon", vp); verifie("Core2 trouvé : oui" in page.inner_text(".etat"), "Compagnon : état du Core2 non lu")
-    page.get_by_role("button", name="Mode compagnon", exact=True).click(); page.wait_for_timeout(400); verifie(any("mode=compagnon" in c for c in core["cmds"]), "Compagnon : commande non envoyée")
+    core["present"] = True; ouvre("Compagnon"); page.wait_for_timeout(500); controler(page, "compagnon", vp); verifie("Core2 trouvé : oui" in page.inner_text(".etat"), "Compagnon : état du Core2 non lu")
+    page.get_by_role("button", name="Mode compagnon", exact=True).click(); page.wait_for_timeout(400); verifie(any("mode=compagnon" in c for c in core["cmds"]), "Compagnon : commande non envoyée"); core["present"] = False
     retour_accueil("Compagnon")
     # Luminosité
     ouvre("Luminosité"); controler(page, "luminosite", vp); page.get_by_role("button", name="Maximum").click(); page.wait_for_timeout(1500)
@@ -566,7 +588,7 @@ def une_session(p, largeur, hauteur):
     page.get_by_role("button", name="Voix suivante").click(); page.wait_for_timeout(200); verifie("Voix 2 sur 3" in page.inner_text(".gros-msg"), "Réglages : voix suivante non affichée")
     verifie(any(s.endswith("|Voix B") for s in page.evaluate("window.__panel.spoken")), "Réglages : voix B non entendue en faisant défiler")
     page.get_by_role("button", name="Valider cette voix").click(); page.wait_for_timeout(200); verifie("Voix choisie : Voix B" in page.inner_text(".corps"), "Réglages : voix non validée")
-    page.locator("input[placeholder^='ex.']").fill("192.168.1.77"); page.get_by_role("button", name="Tester le Core2").click(); page.wait_for_timeout(600)
+    page.locator("input[placeholder^='ex.']").fill("192.168.1.77"); core["present"] = True; core["ip"] = "192.168.1.77"; page.get_by_role("button", name="Tester le Core2").click(); page.wait_for_timeout(600); core["present"] = False; core["ip"] = None
     verifie("répond" in page.inner_text(".corps"), "Réglages : test du Core2 sans résultat"); controler(page, "reglages-bas", vp)
     page.get_by_role("button", name="Vérifier maintenant").click(); page.wait_for_timeout(1000); verifie("dernière version" in page.inner_text(".corps"), "Mises à jour : résultat de « Vérifier maintenant » absent")
     page.evaluate("document.querySelector('.corps').scrollTo(0, 99999)"); controler(page, "reglages-fin", vp)
@@ -581,8 +603,8 @@ def une_session(p, largeur, hauteur):
     page.locator(".pilule").click(); page.wait_for_selector(".voile"); controler(page, "signaler", vp)
     verifie(page.locator(".voile").get_by_role("button", name="Écrire le courriel").count() == 1, "« ? » : bouton courriel absent"); page.locator(".voile").get_by_role("button", name="Annuler").click()
     # coupure Bluetooth -> reconnexion automatique
-    page.evaluate("window.__panel.couper()"); page.wait_for_timeout(600); verifie("Déconnecté" in page.inner_text(".puce"), "coupure : état non mis à jour")
-    page.wait_for_function("document.querySelector('.puce').textContent.includes('Bluetooth direct')", timeout=15000); verifie(True, "")
+    page.evaluate("window.__panel.couper()"); page.wait_for_timeout(600); verifie("Pas relié" in page.inner_text(".puce"), "coupure : état non mis à jour")
+    page.wait_for_function("document.querySelector('.puce').textContent === 'Relié en direct'", timeout=15000); verifie(True, "")
     # écran noir + état d'erreurs de format côté faux écran
     pf = page.evaluate("window.__panel")
     verifie(not pf["erreurFormat"], f"trames mal formées vues par le faux écran : {pf['erreurFormat'][:3]}"); verifie(pf["tailleMax"] <= 509, f"écriture trop grosse : {pf['tailleMax']}")
@@ -593,11 +615,12 @@ def une_session(p, largeur, hauteur):
     ctx.close()
     # --- 2e contexte : le Bluetooth ne marche pas -> cascade vers le Core2
     ctx2 = b.new_context(viewport={"width": largeur, "height": hauteur}, is_mobile=True, has_touch=True, locale="fr-FR", user_agent="Mozilla/5.0 (Linux; Android 10; Pixel) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
-    ctx2.add_init_script(FAUX + "window.__panel.ecranTrouve = false; localStorage.setItem('led.vu','true');"); ctx2.route("**/raw.githubusercontent.com/**", lambda r: r.fulfill(status=404, body="")); ctx2.route("http://core2-francais.local/**", c2)
+    ctx2.add_init_script(FAUX + "window.__panel.ecranTrouve = false; localStorage.setItem('led.vu','true');"); ctx2.route("**/raw.githubusercontent.com/**", lambda r: r.fulfill(status=404, body="")); ctx2.route(RESEAU, c2); ctx2.route("http://core2-francais.local/**", c2); core["present"] = True
     p2 = ctx2.new_page(); p2.on("pageerror", lambda e: erreurs.append((vp, "page2", str(e)))); p2.on("console", lambda m: erreurs.append((vp, "console2", m.text)) if m.type == "error" and "404" not in m.text else None)
-    p2.goto("http://127.0.0.1:8766/index.html"); p2.wait_for_timeout(800); p2.get_by_role("button", name="Connecter l'écran").click()
-    p2.wait_for_function("document.querySelector('.puce').textContent.includes('Par le Core2')", timeout=20000); verifie(True, "")
-    verifie(p2.evaluate("window.__panel.init") == 1, "Android 10 : initialisation Bluetooth absente")
+    p2.goto("http://127.0.0.1:8766/index.html"); p2.wait_for_timeout(800); p2.wait_for_function("document.querySelector('.corps').innerText.includes('Core2 : trouvé')", timeout=20000)
+    p2.get_by_role("button", name="Connecter mon écran").click()
+    p2.wait_for_function("document.querySelector('.puce').textContent === 'Relié par le Core2'", timeout=20000); verifie(True, "")
+    verifie(p2.evaluate("window.__panel.init") == 0 and p2.evaluate("window.__panel.scans") == 0, "Core2 trouvé : le Bluetooth direct ne devait pas être utilisé"); p2.go_back(); p2.wait_for_timeout(300)
     p2.locator(".mode", has_text="Texte").first.click(); p2.fill("textarea", "Core2"); n = len(core["posts"]); p2.get_by_role("button", name="Afficher sur l'écran").click(); p2.wait_for_timeout(1500)
     verifie(len(core["posts"]) == n + 1, "Core2 : image non envoyée en Wi-Fi"); png_ok(core["posts"][-1], "Core2 PNG")
     p2.get_by_role("button", name="Défilant").click(); p2.get_by_role("button", name="Faire défiler sur l'écran").click(); p2.wait_for_timeout(500); verifie(any("mode=texte" in c for c in core["cmds"]), "Core2 : défilement par le Core2 non demandé")
@@ -611,9 +634,10 @@ def une_session(p, largeur, hauteur):
     anc_album = [{"id": "ancien1", "src": jpeg, "zoom": 1, "ox": 0, "oy": 0, "style": "auto", "reg": {"lum": 0, "con": 0, "sat": 0}, "graine": 1, "img": rgb1}, {"id": "ancien2", "src": jpeg, "zoom": 2, "ox": 0, "oy": 0, "style": "pixel", "reg": {"lum": 5, "con": 0, "sat": 0}, "graine": 1, "img": rgb2}]
     anc_dessins = [{"nom": "Vieux cœur", "data": rgb1}, {"nom": "Vieux chat", "data": rgb2}]
     ctx3 = b.new_context(viewport={"width": largeur, "height": hauteur}, is_mobile=True, has_touch=True, locale="fr-FR", user_agent="Mozilla/5.0 (Linux; Android 13; Pixel) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
-    ctx3.add_init_script(FAUX + "localStorage.setItem('led.vu','true'); if (!localStorage.getItem('led.bib')) { localStorage.setItem('led.album', " + json.dumps(json.dumps(anc_album)) + "); localStorage.setItem('led.dessins', " + json.dumps(json.dumps(anc_dessins)) + "); }"); ctx3.route("**/raw.githubusercontent.com/**", lambda r: r.fulfill(status=404, body=""))
+    ctx3.add_init_script(FAUX + "localStorage.setItem('led.vu','true'); if (!localStorage.getItem('led.bib')) { localStorage.setItem('led.album', " + json.dumps(json.dumps(anc_album)) + "); localStorage.setItem('led.dessins', " + json.dumps(json.dumps(anc_dessins)) + "); }"); ctx3.route("**/raw.githubusercontent.com/**", lambda r: r.fulfill(status=404, body="")); ctx3.route(RESEAU, c2); ctx3.route("http://core2-francais.local/**", c2); core["present"] = False
     p3 = ctx3.new_page(); p3.on("pageerror", lambda e: erreurs.append((vp, "page3", str(e)))); p3.on("console", lambda m: erreurs.append((vp, "console3", m.text)) if m.type == "error" and "404" not in m.text else None)
     p3.goto("http://127.0.0.1:8766/index.html"); p3.wait_for_timeout(900)
+    verifie(p3.locator("h1", has_text="Connexion").count() == 1, "Migration : la Connexion devrait s'ouvrir d'office"); p3.go_back(); p3.wait_for_timeout(300)
     verifie(p3.evaluate("localStorage.getItem('led.album')") is None and p3.evaluate("localStorage.getItem('led.dessins')") is None or True, "")
     p3.locator(".mode", has_text="Image").first.click(); p3.wait_for_timeout(400); verifie(p3.locator(".album-cell").count() == 2 and "2 sur 60" in p3.inner_text(".corps"), "Migration : l'ancien album n'est pas repris"); verifie("Photo 1" in p3.inner_text(".corps"), "Migration : noms des photos absents"); controler(p3, "migration-album", vp)
     verifie(p3.evaluate("localStorage.getItem('led.album')") is None, "Migration : l'ancien album n'est pas retiré après reprise"); p3.get_by_role("button", name="Recadrer").first.click(); p3.wait_for_timeout(500); verifie(p3.input_value("input[aria-label='Nom de la photo']") == "Photo 1", "Migration : nom de la photo dans la retouche")
@@ -625,12 +649,56 @@ def une_session(p, largeur, hauteur):
     ph1 = [e for e in bib3["elems"] if e["id"] == "ancien2"][0]["donnees"]; verifie(ph1["zoom"] == 2 and ph1["style"] == "pixel" and ph1["reg"]["lum"] == 5 and ph1["src"] == jpeg, "Migration : réglages de la photo perdus")
     p3.get_by_role("button", name="Modifier « Vieux chat »").click(); p3.wait_for_timeout(300); verifie(p3.evaluate("Array.from(document.querySelector('canvas.grille-dessin').getContext('2d').getImageData(5,5,1,1).data).slice(0,3).join()") == "30,200,90", "Migration : le vieux dessin ne s'ouvre pas")
     ctx3.close()
+    # --- 4e contexte : liaison par le Core2 (trouvé en balayant le réseau), prendre l'écran, le rendre, échecs
+    def neuf(init_extra=""):
+        c = b.new_context(viewport={"width": largeur, "height": hauteur}, device_scale_factor=2, is_mobile=True, has_touch=True, locale="fr-FR", user_agent="Mozilla/5.0 (Linux; Android 13; Pixel) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+        c.add_init_script(FAUX + "localStorage.setItem('led.vu','true');" + init_extra); c.route("**/raw.githubusercontent.com/**", lambda r: r.fulfill(status=404, body="")); c.route(RESEAU, c2); c.route("http://core2-francais.local/**", c2)
+        pg = c.new_page(); pg.set_default_timeout(25000); pg.on("pageerror", lambda e: erreurs.append((vp, "page4", str(e)))); pg.on("console", lambda m: erreurs.append((vp, "console4", m.text)) if m.type == "error" and "404" not in m.text else None)
+        pg.goto("http://127.0.0.1:8766/index.html"); pg.wait_for_selector("text=Connexion"); return c, pg
+    attend_puce = lambda pg, t, ms=25000: pg.wait_for_function("(t) => document.querySelector('.puce').textContent === t", arg=t, timeout=ms)
+    core.update({"present": True, "ip": "192.168.1.50", "posts": [], "posts_hotes": [], "appels": [], "cmds": [], "ancien": False}); core["etat"].update({"connecte": True, "pris_par": "core2"})
+    c4, p4 = neuf()
+    # a) le nom .local ne répond pas : le Core2 est trouvé en balayant le réseau, via /api/test
+    p4.wait_for_function("document.querySelector('.corps').innerText.includes('Core2 : trouvé (192.168.1.50)')", timeout=40000); verifie(core["sondes"] >= 1, "Core2 : /api/test jamais interrogé")
+    controler(p4, "core2-trouve", vp)
+    p4.get_by_role("button", name="Connecter mon écran").click(); attend_puce(p4, "Relié par le Core2"); controler(p4, "core2-relie", vp)
+    verifie("Écran tenu par : le Core2" in p4.inner_text(".corps"), "Connexion : « tenu par le Core2 » absent"); verifie(p4.locator("button", has_text="Prendre l'écran").is_visible() and not p4.locator("button", has_text="Rendre au Core2").is_visible(), "Connexion : boutons Prendre / Rendre mal affichés en mode Core2")
+    verifie(json.loads(p4.evaluate("localStorage.getItem('led.reglages')")).get("core2Ip") == "192.168.1.50", "Core2 : adresse trouvée non retenue")
+    p4.go_back(); p4.wait_for_timeout(300); p4.locator(".mode", has_text="Texte").first.click(); p4.fill("textarea", "Via Core2"); p4.get_by_role("button", name="Afficher sur l'écran").click(); p4.wait_for_timeout(1200)
+    verifie(len(core["posts"]) == 1 and core["posts_hotes"][-1] == "192.168.1.50" and p4.evaluate("window.__panel.images.length") == 0, "Core2 : l'image doit passer par le Core2 seulement"); png_ok(core["posts"][-1], "Core2 relais PNG")
+    p4.go_back(); p4.wait_for_timeout(200)
+    # b) prendre l'écran : le Core2 le lâche, le téléphone se connecte en direct, l'image part en Bluetooth
+    p4.get_by_role("button", name="Connexion à l'écran").click(); p4.wait_for_timeout(300); p4.get_by_role("button", name="Prendre l'écran").click(); attend_puce(p4, "Relié en direct")
+    verifie(core["appels"][-1:] == ["liberer"], f"Prendre l'écran : /api/led/liberer non appelé ({core['appels']})"); verifie(p4.evaluate("window.__panel.connects") == 1, "Prendre l'écran : pas de connexion Bluetooth")
+    verifie(p4.locator("button", has_text="Rendre au Core2").is_visible() and not p4.locator("button", has_text="Prendre l'écran").is_visible(), "Connexion : boutons mal affichés en direct"); controler(p4, "core2-direct", vp)
+    p4.go_back(); p4.wait_for_timeout(200); p4.locator(".mode", has_text="Texte").first.click(); p4.fill("textarea", "Direct"); p4.get_by_role("button", name="Afficher sur l'écran").click(); p4.wait_for_timeout(1500)
+    verifie(len(core["posts"]) == 1 and p4.evaluate("window.__panel.images.length") == 1, "En direct : l'image doit passer par le Bluetooth seulement")
+    p4.go_back(); p4.wait_for_timeout(200)
+    # c) rendre au Core2
+    p4.get_by_role("button", name="Connexion à l'écran").click(); p4.wait_for_timeout(300); p4.get_by_role("button", name="Rendre au Core2").click(); attend_puce(p4, "Relié par le Core2")
+    verifie(core["appels"][-1:] == ["reprendre"] and p4.evaluate("window.__panel.deconnecte") >= 1, f"Rendre au Core2 : reprendre / déconnexion Bluetooth non faits ({core['appels']})")
+    # d) échec du direct : le Core2 reprend l'écran, message clair
+    p4.evaluate("window.__panel.echecConnexion = true"); p4.get_by_role("button", name="Prendre l'écran").click(); p4.wait_for_function("document.querySelector('.corps').innerText.includes('Le Core2 a repris l')", timeout=30000)
+    verifie(core["appels"][-1:] == ["reprendre"], f"Échec direct : le Core2 n'a pas repris l'écran ({core['appels']})"); attend_puce(p4, "Relié par le Core2", 15000); controler(p4, "core2-echec-direct", vp)
+    # e) déconnecter, puis oublier
+    p4.get_by_role("button", name="Déconnecter").click(); attend_puce(p4, "Pas relié", 5000); p4.get_by_role("button", name="Oublier cet écran").click(); p4.wait_for_timeout(300)
+    verifie("Écran oublié" in p4.inner_text(".corps") and json.loads(p4.evaluate("localStorage.getItem('led.reglages')")).get("core2Ip") == "", "Oublier : adresse du Core2 non effacée"); c4.close()
+    # f) ancien Core2 (sans « pris_par », sans liberer) : message clair, rien ne casse
+    core.update({"ancien": True, "appels": []}); core["etat"].update({"connecte": True, "pris_par": "core2"})
+    c5, p5 = neuf(); p5.wait_for_function("document.querySelector('.corps').innerText.includes('Core2 : trouvé')", timeout=40000); p5.get_by_role("button", name="Connecter mon écran").click(); attend_puce(p5, "Relié par le Core2")
+    p5.get_by_role("button", name="Prendre l'écran").click(); p5.wait_for_function("document.querySelector('.corps').innerText.includes('trop ancien')", timeout=15000); attend_puce(p5, "Relié par le Core2", 5000); verifie(p5.evaluate("window.__panel.connects") == 0, "Ancien Core2 : une connexion Bluetooth a été tentée"); c5.close()
+    # g) Core2 introuvable : l'écran est relié en direct, sinon message clair
+    core.update({"present": False, "ancien": False, "ip": None}); c6, p6 = neuf(); p6.wait_for_function("document.querySelector('.corps').innerText.includes('Core2 introuvable')", timeout=40000)
+    p6.evaluate("window.__panel.ecranTrouve = false"); p6.get_by_role("button", name="Connecter mon écran").click(); p6.wait_for_function("document.querySelector('.corps').innerText.includes('Recherche')===false && document.querySelector('.corps').innerText.includes('Core2 introuvable') && document.querySelector('.corps').innerText.includes('aucun')", timeout=30000)
+    verifie(p6.locator(".puce").inner_text() == "Pas relié", "Rien trouvé : le bandeau doit dire « Pas relié »"); controler(p6, "rien-trouve", vp)
+    p6.go_back(); p6.wait_for_timeout(300); p6.locator(".mode", has_text="Texte").first.click(); p6.get_by_role("button", name="Afficher sur l'écran").click(); p6.wait_for_selector(".avis.is-on"); verifie("Écran non relié" in p6.inner_text(".avis"), "Envoi sans liaison : message clair absent"); c6.close()
+    rapport.append(f"{vp} : liaison Core2 (balayage, relais, prendre/rendre, échec, ancien Core2, introuvable) : appels du Core2 {core['appels']}, sondes /api/test {core['sondes']}")
     b.close()
 
 with sync_playwright() as p:
     for (w, hh) in [(360, 800), (412, 915)]:
         une_session(p, w, hh)
-filtre = [e for e in erreurs if "mailto" not in e[2].lower()]
+filtre = [e for e in erreurs if "mailto" not in e[2].lower() and "ERR_FAILED" not in e[2]]  # ERR_FAILED : appels vers un Core2 absent (simulé)
 print("\n".join(rapport))
 print(f"Erreurs console/page : {len(filtre)}")
 for e in filtre[:20]: print("  ", e)

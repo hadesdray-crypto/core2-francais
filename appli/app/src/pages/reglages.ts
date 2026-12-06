@@ -35,7 +35,7 @@ export function ecranReglages(): Ecran {
       b("Écouter", () => parler("Voici ma voix.", true)),
       champ("L'application annonce les actions importantes", choix(r.annonces ? "oui" : "non", [["oui", "Oui, à voix haute"], ["non", "Non, en silence"]], (v) => modifier({ annonces: v === "oui" })))),
     h("div", { class: "carte" }, h("h2", {}, "Liaison avec l'écran"),
-      champ("Comment parler à l'écran", choix(r.liaison, [["auto", "Automatique : Bluetooth, sinon Core2"], ["bluetooth", "Bluetooth direct seulement"], ["core2", "Par le Core2 (Wi-Fi) seulement"]], (v) => modifier({ liaison: v as never }))),
+      champ("Comment parler à l'écran", choix(r.liaison, [["auto", "Automatique : Core2 d'abord, sinon direct"], ["bluetooth", "En direct (Bluetooth) seulement"], ["core2", "Par le Core2 (Wi-Fi) seulement"]], (v) => modifier({ liaison: v as never }))),
       champ("Se reconnecter tout seul", choix(r.reconnexion ? "oui" : "non", [["oui", "Oui"], ["non", "Non"]], (v) => modifier({ reconnexion: v === "oui" }))),
       champ("Adresse du Core2 (si core2-francais.local ne marche pas)", adresse), b("Tester le Core2", tester), test,
       b("Oublier l'écran mémorisé", () => { oublierEcran(); avisLocal("Écran oublié."); })),

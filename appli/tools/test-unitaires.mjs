@@ -8,7 +8,7 @@ const { build } = esbuild.default ?? esbuild;
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = process.argv[2] || "/tmp/test-unitaires"; mkdirSync(OUT, { recursive: true });
 const entree = join(OUT, "entree.ts");
-writeFileSync(entree, `export * from "${ROOT}/app/src/led/trame"; export * from "${ROOT}/app/src/led/png"; export * from "${ROOT}/app/src/led/image"; export * from "${ROOT}/app/src/led/session"; export * from "${ROOT}/app/src/led/animations"; export * from "${ROOT}/app/src/led/gif"; export * from "${ROOT}/app/src/led/convertir"; export * from "${ROOT}/app/src/led/vitesse"; export * from "${ROOT}/app/src/led/modeles"; export * as LET from "${ROOT}/app/src/led/lettrage"; export * as BIB from "${ROOT}/app/src/led/bibliotheque";`);
+writeFileSync(entree, `export * from "${ROOT}/app/src/led/trame"; export * from "${ROOT}/app/src/led/png"; export * from "${ROOT}/app/src/led/image"; export * from "${ROOT}/app/src/led/session"; export * from "${ROOT}/app/src/led/animations"; export * from "${ROOT}/app/src/led/gif"; export * from "${ROOT}/app/src/led/convertir"; export * from "${ROOT}/app/src/led/vitesse"; export * from "${ROOT}/app/src/led/modeles"; export * as LET from "${ROOT}/app/src/led/lettrage"; export * as BIB from "${ROOT}/app/src/led/bibliotheque"; export * as C2 from "${ROOT}/app/src/led/core2";`);
 // faux stockage du téléphone (localStorage) pour tester le rangement
 const mem = new Map(); let memoirePleine = false;
 globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => { if (memoirePleine) throw new Error("QuotaExceededError"); mem.set(k, String(v)); }, removeItem: (k) => { mem.delete(k); }, key: (i) => [...mem.keys()][i] ?? null, get length() { return mem.size; } };
@@ -37,6 +37,24 @@ await test("découpage en morceaux de 20 et 509 octets", () => {
   assert.equal(M.decouper(t, 5)[0].length, 20); // jamais moins de 20
 });
 await test("luminosité : 05 00 04 80 NN borné", () => { assert.equal(hex(M.commandeLuminosite(50)), "0500048032"); assert.equal(hex(M.commandeLuminosite(500)), "0500048064"); assert.equal(hex(M.commandeLuminosite(-3)), "0500048000"); });
+await test("Core2 : qui tient l'écran (pris_par, ou déduit pour un ancien Core2)", () => {
+  assert.equal(M.C2.prisPar({ connecte: true, pris_par: "telephone" }), "telephone"); assert.equal(M.C2.prisPar({ connecte: false, pris_par: "core2" }), "core2");
+  assert.equal(M.C2.prisPar({ connecte: true }), "core2"); assert.equal(M.C2.prisPar({ connecte: false }), "aucun"); assert.equal(M.C2.prisPar({ pris_par: "n'importe quoi", connecte: true }), "core2");
+});
+await test("Core2 : sonder reconnaît un Core2 (version + secondesDepuisDemarrage) et rejette le reste", async () => {
+  const vrai = globalThis.fetch;
+  try {
+    globalThis.fetch = async (u) => (String(u).startsWith("http://1.2.3.4/") ? { ok: true, json: async () => ({ version: "3.1.76", secondesDepuisDemarrage: 12, ip: "1.2.3.4" }) } : String(u).startsWith("http://5.6.7.8/") ? { ok: true, json: async () => ({ autre: 1 }) } : Promise.reject(new Error("hors de portée")));
+    const a = await M.C2.sonder("1.2.3.4"); assert.equal(a.version, "3.1.76"); assert.equal(a.ip, "1.2.3.4");
+    assert.equal(await M.C2.sonder("5.6.7.8"), null); assert.equal(await M.C2.sonder("9.9.9.9"), null);
+    const b = await M.C2.balayer("1.2.3"); assert.equal(b.hote, "1.2.3.4"); assert.equal(await M.C2.balayer("8.8.8"), null);
+  } finally { globalThis.fetch = vrai; }
+});
+await test("mise à jour 1.5 : liste des changements en place, en français, sans emoji", async () => {
+  const { readFileSync } = await import("node:fs"); const j = JSON.parse(readFileSync(`${ROOT}/app/src/nouveautes.json`, "utf8"));
+  assert.equal(j[0].version, 5); assert.ok(/Connexion/.test(j[0].titre)); assert.ok(j[0].points.length >= 5); assert.equal(j[1].version, 4);
+  assert.ok(!/\p{Extended_Pictographic}/u.test(JSON.stringify(j[0])), "emoji interdit");
+});
 await test("poignée de main : octets exacts", () => { assert.equal(hex(M.POIGNEE_1), "080001800e063200"); assert.equal(hex(M.POIGNEE_2), "04000580"); });
 
 // ---- PNG

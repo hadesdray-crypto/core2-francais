@@ -1,7 +1,7 @@
 import { h } from "../util";
 import { VERSION_APK } from "../env";
 import { surMaj } from "../maj";
-import { afficher, connecter, estConnecte, surEtat } from "../led/lien";
+import { afficher, surEtat } from "../led/lien";
 import { nouvelleImage } from "../led/image";
 import { apercu, ouvrir, page, type Ecran } from "../ui";
 import { ecranAnimations } from "./animations";
@@ -22,8 +22,8 @@ export function ecranAccueil(): Ecran {
   const gros = (t: string, resume: string, f: () => void) => h("button", { class: "mode", type: "button", onclick: f }, h("b", {}, t), h("span", {}, resume));
   const nouv = h("div", {});
   const arretMaj = surMaj((e) => { if (e.phase === "propose") nouv.replaceChildren(h("button", { class: "btn btn--or btn--grand", type: "button", onclick: () => ecranMajModal() }, "Nouvelle mise à jour ! Toucher pour voir")); else nouv.replaceChildren(); });
-  const co = h("button", { class: "btn btn--or btn--grand", type: "button", onclick: () => { if (estConnecte()) ouvrir(ecranConnexion()); else connecter().then((ok) => { if (!ok) ouvrir(ecranConnexion()); }); } }, "Connecter l'écran");
-  const arretEtat = surEtat((e) => { msg.textContent = e.message; co.textContent = e.occupe ? "Connexion…" : e.mode === "aucun" ? "Connecter l'écran" : "Écran connecté : voir la connexion"; (co as HTMLButtonElement).disabled = e.occupe; });
+  const co = h("button", { class: "btn btn--or btn--grand", type: "button", onclick: () => ouvrir(ecranConnexion()) }, "Connexion à l'écran");
+  const arretEtat = surEtat((e) => { msg.textContent = e.message; });
   return page("Écran LED", [
     nouv,
     h("div", { class: "carte" }, ap.el, msg, co),

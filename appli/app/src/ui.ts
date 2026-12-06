@@ -39,17 +39,18 @@ export function fenetre(titre: string, contenu: Node, actions: [string, () => vo
     h("div", { class: "fenetre__pied" }, ...actions.map(([t, fn], i) => h("button", { class: "btn" + (i === actions.length - 1 && actions.length > 1 ? " btn--or" : ""), type: "button", onclick: () => { fermer(); fn(); } }, t)))));
   document.body.append(v); return fermer;
 }
-function haut(titre: string, accueil: boolean): { el: HTMLElement; arret: () => void } {
-  const puce = h("button", { class: "puce", type: "button", "aria-label": "État de l'écran : toucher pour le connecter", onclick: () => { const c = crochets.connexion; if (c && ecranCourant() !== "Connexion") ouvrir(c()); } });
+function haut(titre: string, accueil: boolean): { el: HTMLElement; bandeau: HTMLElement; arret: () => void } {
   const retourBtn = accueil ? null : h("button", { class: "btn btn--petit", type: "button", onclick: () => history.back(), "aria-label": "Retour" }, "Retour");
-  const el = h("header", { class: "haut" }, retourBtn, h("h1", {}, titre), puce);
-  const arret = surEtat((e) => { puce.textContent = e.occupe ? "Connexion…" : libelle(e.mode); puce.className = "puce puce--" + (e.occupe ? "attente" : e.mode); });
-  return { el, arret };
+  const el = h("header", { class: "haut" }, retourBtn, h("h1", {}, titre));
+  // bandeau simple sous le titre : « Relié par le Core2 » / « Relié en direct » / « Pas relié » ; il ouvre la page Connexion
+  const bandeau = h("button", { class: "puce bandeau", type: "button", "aria-label": "État de l'écran : toucher pour ouvrir la page Connexion", onclick: () => { const c = crochets.connexion; if (c && ecranCourant() !== "Connexion") ouvrir(c()); } });
+  const arret = surEtat((e) => { bandeau.textContent = e.occupe ? "Connexion en cours…" : libelle(e.mode); bandeau.className = "puce bandeau puce--" + (e.occupe ? "attente" : e.mode); });
+  return { el, bandeau, arret };
 }
-/** Page standard : barre du haut + contenu qui défile. */
+/** Page standard : barre du haut + bandeau d'état + contenu qui défile. */
 export function page(titre: string, contenu: Node[], opts: { accueil?: boolean; detruire?: () => void } = {}): Ecran {
   const hd = haut(titre, !!opts.accueil);
-  const el = h("div", { class: "page" }, hd.el, h("main", { class: "corps" }, ...contenu));
+  const el = h("div", { class: "page" }, hd.el, hd.bandeau, h("main", { class: "corps" }, ...contenu));
   return { nom: titre, el, detruire: () => { hd.arret(); opts.detruire?.(); } };
 }
 /** Aperçu 32×32 agrandi. `suivre` : se met à jour avec la dernière image envoyée. */
