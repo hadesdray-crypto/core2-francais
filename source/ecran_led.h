@@ -983,8 +983,8 @@ inline void rendreJauges(int numero, float faim, float jeu, float joie, float en
   else { jaugeLed(1, "JOIE", joie, true); jaugeLed(17, "FORME", energie, true); }
 }
 inline const char* nomJeuLed(int id) {      // noms de 5 lettres au plus (l'écran fait 32 points de large)
-  static const char* const N[9] = {"ETOIL", "FORGE", "FIOLE", "FORME", "CAFE", "ETINC", "MEMO", "PFC", "JEU"};
-  return N[(id >= 0 && id < 9) ? id : 8];
+  static const char* const N[12] = {"ETOIL", "FORGE", "FIOLE", "FORME", "CAFE", "ETINC", "MEMO", "PFC", "JEU", "ATTRA", "ESQUI", "COURS"};
+  return N[(id >= 0 && id < 12) ? id : 8];
 }
 inline void rendreScore(int jeu, int score, bool valide) {
   effacer(0);
@@ -1041,15 +1041,15 @@ enum { LE_ARRET = 0, LE_CHERCHE, LE_CONNEXION, LE_CONNECTE, LE_INTROUVABLE };
 enum { MO_HORLOGE = 0, MO_METEO, MO_COMPAGNON, MO_TEXTE, MO_IMAGE, MO_ETEINT, MO_SON, MO_BILLE, MO_DESSIN,
        MO_FEU, MO_PLUIE, MO_COULEURS, MO_ETOILES, MO_PSYCHE, MO_CODE, MO_PLASMA, MO_COEUR, MO_VAGUES,
        MO_SPIRALE, MO_TUNNEL, MO_KALEIDO, MO_POPART, MO_NEIGE, MO_ARTIFICE, MO_LAVE, MO_AURORE, MO_DAMIER, MO_DIAPO, MO_PERSO,
-       MO_N_SAPIN, MO_N_NEIGE, MO_N_PERE, MO_N_FLOCONS, MO_N_TEXTE, MO_N_COMPTE, MO_N_TOUT, MO_INFOS, MO_NB };      // MO_N_* : dossier Noël (3.1.69)      // MO_FEU à MO_DAMIER : animations (même ordre que AN_*)
+       MO_N_SAPIN, MO_N_NEIGE, MO_N_PERE, MO_N_FLOCONS, MO_N_TEXTE, MO_N_COMPTE, MO_N_TOUT, MO_INFOS, MO_TELECO, MO_NB };      // MO_N_* : dossier Noël (3.1.69)      // MO_FEU à MO_DAMIER : animations (même ordre que AN_*)
 inline const char* const NOMS_MODES[MO_NB] = {"horloge", "meteo", "compagnon", "texte", "image", "eteint", "son", "bille", "dessin",
                                               "feu", "pluie", "couleurs", "etoiles", "psyche", "code", "plasma", "coeur", "vagues",
                                               "spirale", "tunnel", "kaleido", "popart", "neige", "artifice", "lave", "aurore", "damier", "diapo", "perso",
-                                              "n_sapin", "n_neige", "n_pere", "n_flocons", "n_texte", "n_compte", "n_tout", "infos"};
+                                              "n_sapin", "n_neige", "n_pere", "n_flocons", "n_texte", "n_compte", "n_tout", "infos", "telecommande"};
 inline const char* const LIB_MODES[MO_NB] = {"Horloge", "Météo", "Compagnon", "Texte", "Image", "Éteint", "Son", "Bille", "Dessin",
                                              "Feu", "Pluie", "Couleurs", "Étoiles", "Psyché", "Code", "Plasma", "Cœur", "Vagues",
                                              "Spirale", "Tunnel", "Kaléidoscope", "Pop art", "Neige", "Feux d'artifice", "Lave", "Aurore", "Damier", "Diaporama", "Personnage",
-                                             "Sapin animé", "Neige de Noël", "Père Noël", "Flocons", "Joyeux Noël", "Compte à rebours", "Tout Noël", "Infos Core2"};
+                                             "Sapin animé", "Neige de Noël", "Père Noël", "Flocons", "Joyeux Noël", "Compte à rebours", "Tout Noël", "Infos Core2", "Télécommande"};
 #define LED_UUID_ECRIT "0000fa02-0000-1000-8000-00805f9b34fb"
 #define LED_UUID_NOTIF "0000fa03-0000-1000-8000-00805f9b34fb"
 #define LED_TAMPON 16400      // PNG reçu : 16 Ko au plus ; trame = PNG + 15 octets
@@ -1860,6 +1860,7 @@ inline void depuisApercu() {      // l'aperçu 32x32 (où l'on vient de dessiner
 }
 // 3.1.81 : GIF animé en cours (images en mémoire externe) et diaporama de la carte SD
 inline uint8_t* gifF = nullptr; inline uint16_t gifDel[120]; inline int gifN = 0, gifI = 0; inline uint32_t gifProchain = 0; inline bool gifActif = false;
+inline bool tcActif = false; inline void telecoRendre(uint32_t m);      // 3.1.82 : mode Télécommande (défini dans telecommande.h)
 inline bool ssActif = false; inline uint8_t ssType = 0; inline int ssIdx = 0; inline uint32_t ssProchain = 0;      // diaporama de photos ou de GIF de la carte SD
 inline const char* afficherPng(const uint8_t* d, size_t n) {
   if (n < 33 || memcmp(d, "\x89PNG\r\n\x1a\n", 8) != 0) return "Ce n'est pas un PNG";
@@ -1983,7 +1984,7 @@ inline void ledCompteNoel(uint32_t ms) {
 inline uint8_t infosMasque = 15, infosDuree = 1;      // pages : 1 jauges (2 pages), 2 heure, 4 météo, 8 score du dernier jeu ; durée d'une page : 3, 5, 8 ou 12 s
 inline const uint8_t INFOS_SEC[4] = {3, 5, 8, 12};
 inline uint32_t cleInfos = 0xFFFFFFFFu;
-inline uint32_t perImg(uint32_t base) { return (variante == 11 || variante == 12) ? 70u : base; }      // 3.1.80 : en mode direct, une image toutes les 70 ms (14 par seconde) au lieu de 480 ms
+inline uint32_t perImg(uint32_t base) { return mode == MO_TELECO ? 40u : ((variante == 11 || variante == 12) ? 70u : base); }      // 3.1.80 : en mode direct, une image toutes les 70 ms (14 par seconde) au lieu de 480 ms
 inline int px28(float v) { if (v < 0) v = 0; if (v > 100) v = 100; return (int)lroundf(v * 28.0f / 100.0f); }
 inline float envieJouer() { float v = 0.5f * P.joie + 0.5f * P.energie - 0.3f * P.faim; return v < 0 ? 0 : (v > 100 ? 100 : v); }      // pas de jauge « envie de jouer » dans le Core2 : elle est calculée (joie, énergie, faim)
 inline bool rendreInfos(uint32_t m, bool heureOk, const struct tm& tm) {      // rend vrai si l'image a changé
@@ -2053,6 +2054,7 @@ inline void rendre() {      // fabrique l'image du mode courant dans fb, puis la
       if (m - tImage < perImg(500) && !rafraichir) return; rafraichir = false;
       if (evType != EVL_AUCUN && (int32_t)(m - evFin) > 0) evType = EVL_AUCUN;
       rendrePerso(FA.forme, (int)phase(), humeurActuelle(), ma, evType, LED_RVB(FA.r, FA.g, FA.b)); break; }
+    case MO_TELECO: if (m - tImage < perImg(40) && !rafraichir) return; rafraichir = false; telecoRendre(m); break;      // 3.1.82 : le personnage vit sur l'écran LED, le Core2 est la télécommande
     case MO_PERSO: {      // 3.1.66 : un personnage choisi (0 Bulle, 1 Enclume, 2 Savant, 3 Nano, 4 Corbeau)
       if (m - tImage < perImg(500) && !rafraichir) return; rafraichir = false;
       if (evType != EVL_AUCUN && (int32_t)(m - evFin) > 0) evType = EVL_AUCUN;
@@ -2102,7 +2104,8 @@ bool sdGarderBmp(const uint8_t* rvb);      // carte_sd.h : copie du dessin sur l
 // ---------------------------------------------------------------- 3.1.81 : comportement de l'écran (réglages gardés, nuit, affichage par défaut)
 inline const char* const NOMS_DEF[6] = {"infos", "horloge", "photo", "gif", "personnage", "diaporama"};
 inline const char* const LIB_DEF[6] = {"Infos Core2", "Horloge", "Photo", "GIF", "Personnage", "Diaporama"};
-inline void appliquerDefaut() {      // l'affichage choisi dans « Comportement » (au démarrage, et quand l'appli du téléphone a fini)
+inline void appliquerDefaut() {
+  if (tcActif) return;      // 3.1.82 : pendant la télécommande, rien ne change l'écran LED      // l'affichage choisi dans « Comportement » (au démarrage, et quand l'appli du téléphone a fini)
   switch (defautAff) {
     case 1: activer(); fixerMode(MO_HORLOGE); break;
     case 2: mediaDefaut(2); break;
@@ -2581,7 +2584,7 @@ inline void init() {
   if (!prefs.getBool("led76", false)) { prefs.putBool("led76", true); prefs.putBool("ledon", true); }      // 3.1.76 : l'écran se relie tout seul (une seule fois : on remet le souhait à « connecté »)
   voulu = prefs.getBool("ledon", true);
   if (prefs.getBool("bleinit", false)) { prefs.putBool("bleinit", false); voulu = false; strcpy(erreurTxt, "Le Bluetooth a fait redémarrer le Core2 (mémoire) : essai suivant au prochain démarrage"); }      // 3.1.76 : pas d'essai pour ce démarrage-ci seulement (le souhait mémorisé reste « connecté »)
-  mode = prefs.getUChar("ledmo", MO_INFOS); if (mode >= MO_NB) mode = MO_INFOS;
+  mode = prefs.getUChar("ledmo", MO_INFOS); if (mode >= MO_NB || mode == MO_TELECO) mode = MO_INFOS;
   infosMasque = prefs.getUChar("ledim", 15); if (infosMasque > 15) infosMasque = 15; infosDuree = prefs.getUChar("ledid", 1); if (infosDuree > 3) infosDuree = 1;
   if (!prefs.getBool("led77", false)) { prefs.putBool("led77", true); prefs.putUChar("ledso", 0); }      // 3.1.77 : les commandes d'essai de la 3.1.76 (mode DIY gardé par l'écran) ne restent pas par défaut
   sortie = prefs.getUChar("ledso", 0); if (sortie > 15) sortie = 0;
@@ -2625,11 +2628,11 @@ inline const uint8_t PARENT[S_NB] = {255, S_ACCUEIL, S_TEXTE, S_TEXTE, S_ACCUEIL
 inline const char* const TITRES[S_NB] = {"Écran LED", "Écran LED > Texte", "Texte > Messages", "Texte > Couleur", "Animations", "Effets", "Personnages", "Horloge et météo", "Réglages", "Connexion", "Dessin", "Noël", "Test de connexion", "Infos Core2", "Photos", "GIF", "Fichier", "Comportement"};
 enum { I_MODE = 0, I_SOUS, I_CYC, I_MSG, I_COUL, I_ACT };
 enum { C_STYLE = 1, C_SENS, C_FOND, C_CLIGN, C_COULH, C_QUAL, C_METH, C_ROT, C_PJ, C_PH, C_PM, C_PS, C_SORTIE, C_DEF, C_RPAS, C_RJEU, C_RCOL, C_RBRA, C_RMSG, C_NUITF, C_LUMN, C_NUITH, C_NUITE, C_PRIO };
-enum { A_DATE = 1, A_H0 = 10, A_H1, A_H2, A_H3, A_LUMM = 20, A_LUMP, A_VIT5, A_RECO, A_BASC = 30, A_MAFF = 40, A_MSUP, A_MDIA, A_PERSO = 100 };
+enum { A_DATE = 1, A_H0 = 10, A_H1, A_H2, A_H3, A_LUMM = 20, A_LUMP, A_VIT5, A_RECO, A_BASC = 30, A_MAFF = 40, A_MSUP, A_MDIA, A_TELE, A_PERSO = 100 };
 struct Item { const char* lib; uint8_t t; int16_t v; };
 inline const Item IT_ACCUEIL[] = {{"Écran LED", I_ACT, A_BASC}, {"Infos Core2", I_SOUS, S_INFOS}, {"Texte", I_SOUS, S_TEXTE}, {"Animations", I_SOUS, S_ANIM}, {"Effets", I_SOUS, S_EFFETS}, {"Personnages", I_SOUS, S_PERSOS},
                                   {"Horloge, météo", I_SOUS, S_HORLOGE}, {"Noël", I_SOUS, S_NOEL}, {"Diaporama", I_MODE, MO_DIAPO}, {"Dessin", I_SOUS, S_DESSIN}, {"Réglages", I_SOUS, S_REGLAGES},
-                                  {"Photos", I_SOUS, S_PHOTOS}, {"GIF", I_SOUS, S_GIFS}, {"Comportement", I_SOUS, S_COMPORT}};
+                                  {"Photos", I_SOUS, S_PHOTOS}, {"GIF", I_SOUS, S_GIFS}, {"Comportement", I_SOUS, S_COMPORT}, {"Télécommande", I_ACT, A_TELE}};
 inline const Item IT_FICHIER[] = {{"Afficher", I_ACT, A_MAFF}, {"Supprimer", I_ACT, A_MSUP}, {"Diaporama", I_ACT, A_MDIA}};
 inline const Item IT_COMPORT[] = {{"Affichage par défaut", I_CYC, C_DEF}, {"Durée d'une page", I_CYC, C_ROT}, {"Réaction repas", I_CYC, C_RPAS}, {"Réaction jeu gagné", I_CYC, C_RJEU}, {"Réaction colère", I_CYC, C_RCOL},
                                   {"Réaction branché", I_CYC, C_RBRA}, {"Réaction message", I_CYC, C_RMSG}, {"Luminosité de nuit", I_CYC, C_NUITF}, {"Luminosité nuit %", I_CYC, C_LUMN}, {"Heures de nuit", I_CYC, C_NUITH},
@@ -2655,7 +2658,7 @@ inline const Item IT_REGLAGES[] = {{"Connexion", I_SOUS, S_LIAISON}, {"Luminosit
                                    {"Méthode d'envoi", I_CYC, C_METH}, {"Sortie écran", I_CYC, C_SORTIE}, {"Vitesse normale", I_ACT, A_VIT5}, {"Éteindre l'écran", I_MODE, MO_ETEINT}, {"Reconnecter", I_ACT, A_RECO}};
 inline const Item* itemsDe(int e, int& n) {
   switch (e) {
-    case S_ACCUEIL: n = 14; return IT_ACCUEIL;
+    case S_ACCUEIL: n = 15; return IT_ACCUEIL;
     case S_PHOTOS: case S_GIFS: n = mediaN; return nullptr;
     case S_FICHIER: n = 3; return IT_FICHIER;
     case S_COMPORT: n = 12; return IT_COMPORT;
@@ -3004,6 +3007,7 @@ inline void actionItem(const Item& e) {
       else if (e.v == A_VIT5) fixerVitesse(5);
       else if (e.v == A_RECO) { reconnecter(); bip(900, 40); }
       else if (e.v == A_BASC) { basculer(); bip(voulu ? 880 : 440, 60); }
+      else if (e.v == A_TELE) { telecoOuvrir(); }
       else if (e.v == A_MAFF) { const char* er = mediaAfficher(mediaType, mediaNom[mediaSel], true); snprintf(mediaMsg, sizeof(mediaMsg), "%s", er ? er : "Affiché sur l'écran LED"); mediaMsgFin = millis() + 4000; }
       else if (e.v == A_MSUP) { const bool ok = mediaSupprimer(mediaType, mediaNom[mediaSel]); mediaLister(mediaType); snprintf(mediaMsg, sizeof(mediaMsg), "%s", ok ? "Supprimé" : "Suppression impossible"); mediaMsgFin = millis() + 4000; ecr = mediaType ? S_GIFS : S_PHOTOS; pageListe = 0; }
       else if (e.v == A_MDIA) { mediaDiaporama(mediaType); snprintf(mediaMsg, sizeof(mediaMsg), "Diaporama lancé"); mediaMsgFin = millis() + 3000; }
