@@ -849,12 +849,18 @@ inline size_t pngDepuis(const uint8_t* rvb, uint8_t* out, bool compresse, uint8_
   return o;
 }
 // trame de l'écran : longueur+15 | 02 | 00 00 | longueur | CRC-32 | 00 | 65 | PNG
-inline size_t trameDepuis(const uint8_t* png, size_t n, uint8_t* out) {
+inline size_t trameDepuis(const uint8_t* png, size_t n, uint8_t* out, uint8_t empl = 0x65) {
   uint32_t t = (uint32_t)n + 15u, c = crc32(png, n);
   out[0] = (uint8_t)t; out[1] = (uint8_t)(t >> 8); out[2] = 0x02; out[3] = 0; out[4] = 0;
   out[5] = (uint8_t)n; out[6] = (uint8_t)(n >> 8); out[7] = (uint8_t)(n >> 16); out[8] = (uint8_t)(n >> 24);
   out[9] = (uint8_t)c; out[10] = (uint8_t)(c >> 8); out[11] = (uint8_t)(c >> 16); out[12] = (uint8_t)(c >> 24);
-  out[13] = 0x00; out[14] = 0x65; memcpy(out + 15, png, n); return n + 15;
+  out[13] = 0x00; out[14] = empl; memcpy(out + 15, png, n); return n + 15;
+}
+// 3.1.77 : trame « brute » du protocole du téléphone d'origine (go-ipxl, type 0 : longueur+9 | 00 00 | option 0 | 1024 sur 4 octets | 3072 octets RVB, sans CRC)
+inline size_t trameBrute(const uint8_t* rvb, uint8_t* out) {
+  const uint32_t t = 3072u + 9u;
+  out[0] = (uint8_t)t; out[1] = (uint8_t)(t >> 8); out[2] = 0; out[3] = 0; out[4] = 0; out[5] = 0x00; out[6] = 0x04; out[7] = 0; out[8] = 0;
+  memcpy(out + 9, rvb, 3072); return 3081;
 }
 
 // ---------------------------------------------------------------- base64 (RFC 4648), espaces ignorés ; rend la taille ou -1
@@ -899,6 +905,16 @@ inline void rendreScore(int jeu, int score, bool valide) {
   const int ech = largTexte(b, 2) <= 32 ? 2 : 1;
   texteCentre(ech == 2 ? 10 : 15, b, ech, LED_RVB(255, 255, 255));
   texteCentre(25, nomJeuLed(jeu), 1, LED_RVB(110, 200, 255));
+}
+// 3.1.77 : symbole « connecté » et force du signal en 4 barres (vertes : fort, oranges : moyen, rouges : faible)
+inline int barresSignal(int rssi) { return rssi >= 0 ? 0 : (rssi > -55 ? 4 : (rssi > -60 ? 3 : (rssi > -75 ? 2 : 1))); }
+inline uint32_t couleurSignal(int rssi) { return rssi >= 0 ? LED_RVB(120, 125, 160) : (rssi > -60 ? LED_RVB(40, 220, 80) : (rssi > -75 ? LED_RVB(255, 160, 20) : LED_RVB(240, 40, 30))); }
+inline void rendreSignal(int rssi) {
+  effacer(0);
+  const uint32_t v = LED_RVB(40, 220, 80), c = couleurSignal(rssi);
+  ligne(8, 7, 12, 11, v); ligne(9, 7, 13, 11, v); ligne(13, 11, 23, 2, v); ligne(12, 11, 22, 2, v);      // coche : connecté
+  const int nb = barresSignal(rssi);
+  for (int i = 0; i < 4; i++) rect(5 + i * 6, 29 - (4 + i * 3) + 1, 4, 4 + i * 3, i < nb ? c : LED_RVB(40, 42, 60));
 }
 inline void etoileLed(int x, int y, uint32_t c) { px(x, y, c); px(x - 1, y, c); px(x + 1, y, c); px(x, y - 1, c); px(x, y + 1, c); }
 inline void surcoucheEvenement(int ev, uint32_t ms) {      // par-dessus le personnage : colère (cadre rouge qui clignote), victoire (étoiles et BRAVO)
@@ -954,7 +970,12 @@ inline volatile bool voulu = true;             // reconnexion automatique demand
 inline volatile bool libere = false;           // 3.1.76 : le Core2 a lâché l'écran pour que le téléphone s'y connecte en direct
 inline uint32_t libereFin = 0;                 // reprise automatique à cet instant (10 minutes sans nouvelles)
 inline uint32_t prioAppliFin = 0; inline bool retourInfos = false;      // 3.1.76 : l'appli du téléphone a la priorité 60 s après son dernier envoi, puis on revient aux Infos Core2
-inline volatile uint8_t sortie = 3;            // 3.1.76 : comment faire AFFICHER l'image reçue : 1 mode DIY à la connexion (05 00 04 01 01), 2 liste de lecture 101 après chaque image, 4 liste de lecture 101 à la connexion
+inline volatile uint8_t variante = 1;          // 3.1.77 : manière d'envoyer une image : 0 comme la 3.1.76 ; 1 projet Home Assistant (ha-bk-light-panel) ; 2 idem sans compression ; 3 pypixelcolor (emplacement 0) ; 4 idem sans compression ; 5 sortie du mode DIY puis 1 ; 6 trame brute (go-ipxl) ; 7 pixel par pixel (mode DIY)
+inline volatile int8_t rssiLiaison = 0; inline volatile uint32_t tRssi = 0; inline volatile bool rssiVeut = false;      // 3.1.77 : force du signal de la liaison (dBm, 0 = inconnu), relue toutes les 30 s
+inline uint32_t signalFin = 0, signalT0 = 0; inline bool signalAtt = false;      // 3.1.77 : symbole connecté + barres affichés 3 s
+inline void montrerSignal() { signalAtt = true; signalFin = 0; signalT0 = millis(); rssiVeut = true; }
+inline volatile uint8_t slotTyp = 0; inline volatile bool envoiSansAccuse = false;
+inline volatile uint8_t sortie = 0;            // 3.1.76 : comment faire AFFICHER l'image reçue : 1 mode DIY à la connexion (05 00 04 01 01), 2 liste de lecture 101 après chaque image, 4 liste de lecture 101 à la connexion
 inline volatile bool pAuto = false;            // 3.1.76 : la tâche repart de zéro (pas d'attente) pour se reconnecter
 inline volatile bool renvoyer = true;          // la tâche demande que l'image courante soit renvoyée (connexion, échec)
 inline volatile bool adresseNouvelle = false;  // la tâche a trouvé un écran : la boucle garde son adresse
@@ -1055,6 +1076,7 @@ inline bool poigneeDeMain() {
   if (!ecrireBle(b, 4, false)) { snprintf(hsDetail, sizeof(hsDetail), "écriture refusée à la 2e étape"); return false; }
   if (!attendre(EV_HS2, 5000)) snprintf(hsDetail, sizeof(hsDetail), "2e réponse absente (facultative)");      // facultatif : certains écrans ne répondent pas
   vTaskDelay(pdMS_TO_TICKS(200));
+  if (variante == 5) { static const uint8_t qdiy[5] = {0x05, 0x00, 0x04, 0x01, 0x00}; ecrireBle(qdiy, 5, false); vTaskDelay(pdMS_TO_TICKS(300)); }      // 3.1.77 : quitter le mode DIY (go-ipxl : SwitchToDiyFunMode(0) = 05 00 04 01 00) : l'écran garde ce mode d'un essai à l'autre
   if (sortie & 1) { static const uint8_t diy[5] = {0x05, 0x00, 0x04, 0x01, 0x01}; ecrireBle(diy, 5, false); vTaskDelay(pdMS_TO_TICKS(250)); }      // 3.1.76 : mode DIY (les images envoyées remplacent le texte ou le programme gardés dans l'écran) ; d'après le protocole des projets publics (go-ipxl : SwitchToDiyFunMode = 05 00 04 01 mode)
   if (methEnvoi == 2 || (sortie & 4)) {      // essai : liste de lecture « emplacement 101 » (l'image directe) pour quitter le texte ou l'animation gardés dans l'écran
     static const uint8_t l[7] = {0x07, 0x00, 0x08, 0x80, 0x01, 0x00, 0x65};
@@ -1069,7 +1091,7 @@ inline bool envoyerTrame(const uint8_t* t, size_t n) {
   const int niv = niveauEnvoi;      // 3.1.66 : qualité réduite = paquets plus petits, pause plus longue entre eux
   // 3.1.73 : morceaux de 244 octets au plus, écrits AVEC réponse (protocole public : pypixelcolor 244 octets avec réponse par défaut ; Bk-Light-AppBypass écrit la trame avec réponse)
   uint16_t tl = taille; if (tl > 244 && !(sortie & 8)) tl = 244; if (niv == 1 && tl > 100) tl = 100; else if (niv >= 2 && tl > 20) tl = 20;
-  const bool rep = true; const uint32_t pauseMs = niv == 0 ? ((sortie & 8) ? 20 : 5) : (niv == 1 ? 35 : 70);      // bit 8 : la découpe de la 3.1.72 (morceaux de la taille de la liaison, 20 ms entre deux)
+  const bool rep = !(variante == 1 || variante == 2 || variante == 5); const uint32_t pauseMs = (!rep && niv == 0) ? 20 : niv == 0 ? ((sortie & 8) ? 20 : 5) : (niv == 1 ? 35 : 70);      // bit 8 : la découpe de la 3.1.72 (morceaux de la taille de la liaison, 20 ms entre deux)
   envoiErr = 0; envoiMorceaux = 0; envoiTotal = (uint16_t)((n + tl - 1) / tl); const uint32_t t0 = millis();
   for (size_t o = 0; o < n; o += tl) {
     size_t k = n - o < tl ? n - o : tl;
@@ -1085,8 +1107,32 @@ inline bool envoyerTrame(const uint8_t* t, size_t n) {
   }
   if (ok) {
     uint32_t m = millis(); tConfirme = m ? m : 1;
-    if ((nbEnvoyees % 30u) == 0u) { static const uint8_t v[5] = {0x05, 0x00, 0x00, 0x01, 0x00}; ecrireBle(v, 5, false); }      // validation toutes les 30 images (Bk-Light-AppBypass : FRAME_VALIDATION)
+    if (variante == 0 && (nbEnvoyees % 30u) == 0u) { static const uint8_t v[5] = {0x05, 0x00, 0x00, 0x01, 0x00}; ecrireBle(v, 5, false); }      // validation toutes les 30 images (Bk-Light-AppBypass : FRAME_VALIDATION)
   } else envoiErr = 2;
+  return ok;
+}
+// 3.1.77 : variante 7 : pixel par pixel, comme le protocole « mode DIY » (go-ipxl SendPixels, pypixelcolor set_pixel) : 05 00 04 01 01 puis, par couleur : longueur | 00 | 05 01 | 00 | R G B | x y x y ...
+inline bool envoyerPixels(const uint8_t* rvb) {
+  static const uint8_t diy[5] = {0x05, 0x00, 0x04, 0x01, 0x01};
+  uint8_t* fait = (uint8_t*)heap_caps_calloc(1024, 1, MALLOC_CAP_SPIRAM); if (!fait) return false;
+  nbEnvoyees = nbEnvoyees + 1; envoiErr = 0; envoiMorceaux = 0; envoiTotal = 0; envoiSansAccuse = true; const uint32_t t0 = millis();
+  bool ok = ecrireBle(diy, 5, false); vTaskDelay(pdMS_TO_TICKS(250));
+  uint8_t pq[8 + 240];
+  for (int i = 0; ok && i < 1024; i++) {
+    if (fait[i]) continue;
+    const uint8_t* c = rvb + i * 3; fait[i] = 1;
+    if (!c[0] && !c[1] && !c[2]) continue;      // noir : éteint (le mode DIY commence par tout effacer)
+    int k = 0; pq[2] = 0x05; pq[3] = 0x01; pq[4] = 0; pq[5] = c[0]; pq[6] = c[1]; pq[7] = c[2];
+    for (int j = i; j < 1024; j++) {
+      if (fait[j] && j != i) continue;
+      const uint8_t* d = rvb + j * 3;
+      if (d[0] == c[0] && d[1] == c[1] && d[2] == c[2]) { fait[j] = 1; pq[8 + k * 2] = (uint8_t)(j % 32); pq[9 + k * 2] = (uint8_t)(j / 32); k++; if (k == 120) { pq[0] = (uint8_t)(8 + k * 2); pq[1] = 0; ok = ecrireBle(pq, 8 + k * 2, true); envoiMorceaux = (uint16_t)(envoiMorceaux + 1); vTaskDelay(pdMS_TO_TICKS(15)); k = 0; if (!ok) break; } }
+    }
+    if (ok && k) { pq[0] = (uint8_t)(8 + k * 2); pq[1] = 0; ok = ecrireBle(pq, 8 + k * 2, true); envoiMorceaux = (uint16_t)(envoiMorceaux + 1); vTaskDelay(pdMS_TO_TICKS(15)); }
+  }
+  heap_caps_free(fait);
+  envoiMs = millis() - t0; envoiTotal = envoiMorceaux;
+  if (ok) tConfirme = millis() ? millis() : 1; else envoiErr = 1;
   return ok;
 }
 inline void envoyerLum() {
@@ -1299,7 +1345,7 @@ inline bool connecterA(const NimBLEAddress& adr, const char* nom) {
   strncpy(nomEcran, nom, sizeof(nomEcran) - 1); nomEcran[sizeof(nomEcran) - 1] = 0;
   std::string as = adr.toString(); strncpy(adrEcran, as.c_str(), sizeof(adrEcran) - 1); adrEcran[sizeof(adrEcran) - 1] = 0;
   typeAdr = adr.getType(); adresseNouvelle = true;
-  erreurTxt[0] = 0; erreurDetail[0] = 0; ecranPris = false; lumAEnvoyer = true; renvoyer = true; etat = LE_CONNECTE;
+  erreurTxt[0] = 0; erreurDetail[0] = 0; ecranPris = false; lumAEnvoyer = true; renvoyer = true; tRssi = 0; etat = LE_CONNECTE;
   phaseFixer(PH_CONNECTE, "Connecté");
   return true;
 }
@@ -1476,13 +1522,16 @@ inline void tacheBle(void*) {
       continue;
     }
     if (reMain) { reMain = false; poigneeDeMain(); }
+    if (rssiVeut || millis() - tRssi >= 30000u || !tRssi) { rssiVeut = false; tRssi = millis() ? millis() : 1; if (cli && cli->isConnected()) { const int r = cli->getRssi(); if (r < 0 && r > -127) rssiLiaison = (int8_t)r; } }      // 3.1.77 : force du signal relue toutes les 30 s (et à la demande)
     if (lumAEnvoyer) envoyerLum();
     if (slotNouveau && millis() - dernierImg >= 450) {
       size_t n = 0;
-      if (xSemaphoreTake(mtx, pdMS_TO_TICKS(50)) == pdTRUE) { n = slotN; if (n && n <= LED_TAMPON) memcpy(envoi, slot, n); slotNouveau = false; xSemaphoreGive(mtx); }
+      uint8_t typ = 0;
+      if (xSemaphoreTake(mtx, pdMS_TO_TICKS(50)) == pdTRUE) { n = slotN; typ = slotTyp; if (n && n <= LED_TAMPON) memcpy(envoi, slot, n); slotNouveau = false; xSemaphoreGive(mtx); }
       if (n && n <= LED_TAMPON) {
-        bool ok = envoyerTrame(envoi, n);
-        if (!ok) { ok = poigneeDeMain() && envoyerTrame(envoi, n); }      // une fois de plus, après une nouvelle poignée de main
+        envoiSansAccuse = false;
+        bool ok = typ == 1 ? envoyerPixels(envoi) : envoyerTrame(envoi, n);
+        if (!ok) { ok = poigneeDeMain() && (typ == 1 ? envoyerPixels(envoi) : envoyerTrame(envoi, n)); }      // une fois de plus, après une nouvelle poignée de main
         dernierImg = millis();
         if (ok) {
           nbImages = nbImages + 1; echecsImg = 0; niveauReussi = niveauEnvoi; vTaskDelay(pdMS_TO_TICKS(120));
@@ -1576,11 +1625,15 @@ inline void publier() {
   static uint8_t* tmpQ = nullptr; if (!tmpQ) tmpQ = tampon(3072);
   const int niv = niveauEnvoi; const uint8_t* src = fb;
   if (niv >= 1 && tmpQ) { quantifier(fb, tmpQ, niv); src = tmpQ; }      // qualité réduite : palette réduite, PNG plus petit
-  size_t n = pngDepuis(src, png, methEnvoi != 1 && niv < 3, trav); uint32_t c = crc32(png, n);
+  const uint8_t va = variante; const bool sto = (va == 2 || va == 4);
+  size_t n = pngDepuis(src, png, methEnvoi != 1 && niv < 3 && !sto, trav); uint32_t c = (va == 7 || va == 6) ? crc32(src, 3072) : crc32(png, n);
   if (c == crcDepose && !renvoyer) return;
   renvoyer = false; crcDepose = c;
   if (xSemaphoreTake(mtx, 0) != pdTRUE) { crcDepose = 0; renvoyer = true; return; }      // la tâche copie : on réessaiera au prochain tour
-  slotN = trameDepuis(png, n, slot); slotNouveau = true; xSemaphoreGive(mtx);
+  if (va == 7) { memcpy(slot, src, 3072); slotN = 3072; slotTyp = 1; }
+  else if (va == 6) { slotN = trameBrute(src, slot); slotTyp = 0; }
+  else { slotN = trameDepuis(png, n, slot, (va == 3 || va == 4) ? 0x00 : 0x65); slotTyp = 0; }
+  slotNouveau = true; xSemaphoreGive(mtx);
 }
 inline void fixerMode(int m) {
   if (m < 0 || m >= MO_NB) return;
@@ -1732,6 +1785,11 @@ inline void rendre() {      // fabrique l'image du mode courant dans fb, puis la
   vit = facteurVit();
   const uint32_t ma = (uint32_t)((float)m * vit);      // temps accéléré ou ralenti par la vitesse réglée
   struct tm tm; bool heureOk = getLocalTime(&tm, 0);
+  if (signalAtt) {      // 3.1.77 : l'écran vient de se connecter (ou demande) : symbole connecté et barres de signal pendant 3 s, puis retour à l'affichage normal
+    if (!signalFin) { if (rssiVeut && m - signalT0 < 1500) return; signalFin = m + 3000; if (!signalFin) signalFin = 1; rendreSignal(rssiLiaison); tImage = m; publier(); return; }
+    if ((int32_t)(m - signalFin) <= 0) return;
+    signalAtt = false; signalFin = 0; rafraichir = true; cleMinute = -1; cleMeteo = -1000; cleInfos = 0xFFFFFFFFu; dessinSale = true;
+  }
   int md = mode;
   if (md == MO_DIAPO) {      // diaporama : un mode après l'autre, chacun 20 s à vitesse normale
     if (!diapoT0) diapoT0 = m;
@@ -1804,10 +1862,11 @@ inline void tick() {
   if (retourInfos && prioAppliFin && (int32_t)(m - prioAppliFin) > 0) { retourInfos = false; prioAppliFin = 0; fixerMode(MO_INFOS); }      // 60 s sans envoi de l'appli : retour aux Infos Core2
   if (libere && libereFin && (int32_t)(m - libereFin) > 0) reprendre();      // 10 minutes sans nouvelles du téléphone : le Core2 reprend l'écran
   if (sauveLe && (int32_t)(m - sauveLe) > 0) {
-    sauveLe = 0; prefs.putUChar("ledmo", retourInfos ? (uint8_t)MO_INFOS : mode); prefs.putUChar("ledim", infosMasque); prefs.putUChar("ledid", infosDuree); prefs.putUChar("ledso", sortie); prefs.putUChar("ledlu", (uint8_t)lumVoulue); if (mode == MO_DESSIN) sauverDessin(0);
+    sauveLe = 0; prefs.putUChar("ledmo", retourInfos ? (uint8_t)MO_INFOS : mode); prefs.putUChar("ledim", infosMasque); prefs.putUChar("ledid", infosDuree); prefs.putUChar("ledso", sortie); prefs.putUChar("ledva", variante); prefs.putUChar("ledlu", (uint8_t)lumVoulue); if (mode == MO_DESSIN) sauverDessin(0);
     prefs.putUChar("ledvi", vitesse); prefs.putUChar("ledst", stTexte); prefs.putUChar("ledse", sensTexte); prefs.putUChar("ledfo", fondTexteN); prefs.putUChar("ledco", coulTexteN);
     prefs.putBool("ledcl", clignTexte); prefs.putUChar("ledhs", styleHor); prefs.putUChar("ledhc", coulHor); prefs.putUChar("ledfp", formePerso); prefs.putUChar("ledqu", qualite);
   }
+  { static uint8_t etatPrec = 0; if (etat == LE_CONNECTE && etatPrec != LE_CONNECTE) montrerSignal(); etatPrec = (uint8_t)etat; }
   if (etat != LE_CONNECTE && page != 36) return;
   static uint32_t t0 = 0; if (m - t0 < 100) return; t0 = m;
   if (!apercu) preparer();
@@ -1819,10 +1878,10 @@ inline void tick() {
 inline void jsonEtat(char* o, size_t n) {
   char hexNotif[28]; hexNotif[0] = 0; { const uint8_t k = derNotifN; for (uint8_t i = 0; i < k && i < 8; i++) snprintf(hexNotif + strlen(hexNotif), sizeof(hexNotif) - strlen(hexNotif), "%s%02x", i ? " " : "", (unsigned)derNotif[i]); }
   const char* e = etat == LE_CONNECTE ? "connecte" : (etat == LE_ARRET ? "arret" : (etat == LE_INTROUVABLE ? "introuvable" : "cherche"));
-  snprintf(o, n, "{\"connecte\":%s,\"etat\":\"%s\",\"nom\":\"%s\",\"adresse\":\"%s\",\"taille\":\"32x32\",\"mode\":\"%s\",\"lum\":%d,\"images\":%u,\"envoyees\":%u,\"erreurs\":%u,\"confirme_il_y_a_ms\":%ld,\"methode\":%d,\"liste_confirmee\":%s,\"derniere_notif\":\"%s\",\"vitesse\":%d,\"qualite\":%d,\"niveau_envoi\":%d,\"niveau_reussi\":%d,\"memoire\":%u,\"bloc\":%u,\"mem_avant_bt\":%u,\"bloc_avant_bt\":%u,\"bt_cout\":%u,\"essais_init\":%u,\"init_ok\":%u,\"reco\":%u,\"pris\":%s,\"code\":%d,\"bt_actif\":%s,\"version\":\"3\"}",
+  snprintf(o, n, "{\"connecte\":%s,\"etat\":\"%s\",\"nom\":\"%s\",\"adresse\":\"%s\",\"taille\":\"32x32\",\"mode\":\"%s\",\"lum\":%d,\"images\":%u,\"envoyees\":%u,\"erreurs\":%u,\"confirme_il_y_a_ms\":%ld,\"methode\":%d,\"liste_confirmee\":%s,\"derniere_notif\":\"%s\",\"vitesse\":%d,\"qualite\":%d,\"niveau_envoi\":%d,\"niveau_reussi\":%d,\"memoire\":%u,\"bloc\":%u,\"mem_avant_bt\":%u,\"bloc_avant_bt\":%u,\"bt_cout\":%u,\"essais_init\":%u,\"init_ok\":%u,\"reco\":%u,\"pris\":%s,\"code\":%d,\"bt_actif\":%s,\"variante\":%d,\"rssi_dbm\":%d,\"version\":\"3\"}",
            etat == LE_CONNECTE ? "true" : "false", e, nomEcran, adrEcran, NOMS_MODES[mode], (int)lumVoulue, (unsigned)nbImages, (unsigned)nbEnvoyees, (unsigned)nbErreurs,
            tConfirme ? (long)(millis() - tConfirme) : -1L, (int)methEnvoi, listeConfirmee ? "true" : "false", hexNotif, (int)vitesse, (int)qualite, (int)niveauEnvoi, (int)niveauReussi,
-           (unsigned)memInterne(), (unsigned)blocInterne(), (unsigned)memAvant, (unsigned)blocAvant, (unsigned)memBt, (unsigned)essaisInit, (unsigned)nbInitOk, (unsigned)nbReco, ecranPris ? "true" : "false", dernierCode, bleInit ? "true" : "false");
+           (unsigned)memInterne(), (unsigned)blocInterne(), (unsigned)memAvant, (unsigned)blocAvant, (unsigned)memBt, (unsigned)essaisInit, (unsigned)nbInitOk, (unsigned)nbReco, ecranPris ? "true" : "false", dernierCode, bleInit ? "true" : "false", (int)variante, (int)rssiLiaison);
 }
 inline int indexMode(const char* s) {
   char b[16]; size_t i = 0; for (; s[i] && s[i] != ' ' && i < 15; i++) b[i] = (char)tolower((unsigned char)s[i]); b[i] = 0;
@@ -1983,6 +2042,7 @@ inline void essaiWeb() {
   autoriserCors();
   if (serveur.hasArg("sortie")) { sortie = (uint8_t)(serveur.arg("sortie").toInt() & 15); planSauve(); }
   if (serveur.hasArg("methode")) fixerMethode(serveur.arg("methode").toInt());
+  if (serveur.hasArg("variante")) { int va = serveur.arg("variante").toInt(); if (va < 0 || va > 7) va = 1; if (va != variante) { variante = (uint8_t)va; renvoyer = true; crcDepose = 0; reMain = true; planSauve(); } }
   String type = serveur.hasArg("type") ? serveur.arg("type") : String("image");
   String o; o.reserve(2600); char b[360];
   auto fin = [&](bool ok, const char* err) { String r = String("{\"ok\":") + (ok ? "true" : "false") + ",\"erreur\":\""; echapJson(r, err ? err : ""); r += "\""; if (o.length()) r += o; r += "}"; serveur.send(200, "application/json; charset=utf-8", r); };
@@ -2008,9 +2068,21 @@ inline void essaiWeb() {
   while (millis() - tDebut < duree && (nbImages - im0) < cible && etat == LE_CONNECTE) { tick(); delay(20); esp_task_wdt_reset(); }
   if (type == "anim") { const uint32_t t1 = millis(); while (millis() - t1 < 1500) { tick(); delay(20); esp_task_wdt_reset(); } }
   const uint32_t dn = nbImages - im0;
-  snprintf(b, sizeof(b), ",\"type\":\"%s\",\"sortie\":%d,\"methode\":%d,\"connecte\":%s,\"images_envoyees\":%u,\"images_confirmees\":%u,\"erreur_envoi\":%d,\"morceaux\":%u,\"duree_envoi_ms\":%u,\"niveau_envoi\":%d,", type.c_str(), (int)sortie, (int)methEnvoi,
+  snprintf(b, sizeof(b), ",\"type\":\"%s\",\"sortie\":%d,\"variante\":%d,\"methode\":%d,\"connecte\":%s,\"images_envoyees\":%u,\"images_confirmees\":%u,\"erreur_envoi\":%d,\"morceaux\":%u,\"duree_envoi_ms\":%u,\"niveau_envoi\":%d,", type.c_str(), (int)sortie, (int)variante, (int)methEnvoi,
            etat == LE_CONNECTE ? "true" : "false", (unsigned)(nbEnvoyees - en0), (unsigned)dn, (int)envoiErr, (unsigned)envoiTotal, (unsigned)envoiMs, (int)niveauEnvoi);
   o += b;
+  { static const char* const VD[8] = {
+      "0 : comme la 3.1.76 (PNG compresse, emplacement 101, ecritures avec reponse, validation 05 00 00 01 00 toutes les 30 images)",
+      "1 : projet Home Assistant ha-bk-light-panel : poignee de main, puis UNE trame 'longueur+15, 02, 00 00, taille PNG, CRC32, 00, 65, PNG' (PNG compresse), ecritures sans reponse par morceaux de 244 octets (20 ms), rien d'autre, jamais de validation",
+      "2 : comme 1 mais PNG non compresse (zlib en blocs stockes, 3172 octets)",
+      "3 : projet pypixelcolor : trame 02 00 00 + taille + CRC32 + 00 + emplacement 00 (au lieu de 65), PNG compresse, ecritures avec reponse par morceaux de 244 octets",
+      "4 : comme 3 mais PNG non compresse",
+      "5 : commande de sortie du mode DIY 05 00 04 01 00 apres la poignee de main (l'ecran garde le mode DIY d'un essai a l'autre), puis comme 1",
+      "6 : trame brute du telephone d'origine (go-ipxl, type 0) : longueur+9, 00 00, 00, 00 04 00 00, 3072 octets RVB, sans CRC ni PNG",
+      "7 : pixel par pixel (mode DIY : 05 00 04 01 01 puis, par couleur, 'longueur 00 05 01 00 R V B x y x y ...') : l'ecran ne repond pas a ces paquets"};
+    o += "\"variante_detail\":\""; o += VD[variante & 7]; o += "\",\"variantes\":[";
+    for (int i = 0; i < 8; i++) { if (i) o += ","; o += "\""; o += VD[i]; o += "\""; }
+    o += "],\"sans_accuse_prevu\":"; o += (variante == 7) ? "true" : "false"; o += ","; }
   o += "\"sortie_detail\":[";
   { bool prem = true; auto ajoute = [&](const char* t) { if (!prem) o += ","; prem = false; o += "\""; o += t; o += "\""; };
     if (sortie & 1) ajoute("mode DIY 05 00 04 01 01 a la connexion"); if (sortie & 2) ajoute("liste de lecture 101 (07 00 08 80 01 00 65) apres chaque image"); if (sortie & 4) ajoute("liste de lecture 101 a la connexion");
@@ -2026,7 +2098,7 @@ inline void essaiWeb() {
   }
   o += "],\"a_voir_sur_l_ecran\":\"";
   o += type == "image" ? "quatre carres : rouge en haut a gauche, vert en haut a droite, bleu en bas a gauche, blanc en bas a droite, cadre jaune" : (type == "texte" ? "le mot ESSAI en vert" : "une animation de couleurs qui bouge (plasma)");
-  o += "\",\"note\":\"images_confirmees = l'ecran a repondu 05 00 02 00 03 (trame recue en entier). L'ecran ne confirme jamais l'affichage : regarde-le, puis essaie une autre valeur de sortie (0 a 15) : /api/led/essai?type=image&sortie=N\"";
+  o += "\",\"note\":\"images_confirmees = l'ecran a repondu 05 00 02 00 03 (trame recue en entier). L'ecran ne confirme jamais l'affichage : regarde-le, puis essaie les variantes 1 a 7 : /api/led/essai?type=image&variante=N (la variante reste choisie ensuite, apres redemarrage aussi). Si l'ecran a deja ete mis en mode DIY par un essai de la 3.1.76, eteins-le et rallume-le d'abord. Les textes et les animations du Core2 sont des suites d'images envoyees de la meme facon.\"";
   fin(dn >= cible, dn >= cible ? nullptr : (envoiErr == 1 ? "ecriture Bluetooth refusee" : "aucun accuse de l'ecran pour l'image"));
 }
 inline void routes() {
@@ -2063,6 +2135,16 @@ inline void routes() {
     serveur.send(200, "application/json; charset=utf-8", b);
   });
   serveur.on("/api/led/essai", HTTP_GET, []() { essaiWeb(); });
+  // 3.1.77 : affiche 3 s le symbole connecté et la force du signal (4 barres), rend le signal en dBm
+  serveur.on("/api/led/signal", HTTP_GET, []() {
+    autoriserCors();
+    char b[200];
+    if (etat != LE_CONNECTE) { serveur.send(200, "application/json; charset=utf-8", "{\"ok\":false,\"connecte\":false,\"erreur\":\"écran non connecté\"}"); return; }
+    montrerSignal(); const uint32_t t0 = millis(); while (rssiVeut && millis() - t0 < 1500) { delay(30); esp_task_wdt_reset(); }
+    const int r = rssiLiaison;
+    snprintf(b, sizeof(b), "{\"ok\":true,\"connecte\":true,\"rssi_dbm\":%d,\"barres\":%d,\"force\":\"%s\",\"couleur\":\"%s\",\"affiche_s\":3}", r, barresSignal(r), forceSignal(r), r >= 0 ? "gris" : (r > -60 ? "vert" : (r > -75 ? "orange" : "rouge")));
+    serveur.send(200, "application/json; charset=utf-8", b);
+  });
   serveur.on("/api/led/png", HTTP_POST, []() { webImage(false); }, recevoirCorps);
   serveur.on("/api/led/rgb", HTTP_POST, []() { webImage(true); }, recevoirCorps);
   serveur.on("/api/led/cmd", HTTP_GET, []() {
@@ -2091,7 +2173,9 @@ inline void init() {
   if (prefs.getBool("bleinit", false)) { prefs.putBool("bleinit", false); voulu = false; strcpy(erreurTxt, "Le Bluetooth a fait redémarrer le Core2 (mémoire) : essai suivant au prochain démarrage"); }      // 3.1.76 : pas d'essai pour ce démarrage-ci seulement (le souhait mémorisé reste « connecté »)
   mode = prefs.getUChar("ledmo", MO_INFOS); if (mode >= MO_NB) mode = MO_INFOS;
   infosMasque = prefs.getUChar("ledim", 15); if (infosMasque > 15) infosMasque = 15; infosDuree = prefs.getUChar("ledid", 1); if (infosDuree > 3) infosDuree = 1;
-  sortie = prefs.getUChar("ledso", 3); if (sortie > 15) sortie = 3;
+  if (!prefs.getBool("led77", false)) { prefs.putBool("led77", true); prefs.putUChar("ledso", 0); }      // 3.1.77 : les commandes d'essai de la 3.1.76 (mode DIY gardé par l'écran) ne restent pas par défaut
+  sortie = prefs.getUChar("ledso", 0); if (sortie > 15) sortie = 0;
+  variante = prefs.getUChar("ledva", 1); if (variante > 7) variante = 1;
   lumVoulue = prefs.getUChar("ledlu", 80); if (lumVoulue > 100) lumVoulue = 100;
   methEnvoi = prefs.getUChar("ledme", 0); if (methEnvoi > 2) methEnvoi = 0;
   vitesse = prefs.getUChar("ledvi", 5); if (vitesse < 1 || vitesse > 10) vitesse = 5;
