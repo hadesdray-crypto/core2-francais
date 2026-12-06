@@ -134,8 +134,8 @@ def une_session(p, largeur, hauteur):
     vp = f"{largeur}x{hauteur}"; print("=== écran", vp)
     b = p.chromium.launch(executable_path="/usr/bin/google-chrome", headless=True, args=["--no-sandbox"])
     ctx = b.new_context(viewport={"width": largeur, "height": hauteur}, device_scale_factor=2, is_mobile=True, has_touch=True, locale="fr-FR", user_agent="Mozilla/5.0 (Linux; Android 13; Pixel) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
-    ctx.add_init_script(FAUX)
-    etat_maj = {"version": 5}; core = {"present": False, "ip": None, "sondes": 0, "posts": [], "posts_hotes": [], "cmds": [], "appels": [], "ancien": False, "etat": {"connecte": True, "nom": "LED_BLE_1A2B3C4D", "adresse": "AA:BB:CC:DD:EE:FF", "pris_par": "core2", "mode": "compagnon", "lum": 70, "images": 12, "erreurs": 0}}
+    ctx.add_init_script(FAUX + "localStorage.setItem('led.reglages', JSON.stringify({secoursDirect: true}));")
+    etat_maj = {"version": 5}; core = {"present": False, "ip": None, "sondes": 0, "posts": [], "posts_hotes": [], "cmds": [], "appels": [], "ancien": False, "sansrgb": False, "fichiers": {"photo": {}, "gif": {}}, "regles": {"affichage_defaut": "horloge", "rotation_s": 30, "reactions": {"repas": True, "jeu": True, "colere": False, "branche": True, "message": True}, "lum": 80, "lum_nuit": 20, "nuit_debut": "22:00", "nuit_fin": "07:00", "eteindre_nuit": False, "priorite_appli_s": 60}, "etat": {"connecte": True, "nom": "LED_BLE_1A2B3C4D", "adresse": "AA:BB:CC:DD:EE:FF", "pris_par": "core2", "mode": "compagnon", "lum": 70, "images": 12, "erreurs": 0}}
     def raw(route):
         u = route.request.url
         if "derniere.json" in u: route.fulfill(status=200, content_type="application/json", body=json.dumps({"version": etat_maj["version"], "sha256": "ab" * 32, "taille": 150000}))
@@ -154,6 +154,21 @@ def une_session(p, largeur, hauteur):
             if core["ancien"]: e.pop("pris_par", None)
             JS(route, json.dumps(e))
         elif chemin == "/api/led/png": core["posts"].append(r.post_data_buffer); core["posts_hotes"].append(hote); JS(route, '{"ok":true}')
+        elif chemin == "/api/led/rgb":
+            if core["sansrgb"]: JS(route, '{"ok":false,"erreur":"base64 invalide"}', 400); return
+            core["posts"].append(r.post_data_buffer); core["posts_hotes"].append(hote); JS(route, '{"ok":true}')
+        elif chemin.startswith("/api/led/fichiers") or chemin.startswith("/api/led/fichier?") or chemin.startswith("/api/led/afficher") or chemin.startswith("/api/led/supprimer") or chemin.startswith("/api/led/regles"):
+            if core["ancien"]: route.fulfill(status=404, body=""); return
+            from urllib.parse import urlparse, parse_qs
+            u = urlparse(chemin); qs = {k: v[0] for k, v in parse_qs(u.query).items()}; t = qs.get("type"); nom = qs.get("nom")
+            if u.path == "/api/led/fichiers": JS(route, json.dumps({"ok": True, "fichiers": [{"nom": k, "taille": len(v)} for k, v in core["fichiers"][t].items()]}))
+            elif u.path == "/api/led/fichier":
+                corps = r.post_data_buffer; deb = corps.find(b"\r\n\r\n") + 4; fin = corps.rfind(b"\r\n--"); core["fichiers"][t][nom] = corps[deb:fin]; JS(route, json.dumps({"ok": True, "nom": nom, "taille": fin - deb}))
+            elif u.path == "/api/led/afficher": core["appels"].append(f"afficher:{t}:{nom}"); JS(route, '{"ok":true}')
+            elif u.path == "/api/led/supprimer": core["appels"].append(f"supprimer:{t}:{nom}"); core["fichiers"][t].pop(nom, None); JS(route, '{"ok":true}')
+            elif u.path == "/api/led/regles":
+                if r.method == "POST": core["regles"] = json.loads(r.post_data); JS(route, '{"ok":true}')
+                else: JS(route, json.dumps({"ok": True, **core["regles"]}))
         elif chemin == "/api/led/liberer":
             core["appels"].append("liberer")
             if core["ancien"]: route.fulfill(status=404, body=""); return
@@ -622,7 +637,7 @@ def une_session(p, largeur, hauteur):
     p2.wait_for_function("document.querySelector('.puce').textContent === 'Relié par le Core2'", timeout=20000); verifie(True, "")
     verifie(p2.evaluate("window.__panel.init") == 0 and p2.evaluate("window.__panel.scans") == 0, "Core2 trouvé : le Bluetooth direct ne devait pas être utilisé"); p2.go_back(); p2.wait_for_timeout(300)
     p2.locator(".mode", has_text="Texte").first.click(); p2.fill("textarea", "Core2"); n = len(core["posts"]); p2.get_by_role("button", name="Afficher sur l'écran").click(); p2.wait_for_timeout(1500)
-    verifie(len(core["posts"]) == n + 1, "Core2 : image non envoyée en Wi-Fi"); png_ok(core["posts"][-1], "Core2 PNG")
+    verifie(len(core["posts"]) == n + 1, "Core2 : image non envoyée en Wi-Fi"); verifie(len(core["posts"][-1]) == 3072, "Core2 : image brute RVB attendue (3072 octets)")
     p2.get_by_role("button", name="Défilant").click(); p2.get_by_role("button", name="Faire défiler sur l'écran").click(); p2.wait_for_timeout(500); verifie(any("mode=texte" in c for c in core["cmds"]), "Core2 : défilement par le Core2 non demandé")
     controler(p2, "core2-texte", vp)
     p2.go_back(); p2.wait_for_timeout(300); p2.locator(".mode", has_text="Animations").first.click(); p2.wait_for_timeout(300); n = len(core["posts"]); p2.get_by_role("button", name="Feu", exact=True).click(); p2.wait_for_timeout(1500)
@@ -662,37 +677,57 @@ def une_session(p, largeur, hauteur):
     p4.wait_for_function("document.querySelector('.corps').innerText.includes('Core2 : trouvé (192.168.1.50)')", timeout=40000); verifie(core["sondes"] >= 1, "Core2 : /api/test jamais interrogé")
     controler(p4, "core2-trouve", vp)
     p4.get_by_role("button", name="Connecter mon écran").click(); attend_puce(p4, "Relié par le Core2"); controler(p4, "core2-relie", vp)
-    verifie("Écran tenu par : le Core2" in p4.inner_text(".corps"), "Connexion : « tenu par le Core2 » absent"); verifie(p4.locator("button", has_text="Prendre l'écran").is_visible() and not p4.locator("button", has_text="Rendre au Core2").is_visible(), "Connexion : boutons Prendre / Rendre mal affichés en mode Core2")
+    verifie("Écran tenu par : le Core2" in p4.inner_text(".corps"), "Connexion : « tenu par le Core2 » absent"); verifie(p4.locator("button", has_text="Prendre l'écran").count() == 0 and p4.locator("button", has_text="Rendre au Core2").count() == 0, "Connexion : « Prendre / Rendre » ne doivent plus exister")
     verifie(json.loads(p4.evaluate("localStorage.getItem('led.reglages')")).get("core2Ip") == "192.168.1.50", "Core2 : adresse trouvée non retenue")
     p4.go_back(); p4.wait_for_timeout(300); p4.locator(".mode", has_text="Texte").first.click(); p4.fill("textarea", "Via Core2"); p4.get_by_role("button", name="Afficher sur l'écran").click(); p4.wait_for_timeout(1200)
-    verifie(len(core["posts"]) == 1 and core["posts_hotes"][-1] == "192.168.1.50" and p4.evaluate("window.__panel.images.length") == 0, "Core2 : l'image doit passer par le Core2 seulement"); png_ok(core["posts"][-1], "Core2 relais PNG")
+    verifie(len(core["posts"]) == 1 and core["posts_hotes"][-1] == "192.168.1.50" and p4.evaluate("window.__panel.images.length") == 0, "Core2 : l'image doit passer par le Core2 seulement"); verifie(len(core["posts"][-1]) == 3072, "Core2 relais : image brute RVB attendue (3072 octets)")
     p4.go_back(); p4.wait_for_timeout(200)
-    # b) prendre l'écran : le Core2 le lâche, le téléphone se connecte en direct, l'image part en Bluetooth
-    p4.get_by_role("button", name="Connexion à l'écran").click(); p4.wait_for_timeout(300); p4.get_by_role("button", name="Prendre l'écran").click(); attend_puce(p4, "Relié en direct")
-    verifie(core["appels"][-1:] == ["liberer"], f"Prendre l'écran : /api/led/liberer non appelé ({core['appels']})"); verifie(p4.evaluate("window.__panel.connects") == 1, "Prendre l'écran : pas de connexion Bluetooth")
-    verifie(p4.locator("button", has_text="Rendre au Core2").is_visible() and not p4.locator("button", has_text="Prendre l'écran").is_visible(), "Connexion : boutons mal affichés en direct"); controler(p4, "core2-direct", vp)
-    p4.go_back(); p4.wait_for_timeout(200); p4.locator(".mode", has_text="Texte").first.click(); p4.fill("textarea", "Direct"); p4.get_by_role("button", name="Afficher sur l'écran").click(); p4.wait_for_timeout(1500)
-    verifie(len(core["posts"]) == 1 and p4.evaluate("window.__panel.images.length") == 1, "En direct : l'image doit passer par le Bluetooth seulement")
+    # b) photos, GIF et comportement : tout passe par le Core2
+    import struct
+    jb2 = io.BytesIO(); im0 = Image.new("RGB", (120, 80)); im0.putdata([(x * 2 % 256, y * 3 % 256, 120) for y in range(80) for x in range(120)]); im0.save(f"{OUT}/essai-photo.jpg", "JPEG")
+    frames = [Image.new("RGB", (64, 48), c) for c in [(255, 0, 0), (0, 255, 0), (0, 0, 255)]]; frames[0].save(f"{OUT}/essai.gif", save_all=True, append_images=frames[1:], duration=120, loop=0)
+    p4.locator(".mode", has_text="Photos").first.click(); p4.wait_for_selector("text=Aucune photo sur le Core2"); controler(p4, "photos-vide", vp)
+    p4.set_input_files("#choix-photo-core2", f"{OUT}/essai-photo.jpg"); p4.wait_for_selector("text=Photo prête"); verifie(p4.locator("canvas.apercu").count() == 1, "Photos : aperçu absent"); controler(p4, "photos-apercu", vp)
+    p4.get_by_role("button", name="Pop art").first.click() if p4.get_by_role("button", name="Pop art").count() else None
+    p4.fill("input[aria-label='Nom de la photo']", "Ma Photo é1"); p4.get_by_role("button", name="Envoyer et ranger sur le Core2").click(); p4.wait_for_selector("text=est rangée sur le Core2")
+    verifie(list(core["fichiers"]["photo"]) == ["ma-photo-e1"], f"Photos : nom sur le Core2 {list(core['fichiers']['photo'])}"); png = core["fichiers"]["photo"]["ma-photo-e1"]; verifie(png[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", png[16:24]) == (32, 32), "Photos : le fichier rangé n'est pas un PNG 32×32")
+    verifie(p4.locator(".rang", has_text="ma-photo-e1").count() == 1, "Photos : absente de la liste"); controler(p4, "photos-liste", vp)
+    p4.get_by_role("button", name="Afficher ma-photo-e1").click(); p4.wait_for_timeout(300); verifie("afficher:photo:ma-photo-e1" in core["appels"], f"Photos : afficher non appelé {core['appels']}")
+    p4.set_input_files("#choix-photo-core2", f"{OUT}/essai-photo.jpg"); p4.wait_for_timeout(500); p4.fill("input[aria-label='Nom de la photo']", "deux"); p4.get_by_role("button", name="Envoyer et ranger sur le Core2").click(); p4.wait_for_selector("text=2 photos sur le Core2")
+    n_aff = len([a for a in core["appels"] if a.startswith("afficher:photo")]); p4.select_option("select[aria-label='Temps entre deux photos']", "3"); p4.get_by_role("button", name="Lancer le diaporama").click(); p4.wait_for_timeout(4500); p4.get_by_role("button", name="Arrêter le diaporama").click()
+    aff = [a for a in core["appels"] if a.startswith("afficher:photo")][n_aff:]; verifie(len(aff) >= 2 and len(set(aff)) == 2, f"Diaporama : {aff}")
+    p4.get_by_role("button", name="Supprimer deux").click(); p4.locator(".fenetre__pied").get_by_role("button", name="Supprimer").click(); p4.wait_for_selector("text=1 photo sur le Core2"); verifie("deux" not in core["fichiers"]["photo"], "Photos : suppression non faite"); controler(p4, "photos-supprime", vp)
+    p4.go_back(); p4.wait_for_timeout(300)
+    p4.locator(".mode", has_text="GIF").first.click(); p4.wait_for_selector("text=Aucun GIF sur le Core2"); p4.set_input_files("#choix-gif-core2", f"{OUT}/essai.gif"); p4.wait_for_selector("text=GIF prêt : 3 images"); controler(p4, "gif-apercu", vp)
+    p4.get_by_role("button", name="Envoyer et ranger sur le Core2").click(); p4.wait_for_selector("text=est rangé sur le Core2"); gif = core["fichiers"]["gif"]["essai"]
+    ig = Image.open(io.BytesIO(gif)); verifie(gif[:3] == b"GIF" and ig.size == (32, 32) and ig.n_frames == 3, f"GIF : fichier rangé {ig.size} {ig.n_frames} images"); ig.seek(0); verifie(ig.convert("RGB").getpixel((16, 16))[0] > 200, "GIF : couleur de la 1re image fausse")
+    p4.get_by_role("button", name="Afficher essai").click(); p4.wait_for_timeout(300); verifie("afficher:gif:essai" in core["appels"], "GIF : afficher non appelé"); controler(p4, "gif-liste", vp)
+    p4.get_by_role("button", name="Supprimer essai").click(); p4.locator(".fenetre__pied").get_by_role("button", name="Supprimer").click(); p4.wait_for_selector("text=Aucun GIF sur le Core2"); p4.go_back(); p4.wait_for_timeout(300)
+    p4.locator(".mode", has_text="Comportement").first.click(); p4.wait_for_selector("text=Réglages lus sur le Core2"); controler(p4, "comportement", vp)
+    verifie(p4.input_value("select[aria-label=\"Ce que l'écran montre par défaut\"]") == "horloge" and p4.is_checked("input[aria-label='Repas']"), "Comportement : valeurs du Core2 non reprises")
+    p4.fill("input[aria-label=\"Changer d'affichage toutes les\"]", "45"); p4.locator("input[aria-label=\"Changer d'affichage toutes les\"]").dispatch_event("change")
+    p4.uncheck("input[aria-label='Repas']"); p4.select_option("select[aria-label=\"Ce que l'écran montre par défaut\"]", "photo"); p4.locator("input[aria-label='Luminosité de nuit']").fill("15")
+    p4.get_by_role("button", name="Enregistrer sur le Core2").click(); p4.wait_for_selector("text=Réglages enregistrés"); r = core["regles"]
+    verifie(r["rotation_s"] == 45 and r["affichage_defaut"] == "photo" and r["reactions"]["repas"] is False and r["reactions"]["jeu"] is True and r["lum_nuit"] == 15 and r["nuit_debut"] == "22:00", f"Comportement : règles écrites {r}")
     p4.go_back(); p4.wait_for_timeout(200)
-    # c) rendre au Core2
-    p4.get_by_role("button", name="Connexion à l'écran").click(); p4.wait_for_timeout(300); p4.get_by_role("button", name="Rendre au Core2").click(); attend_puce(p4, "Relié par le Core2")
-    verifie(core["appels"][-1:] == ["reprendre"] and p4.evaluate("window.__panel.deconnecte") >= 1, f"Rendre au Core2 : reprendre / déconnexion Bluetooth non faits ({core['appels']})")
-    # d) échec du direct : le Core2 reprend l'écran, message clair
-    p4.evaluate("window.__panel.echecConnexion = true"); p4.get_by_role("button", name="Prendre l'écran").click(); p4.wait_for_function("document.querySelector('.corps').innerText.includes('Le Core2 a repris l')", timeout=30000)
-    verifie(core["appels"][-1:] == ["reprendre"], f"Échec direct : le Core2 n'a pas repris l'écran ({core['appels']})"); attend_puce(p4, "Relié par le Core2", 15000); controler(p4, "core2-echec-direct", vp)
+
     # e) déconnecter, puis oublier
+    p4.get_by_role("button", name="Connexion à l'écran").click(); p4.wait_for_timeout(300)
     p4.get_by_role("button", name="Déconnecter").click(); attend_puce(p4, "Pas relié", 5000); p4.get_by_role("button", name="Oublier cet écran").click(); p4.wait_for_timeout(300)
     verifie("Écran oublié" in p4.inner_text(".corps") and json.loads(p4.evaluate("localStorage.getItem('led.reglages')")).get("core2Ip") == "", "Oublier : adresse du Core2 non effacée"); c4.close()
-    # f) ancien Core2 (sans « pris_par », sans liberer) : message clair, rien ne casse
-    core.update({"ancien": True, "appels": []}); core["etat"].update({"connecte": True, "pris_par": "core2"})
+    # f) ancien Core2 : rgb refusé -> PNG ; routes absentes -> « mets à jour le Core2 »
+    core.update({"ancien": True, "sansrgb": True, "appels": [], "posts": [], "posts_hotes": []}); core["etat"].update({"connecte": True, "pris_par": "core2"})
     c5, p5 = neuf(); p5.wait_for_function("document.querySelector('.corps').innerText.includes('Core2 : trouvé')", timeout=40000); p5.get_by_role("button", name="Connecter mon écran").click(); attend_puce(p5, "Relié par le Core2")
-    p5.get_by_role("button", name="Prendre l'écran").click(); p5.wait_for_function("document.querySelector('.corps').innerText.includes('trop ancien')", timeout=15000); attend_puce(p5, "Relié par le Core2", 5000); verifie(p5.evaluate("window.__panel.connects") == 0, "Ancien Core2 : une connexion Bluetooth a été tentée"); c5.close()
+    p5.go_back(); p5.wait_for_timeout(300); p5.locator(".mode", has_text="Texte").first.click(); p5.fill("textarea", "Vieux"); p5.get_by_role("button", name="Afficher sur l'écran").click(); p5.wait_for_timeout(1500)
+    verifie(len(core["posts"]) == 1 and core["posts"][0][:4] == b"\x89PNG", "Ancien Core2 : repli sur le PNG absent"); p5.go_back(); p5.wait_for_timeout(300)
+    p5.locator(".mode", has_text="Photos").first.click(); p5.wait_for_selector("text=mets à jour le Core2"); p5.go_back(); p5.locator(".mode", has_text="Comportement").first.click(); p5.wait_for_selector("text=mets à jour le Core2"); controler(p5, "ancien-core2", vp); c5.close()
+    core.update({"sansrgb": False})
     # g) Core2 introuvable : l'écran est relié en direct, sinon message clair
     core.update({"present": False, "ancien": False, "ip": None}); c6, p6 = neuf(); p6.wait_for_function("document.querySelector('.corps').innerText.includes('Core2 introuvable')", timeout=40000)
-    p6.evaluate("window.__panel.ecranTrouve = false"); p6.get_by_role("button", name="Connecter mon écran").click(); p6.wait_for_function("document.querySelector('.corps').innerText.includes('Recherche')===false && document.querySelector('.corps').innerText.includes('Core2 introuvable') && document.querySelector('.corps').innerText.includes('aucun')", timeout=30000)
+    p6.get_by_role("button", name="Connecter mon écran").click(); p6.wait_for_function("document.querySelector('.corps').innerText.includes('Secours')", timeout=30000); verifie(p6.evaluate("window.__panel.scans") == 0 and p6.evaluate("window.__panel.init") == 0, "Core2 introuvable : le Bluetooth ne doit JAMAIS être utilisé sans le secours")
     verifie(p6.locator(".puce").inner_text() == "Pas relié", "Rien trouvé : le bandeau doit dire « Pas relié »"); controler(p6, "rien-trouve", vp)
     p6.go_back(); p6.wait_for_timeout(300); p6.locator(".mode", has_text="Texte").first.click(); p6.get_by_role("button", name="Afficher sur l'écran").click(); p6.wait_for_selector(".avis.is-on"); verifie("Écran non relié" in p6.inner_text(".avis"), "Envoi sans liaison : message clair absent"); c6.close()
-    rapport.append(f"{vp} : liaison Core2 (balayage, relais, prendre/rendre, échec, ancien Core2, introuvable) : appels du Core2 {core['appels']}, sondes /api/test {core['sondes']}")
+    rapport.append(f"{vp} : liaison Core2 seule (balayage, relais rgb, photos, GIF, diaporama, comportement, ancien Core2, introuvable sans Bluetooth) : appels du Core2 {core['appels']}, sondes /api/test {core['sondes']}")
     b.close()
 
 with sync_playwright() as p:

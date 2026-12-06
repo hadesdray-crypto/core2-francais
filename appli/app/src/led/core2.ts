@@ -99,3 +99,45 @@ export async function reprendre(): Promise<void> {
   const j = (await r.json().catch(() => ({}))) as { ok?: boolean; erreur?: string };
   if (!r.ok || j.ok === false) throw new Error(j.erreur || "le Core2 n'a pas repris l'écran");
 }
+
+// ------------------------------------------------------------------ images en direct (rgb brut, sinon PNG)
+let rgbRefuse = false;
+/** Envoie une image 32×32 : 3072 octets bruts sur /api/led/rgb ; si ce Core2 ne le sait pas, le PNG sur /api/led/png. */
+export async function envoyerImage(rgb: Uint8ClampedArray, png: () => Promise<Uint8Array>): Promise<void> {
+  if (!rgbRefuse) {
+    try {
+      const r = await requete("/api/led/rgb", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: new Uint8Array(rgb) as BodyInit }, 10000);
+      const j = (await r.json().catch(() => ({}))) as { ok?: boolean };
+      if (r.ok && j.ok !== false) return;
+      rgbRefuse = true;
+    } catch (e) { if (hoteBon === null) throw e; rgbRefuse = true; }
+  }
+  await envoyerPng(await png());
+}
+
+// ------------------------------------------------------------------ photos, GIF et comportement rangés sur le Core2
+export type TypeFichier = "photo" | "gif";
+export type Fichier = { nom: string; taille: number };
+export class CoreAncien extends Error { constructor() { super("Ce Core2 ne connaît pas encore cette fonction : mets à jour le Core2."); } }
+async function jsonCore(chemin: string, init?: RequestInit, ms = 8000): Promise<Record<string, unknown>> {
+  const r = await requete(chemin, init, ms);
+  if (r.status === 404 || r.status === 405) throw new CoreAncien();
+  const j = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!r.ok || j.ok === false) throw new Error(typeof j.erreur === "string" && j.erreur ? j.erreur : "Le Core2 a refusé (" + r.status + ")");
+  return j;
+}
+export const nomSur = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24) || "sans-nom";
+const q = (t: TypeFichier, nom?: string) => "?type=" + t + (nom !== undefined ? "&nom=" + encodeURIComponent(nom) : "");
+export async function listerFichiers(t: TypeFichier): Promise<Fichier[]> {
+  const j = await jsonCore("/api/led/fichiers" + q(t)); const l = Array.isArray(j.fichiers) ? j.fichiers : [];
+  return l.map((f) => ({ nom: String((f as Fichier).nom), taille: Number((f as Fichier).taille) || 0 }));
+}
+export async function envoyerFichier(t: TypeFichier, nom: string, octets: Uint8Array, mime: string): Promise<void> {
+  const f = new FormData(); f.append("fichier", new Blob([octets as BlobPart], { type: mime }), nom + (t === "gif" ? ".gif" : ".png"));
+  await jsonCore("/api/led/fichier" + q(t, nom), { method: "POST", body: f }, 20000);
+}
+export const afficherFichier = async (t: TypeFichier, nom: string) => { await jsonCore("/api/led/afficher" + q(t, nom)); };
+export const supprimerFichier = async (t: TypeFichier, nom: string) => { await jsonCore("/api/led/supprimer" + q(t, nom)); };
+export type Regles = Record<string, unknown> & { reactions?: Record<string, boolean> };
+export async function lireRegles(): Promise<Regles> { const j = await jsonCore("/api/led/regles"); const { ok: _ok, ...r } = j; void _ok; return r as Regles; }
+export async function ecrireRegles(r: Regles): Promise<void> { await jsonCore("/api/led/regles", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(r) }); }

@@ -99,7 +99,7 @@ async function essaiCore2(): Promise<"core2" | "libre" | false> {
   if (!(await chercherCore2())) return false;
   let s = await lireCore2(); if (!s) return false;
   if (s.connecte && core2.prisPar(s) !== "telephone") return prendreModeCore2(s);
-  if (core2.prisPar(s) === "telephone") return "libre";
+  if (core2.prisPar(s) === "telephone") { core2.reprendre().catch(() => {}); } // reste d'une ancienne version : le Core2 garde l'écran
   maj({ message: "Core2 trouvé : il cherche l'écran…" }); core2.commande({ chercher: true }).catch(() => {});
   for (let i = 0; i < 8; i++) { await attendre(1500); s = await lireCore2(); if (!s) return false; if (s.connecte) return prendreModeCore2(s); }
   return "libre";
@@ -111,7 +111,7 @@ function prendreModeCore2(s: core2.EtatCore2): "core2" {
 /** Connecte l'écran en cascade selon le réglage « Liaison » : Core2 d'abord (s'il est trouvé), sinon Bluetooth direct. Retourne vrai si la liaison marche. */
 export async function connecter(opt: { ecran?: ble.EcranTrouve; liaison?: "auto" | "bluetooth" | "core2"; silencieux?: boolean } = {}): Promise<boolean> {
   if (etatCourant.occupe) return false;
-  const pref = opt.liaison ?? reglages().liaison; voulu = true; coupureVolontaire = false;
+  const pref = opt.liaison ?? (reglages().secoursDirect ? "auto" : "core2"); voulu = true; coupureVolontaire = false;
   maj({ occupe: true });
   let ok = false;
   try {
@@ -119,12 +119,9 @@ export async function connecter(opt: { ecran?: ble.EcranTrouve; liaison?: "auto"
       const c = await essaiCore2();
       if (c === "core2") ok = true;
       else if (pref === "core2") { if (c === "libre") maj({ message: "Le Core2 est trouvé mais il ne voit pas l'écran. Vérifie que l'écran est allumé et proche du Core2." }); }
-      else if (c === "libre") { // le Core2 ne tient pas l'écran : on le lui fait lâcher pour de bon, puis on se connecte en direct
-        if (core2.prisPar((await lireCore2()) ?? {}) !== "telephone") { try { await core2.liberer(); await attendre(1500); } catch { /* ancien Core2 : on essaie quand même */ } }
-        ok = await essaiBle();
-        if (ok) liberee = true; else { core2.reprendre().catch(() => {}); maj({ message: "Le Core2 ne voit pas l'écran et la connexion en direct échoue non plus. " + etatCourant.message }); }
-      }
+      else if (c === "libre") maj({ message: "Le Core2 est trouvé mais il ne voit pas l'écran. Vérifie que l'écran est allumé et proche du Core2." });
     }
+    if (!ok && pref === "core2" && !etatCourant.core2.trouve) maj({ message: etatCourant.message + " Le Bluetooth direct est un secours : il se règle dans Réglages (« Secours Bluetooth »)." });
     if (!ok && (!!opt.ecran || pref === "bluetooth" || (pref === "auto" && !etatCourant.core2.trouve))) { const m = etatCourant.message; ok = await essaiBle(opt.ecran); if (!ok && pref === "auto" && m) maj({ message: m + " " + etatCourant.message }); if (ok) liberee = false; }
   } catch (e) { maj({ message: "Connexion impossible : " + erreurTexte(e) }); }
   maj({ occupe: false });
@@ -259,7 +256,7 @@ async function lancerBoucle() {
       if (emp === dernierEnvoye) continue; // identique : on ne renvoie pas
       try {
         const png = await encoderPng(aEnvoyer);
-        if (etatCourant.mode === "bluetooth") await session!.envoyerPng(png); else await core2.envoyerPng(png);
+        if (etatCourant.mode === "bluetooth") await session!.envoyerPng(png); else await core2.envoyerImage(aEnvoyer, async () => png);
         dernierEnvoye = emp; echecs = 0;
       } catch (e) {
         echecs++; if (!enAttente) enAttente = img;

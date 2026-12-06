@@ -50,9 +50,20 @@ await test("Core2 : sonder reconnaît un Core2 (version + secondesDepuisDemarrag
     const b = await M.C2.balayer("1.2.3"); assert.equal(b.hote, "1.2.3.4"); assert.equal(await M.C2.balayer("8.8.8"), null);
   } finally { globalThis.fetch = vrai; }
 });
-await test("mise à jour 1.5 : liste des changements en place, en français, sans emoji", async () => {
+await test("Core2 : noms de fichiers sûrs (sans accent ni espace, 24 signes)", () => {
+  assert.equal(M.C2.nomSur("Ma Photo é1"), "ma-photo-e1"); assert.equal(M.C2.nomSur("  "), "sans-nom"); assert.ok(M.C2.nomSur("x".repeat(60)).length <= 24);
+});
+await test("Core2 : image brute sur /api/led/rgb, repli PNG si refusée, puis PNG d'emblée", async () => {
+  const vrai = globalThis.fetch, appels = [];
+  try {
+    globalThis.fetch = async (u, i) => { appels.push(String(u).replace(/^http:\/\/[^/]+/, "")); return String(u).endsWith("/api/led/rgb") ? { ok: false, status: 400, json: async () => ({ ok: false }) } : { ok: true, status: 200, json: async () => ({ ok: true }) }; };
+    await M.C2.envoyerImage(new Uint8ClampedArray(3072), async () => new Uint8Array([1, 2, 3])); assert.deepEqual(appels, ["/api/led/rgb", "/api/led/png"]);
+    appels.length = 0; await M.C2.envoyerImage(new Uint8ClampedArray(3072), async () => new Uint8Array([1])); assert.deepEqual(appels, ["/api/led/png"]);
+  } finally { globalThis.fetch = vrai; }
+});
+await test("mise à jour 1.6 : liste des changements en place, en français, sans emoji", async () => {
   const { readFileSync } = await import("node:fs"); const j = JSON.parse(readFileSync(`${ROOT}/app/src/nouveautes.json`, "utf8"));
-  assert.equal(j[0].version, 5); assert.ok(/Connexion/.test(j[0].titre)); assert.ok(j[0].points.length >= 5); assert.equal(j[1].version, 4);
+  assert.equal(j[0].version, 6); assert.ok(/Core2/.test(j[0].titre)); assert.ok(j[0].points.length >= 5); assert.equal(j[1].version, 5);
   assert.ok(!/\p{Extended_Pictographic}/u.test(JSON.stringify(j[0])), "emoji interdit");
 });
 await test("poignée de main : octets exacts", () => { assert.equal(hex(M.POIGNEE_1), "080001800e063200"); assert.equal(hex(M.POIGNEE_2), "04000580"); });

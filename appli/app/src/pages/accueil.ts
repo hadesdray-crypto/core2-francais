@@ -14,6 +14,9 @@ import { ecranLettrages } from "./lettrage";
 import { ecranImage } from "./image";
 import { ecranLuminosite } from "./luminosite";
 import { ecranMajModal, ecranMises } from "./majui";
+import { ecranPhotos } from "./photos";
+import { ecranGifs } from "./gifs";
+import { ecranComportement } from "./comportement";
 import { ecranReglages } from "./reglages";
 import { ecranTexte } from "./texte";
 
@@ -32,6 +35,9 @@ export function ecranAccueil(): Ecran {
       gros("Lettrages", "Créer ta propre écriture", () => ouvrir(ecranLettrages())),
       gros("Dessin", "Dessiner avec le doigt", () => ouvrir(ecranDessin())),
       gros("Image", "Une photo de la galerie", () => ouvrir(ecranImage())),
+      gros("Photos", "Rangées sur le Core2, diaporama", () => ouvrir(ecranPhotos())),
+      gros("GIF", "GIF rangés sur le Core2", () => ouvrir(ecranGifs())),
+      gros("Comportement", "Comment l'écran vit avec le Core2", () => ouvrir(ecranComportement())),
       gros("Horloge", "L'heure, une image par minute", () => ouvrir(ecranHorloge())),
       gros("Animations", "Feu, cœur, pluie, vague…", () => ouvrir(ecranAnimations())),
       gros("Compagnon", "Le Core2 fait vivre l'écran", () => ouvrir(ecranCompagnon())),

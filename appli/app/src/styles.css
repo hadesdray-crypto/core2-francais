@@ -71,3 +71,4 @@ input[type=range]{width:100%}
 .bandeau{display:block;flex:0 0 auto;width:100%;max-width:100%;border-radius:0;border-width:0 0 2px 0;padding:8px 14px;font-size:16px;text-align:center}
 .signal{font-weight:700}.signal--fort{color:#2fe6a0}.signal--moyen{color:var(--or)}.signal--faible{color:#ff9a9a}
 .etat-ligne{margin:4px 0;font-size:15px;overflow-wrap:anywhere}
+.champ--case{display:flex;align-items:center;gap:12px;min-height:48px}.champ--case input{width:28px;height:28px;flex:0 0 auto}
