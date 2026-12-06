@@ -1,0 +1,108 @@
+=== 1-page.log ===
+
+added 3 packages in 810ms
+construit : dist/site et dist/apk
+-rw-r--r-- 1 runner runner 66836 Dec  6 10:15 web.zip
+
+dist/apk:
+total 204
+drwxr-xr-x 2 runner runner   4096 Dec  6 10:15 .
+drwxr-xr-x 4 runner runner   4096 Dec  6 10:15 ..
+-rw-r--r-- 1 runner runner    436 Dec  6 10:15 favicon.svg
+-rw-r--r-- 1 runner runner   1066 Dec  6 10:15 icon-192.png
+-rw-r--r-- 1 runner runner   2913 Dec  6 10:15 icon-512.png
+-rw-r--r-- 1 runner runner 175218 Dec  6 10:15 index.html
+-rw-r--r-- 1 runner runner    282 Dec  6 10:15 manifest.webmanifest
+-rw-r--r-- 1 runner runner   5246 Dec  6 10:15 nouveautes.json
+
+=== 2-android.log ===
+
+added 100 packages in 3s
+✔ Adding native android project in android in 20.58ms
+✔ add in 20.82ms
+✔ Copying web assets from apk to android/app/src/main/assets/public in 1.89ms
+✔ Creating capacitor.config.json in android/app/src/main/assets in 224.41μs
+✔ copy android in 7.18ms
+✔ Updating Android plugins in 629.47μs
+[info] Found 5 Capacitor plugins for android:
+       @capacitor-community/bluetooth-le@7.3.2
+       @capacitor/app@7.1.2
+       @capacitor/filesystem@7.1.9
+       @capacitor/share@7.0.4
+       @capgo/capacitor-updater@7.53.0
+✔ update android in 14.43ms
+✔ Syncing Gradle in 121.69μs
+[success] android platform added!
+Follow the Developer Workflow guide to get building:
+https://capacitorjs.com/docs/basics/workflow
+Defaulting to user installation because normal site-packages is not writeable
+Collecting pillow
+  Downloading pillow-13.0.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl.metadata (9.1 kB)
+Downloading pillow-13.0.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl (7.1 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 7.1/7.1 MB 110.8 MB/s eta 0:00:00
+Installing collected packages: pillow
+Successfully installed pillow-13.0.0
+permissions, icône et écran de démarrage en place
+✔ Copying web assets from apk to android/app/src/main/assets/public in 3.05ms
+✔ Creating capacitor.config.json in android/app/src/main/assets in 344.54μs
+✔ copy android in 7.92ms
+✔ Updating Android plugins in 611.04μs
+[info] Found 5 Capacitor plugins for android:
+       @capacitor-community/bluetooth-le@7.3.2
+       @capacitor/app@7.1.2
+       @capacitor/filesystem@7.1.9
+       @capacitor/share@7.0.4
+       @capgo/capacitor-updater@7.53.0
+✔ update android in 18.24ms
+[info] Sync finished in 0.038s
+Modules inclus :
+[
+	{
+		"pkg": "@capacitor-community/bluetooth-le",
+		"classpath": "com.capacitorjs.community.plugins.bluetoothle.BluetoothLe"
+	},
+	{
+		"pkg": "@capacitor/app",
+		"classpath": "com.capacitorjs.plugins.app.AppPlugin"
+	},
+	{
+		"pkg": "@capacitor/filesystem",
+		"classpath": "com.capacitorjs.plugins.filesystem.FilesystemPlugin"
+	},
+	{
+		"pkg": "@capacitor/share",
+		"classpath": "com.capacitorjs.plugins.share.SharePlugin"
+	},
+	{
+		"pkg": "@capgo/capacitor-updater",
+		"classpath": "ee.forgr.capacitor_updater.CapacitorUpdaterPlugin"
+	}
+]
+
+=== 3-gradle.log ===
+Downloading https://services.gradle.org/distributions/gradle-8.11.1-all.zip
+.....................10%......................20%......................30%......................40%......................50%......................60%......................70%......................80%......................90%......................100%
+Note: Some input files use unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+
+=== 4-signature.log ===
+Clés de signature absentes : clé d'essai fixe
+V3.0 Signer: certificate DN: CN=Essai Vision chauve-souris
+V3.0 Signer: certificate SHA-256 digest: 9d994471b4395d44068adc09ae17eaf942cba1f866470c238ae9d3d082eae414
+V3.0 Signer: certificate SHA-1 digest: 7e146470ab9a096681ba17433a29b45aafbd18e0
+V3.0 Signer: certificate MD5 digest: 02bc79b1e72b9f62d6e87dae5752603a
+-rw-r--r-- 1 runner runner 4437415 Dec  6 10:16 ecran-led.apk
+
+=== 5-publication.log ===
+publié (essai 1) : version 6
+total 4424
+drwxr-xr-x 2 runner runner    4096 Dec  6 10:16 .
+drwx------ 5 runner runner    4096 Dec  6 10:16 ..
+-rw-r--r-- 1 runner runner     105 Dec  6 10:16 derniere.json
+-rw-r--r-- 1 runner runner 4437415 Dec  6 10:16 ecran-led.apk
+-rw-r--r-- 1 runner runner    5246 Dec  6 10:16 nouveautes.json
+-rw-r--r-- 1 runner runner   66836 Dec  6 10:16 web-6.zip
+{"version":6,"sha256":"00967ab242c52809095bddb6c807d9e7b3cd09dcc31e25e2132c87bd9f8be735","taille":66836}
+

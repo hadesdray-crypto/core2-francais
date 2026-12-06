@@ -1,0 +1,7 @@
+Écran LED : construction n°6 (exécution 47637421643)
+Résultat de la tâche : success
+Sun Dec  6 10:16:55 UTC 2026
+
+-rw-r--r-- 1 runner runner 4437415 Dec  6 10:16 /home/runner/work/core2-francais/core2-francais/appli/ecran-led.apk
+-rw-r--r-- 1 runner runner   66836 Dec  6 10:15 /home/runner/work/core2-francais/core2-francais/appli/web.zip
+APK non signé présent
