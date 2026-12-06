@@ -215,7 +215,7 @@ inline void rendreMot(const char* t, uint32_t col) { effacer(0); texteCentre(12,
 // ---------------------------------------------------------------- compagnon : petit corbeau
 // humeurs : mêmes numéros que l'énumération Attitude du programme ; réactions : EVL_*
 enum { HU_NORMALE = 0, HU_CONTENT, HU_TRISTE, HU_PEUR, HU_SOMMEIL, HU_SURPRIS, HU_FROID, HU_CHAUD, HU_AFFAME, HU_ECOUTE, HU_ETOURDI, HU_PLUIE, HU_ENERVE };
-enum { EVL_AUCUN = 0, EVL_NOURRI, EVL_CARESSE, EVL_SECOUSSE, EVL_BRUIT, EVL_COLERE, EVL_VICTOIRE };
+enum { EVL_AUCUN = 0, EVL_NOURRI, EVL_CARESSE, EVL_SECOUSSE, EVL_BRUIT, EVL_COLERE, EVL_VICTOIRE, EVL_BRANCHE };
 #if AVEC_CORBEAU
 inline void rendreCorbeau(int hum, uint32_t ms, int ev) {
   effacer(0);
@@ -863,6 +863,95 @@ inline size_t trameBrute(const uint8_t* rvb, uint8_t* out, uint32_t taille = 102
   memcpy(out + 9, rvb, 3072); return 3081;
 }
 
+// ---------------------------------------------------------------- 3.1.81 : lecture d'un GIF animé (image par image, avec ses délais), redimensionné en 32 x 32
+// Tout est rendu avec des tampons fournis par l'appelant (en mémoire externe sur le Core2). gifInfo : taille du GIF ; gifDecode : nombre d'images (>= 1) ou un nombre négatif.
+inline bool gifInfo(const uint8_t* d, size_t n, int& w, int& h) {
+  if (n < 13 || memcmp(d, "GIF8", 4) != 0) return false;
+  w = d[6] | (d[7] << 8); h = d[8] | (d[9] << 8); return w > 0 && h > 0;
+}
+// frames : maxF x 3072 octets ; del : maxF délais en ms ; canvas : w*h*3 ; idx : w*h ; lzw : 16384 octets
+inline int gifDecode(const uint8_t* d, size_t n, int maxF, uint8_t* frames, uint16_t* del, uint8_t* canvas, uint8_t* idx, uint8_t* lzw) {
+  int W, H; if (!gifInfo(d, n, W, H)) return -1;
+  size_t p = 13; uint8_t gct[768]; int gctN = 0; const uint8_t fl = d[10];
+  if (fl & 0x80) { gctN = 1 << ((fl & 7) + 1); if (p + (size_t)gctN * 3 > n) return -1; memcpy(gct, d + p, (size_t)gctN * 3); p += (size_t)gctN * 3; }
+  memset(canvas, 0, (size_t)W * H * 3);
+  int nf = 0, disp = 0, transp = -1, dl = 10, pdisp = 0, pl = 0, pt = 0, pw = 0, ph = 0;
+  uint16_t* pre = (uint16_t*)lzw; uint8_t* suf = lzw + 8192; uint8_t* stk = lzw + 8192 + 4096;
+  while (p < n && nf < maxF) {
+    const uint8_t b = d[p++];
+    if (b == 0x3B) break;
+    if (b == 0x21) {
+      if (p >= n) break;
+      const uint8_t lab = d[p++];
+      if (lab == 0xF9 && p + 5 <= n && d[p] >= 4) { const uint8_t f = d[p + 1]; disp = (f >> 2) & 7; transp = (f & 1) ? d[p + 4] : -1; dl = d[p + 2] | (d[p + 3] << 8); }
+      while (p < n) { const uint8_t L = d[p++]; if (!L) break; p += L; }
+      continue;
+    }
+    if (b != 0x2C) break;
+    if (p + 9 > n) break;
+    const int il = d[p] | (d[p + 1] << 8), it = d[p + 2] | (d[p + 3] << 8), iw = d[p + 4] | (d[p + 5] << 8), ih = d[p + 6] | (d[p + 7] << 8); const uint8_t f = d[p + 8]; p += 9;
+    uint8_t lct[768]; const uint8_t* pal = gct; int palN = gctN;
+    if (f & 0x80) { palN = 1 << ((f & 7) + 1); if (p + (size_t)palN * 3 > n) break; memcpy(lct, d + p, (size_t)palN * 3); p += (size_t)palN * 3; pal = lct; }
+    if (p >= n) break;
+    const int mc = d[p++]; const long tot = (long)iw * ih;
+    if (mc < 2 || mc > 8 || tot <= 0 || tot > (long)W * H) break;
+    // LZW
+    const int clr = 1 << mc, eoi = clr + 1; int nxt = clr + 2, cs = mc + 1, mask = (1 << cs) - 1, old = -1, sp = 0; uint8_t first = 0;
+    uint32_t bits = 0; int nb = 0; long o = 0; size_t q = p; int blk = 0; bool fin = false;
+    memset(idx, 0, (size_t)tot);
+    while (o < tot && !fin) {
+      while (nb < cs) {
+        if (blk == 0) { if (q >= n) { fin = true; break; } blk = d[q++]; if (!blk) { fin = true; break; } }
+        if (q >= n) { fin = true; break; }
+        bits |= (uint32_t)d[q++] << nb; nb += 8; blk--;
+      }
+      if (fin) break;
+      const int code = (int)(bits & (uint32_t)mask); bits >>= cs; nb -= cs;
+      if (code == clr) { cs = mc + 1; mask = (1 << cs) - 1; nxt = clr + 2; old = -1; continue; }
+      if (code == eoi) break;
+      if (old == -1) { idx[o++] = (uint8_t)code; old = code; first = (uint8_t)code; continue; }
+      int c = code;
+      if (code >= nxt) { if (sp < 4095) stk[sp++] = first; c = old; }
+      while (c >= clr && sp < 4095) { stk[sp++] = suf[c]; c = pre[c]; }
+      first = (uint8_t)c; if (sp < 4095) stk[sp++] = first;
+      while (sp && o < tot) idx[o++] = stk[--sp];
+      sp = 0;
+      if (nxt < 4096) { pre[nxt] = (uint16_t)old; suf[nxt] = first; nxt++; if (nxt > mask && cs < 12) { cs++; mask = (1 << cs) - 1; } }
+      old = code;
+    }
+    { size_t q2 = p; while (q2 < n) { const uint8_t L = d[q2++]; if (!L) break; q2 += L; } p = q2; }
+    // composition sur le canevas complet (disposition de l'image précédente d'abord)
+    if (pdisp == 2 || pdisp == 3) for (int y = pt; y < pt + ph && y < H; y++) for (int x = pl; x < pl + pw && x < W; x++) { uint8_t* c = canvas + ((size_t)y * W + x) * 3; c[0] = c[1] = c[2] = 0; }
+    const bool inter = (f & 0x40) != 0;
+    for (int r = 0; r < ih; r++) {
+      int y = r;
+      if (inter) { const int h8 = (ih + 7) / 8, h4 = (ih + 3) / 8 + 0; (void)h4; const int a = h8, b2 = (ih + 3) / 8 + a, c2 = (ih + 1) / 4 + b2; if (r < a) y = r * 8; else if (r < b2) y = (r - a) * 8 + 4; else if (r < c2) y = (r - b2) * 4 + 2; else y = (r - c2) * 2 + 1; }
+      const int dy = it + y; if (dy < 0 || dy >= H) continue;
+      for (int x = 0; x < iw; x++) {
+        const int dx = il + x; if (dx < 0 || dx >= W) continue;
+        const int k = idx[(long)r * iw + x]; if (k == transp || k >= palN) continue;
+        uint8_t* c = canvas + ((size_t)dy * W + dx) * 3; c[0] = pal[k * 3]; c[1] = pal[k * 3 + 1]; c[2] = pal[k * 3 + 2];
+      }
+    }
+    // réduction en 32 x 32 (moyenne par boîte, image entière visible, centrée, fond noir)
+    uint8_t* fr = frames + (size_t)nf * 3072; memset(fr, 0, 3072);
+    const float sc = 32.0f / (W > H ? W : H); int dw = (int)(W * sc + 0.5f), dh = (int)(H * sc + 0.5f); if (dw < 1) dw = 1; if (dh < 1) dh = 1; if (dw > 32) dw = 32; if (dh > 32) dh = 32;
+    const int ox = (32 - dw) / 2, oy = (32 - dh) / 2;
+    for (int y = 0; y < dh; y++) {
+      int y0 = (int)((long)y * H / dh), y1 = (int)((long)(y + 1) * H / dh); if (y1 <= y0) y1 = y0 + 1;
+      for (int x = 0; x < dw; x++) {
+        int x0 = (int)((long)x * W / dw), x1 = (int)((long)(x + 1) * W / dw); if (x1 <= x0) x1 = x0 + 1;
+        uint32_t sr = 0, sg = 0, sb = 0, cnt = 0;
+        for (int yy = y0; yy < y1 && yy < H; yy++) for (int xx = x0; xx < x1 && xx < W; xx++) { const uint8_t* c = canvas + ((size_t)yy * W + xx) * 3; sr += c[0]; sg += c[1]; sb += c[2]; cnt++; }
+        if (cnt) { uint8_t* o2 = fr + ((oy + y) * 32 + ox + x) * 3; o2[0] = (uint8_t)(sr / cnt); o2[1] = (uint8_t)(sg / cnt); o2[2] = (uint8_t)(sb / cnt); }
+      }
+    }
+    int ms = dl * 10; if (dl <= 1) ms = 100; if (ms < 40) ms = 40; if (ms > 10000) ms = 10000; del[nf] = (uint16_t)ms;
+    nf++; pdisp = disp; pl = il; pt = it; pw = iw; ph = ih; disp = 0; transp = -1; dl = 10;
+  }
+  return nf > 0 ? nf : -2;
+}
+
 // ---------------------------------------------------------------- base64 (RFC 4648), espaces ignorés ; rend la taille ou -1
 inline int b64Decode(const char* s, size_t n, uint8_t* out, size_t max) {
   uint32_t acc = 0; int bits = 0; size_t o = 0, rempl = 0;
@@ -919,7 +1008,8 @@ inline void rendreSignal(int rssi) {
 inline void etoileLed(int x, int y, uint32_t c) { px(x, y, c); px(x - 1, y, c); px(x + 1, y, c); px(x, y - 1, c); px(x, y + 1, c); }
 inline void surcoucheEvenement(int ev, uint32_t ms) {      // par-dessus le personnage : colère (cadre rouge qui clignote), victoire (étoiles et BRAVO)
   const int seq = (int)((ms / 250u) & 1u);
-  if (ev == EVL_COLERE) { const uint32_t c = seq ? LED_RVB(255, 40, 20) : LED_RVB(160, 10, 10); for (int i = 0; i < 32; i++) { px(i, 0, c); px(i, 31, c); px(0, i, c); px(31, i, c); } texte(26, 2, "!", 1, LED_RVB(255, 230, 60)); }
+  if (ev == EVL_BRANCHE) { const uint32_t c = LED_RVB(255, 220, 60); for (int k = 0; k < 2; k++) { ligne(22 + k, 1, 15 + k, 10, c); ligne(15 + k, 10, 21 + k, 10, c); ligne(21 + k, 10, 13 + k, 20, c); } texteCentre(25, "CHARGE", 1, LED_RVB(120, 255, 150)); }
+  else if (ev == EVL_COLERE) { const uint32_t c = seq ? LED_RVB(255, 40, 20) : LED_RVB(160, 10, 10); for (int i = 0; i < 32; i++) { px(i, 0, c); px(i, 31, c); px(0, i, c); px(31, i, c); } texte(26, 2, "!", 1, LED_RVB(255, 230, 60)); }
   else if (ev == EVL_VICTOIRE) {
     static const int8_t E[5][2] = {{4, 4}, {27, 6}, {7, 26}, {25, 24}, {16, 3}};
     for (int i = 0; i < 5; i++) if (((int)(ms / 250u) + i) & 1) etoileLed(E[i][0], E[i][1], LED_RVB(255, 220, 60));
@@ -993,6 +1083,14 @@ inline volatile uint8_t methEnvoi = 0;         // 0 PNG compressé (comme le té
 inline volatile bool reMain = false;           // la tâche refait la poignée de main (changement de méthode)
 inline volatile bool listeConfirmee = false;
 inline volatile int lumVoulue = 60;            // 0..100
+// 3.1.81 : réglages de comportement (route /api/led/regles et page « Comportement »)
+inline uint8_t defautAff = 0;                  // affichage par défaut : 0 infos Core2, 1 horloge, 2 photo, 3 gif, 4 personnage, 5 diaporama
+inline uint8_t reactMasque = 31;               // réactions du Core2 : 1 repas, 2 jeu gagné, 4 colère, 8 branché, 16 message
+inline bool nuitFaible = false, nuitEteint = false, nuitActive = false, nuitCoupe = false, defautFait = false;
+inline uint8_t nuitDebut = 21, nuitFin = 7, lumNuit = 15; inline int lumJour = 60; inline uint16_t prioAppliS = 60;
+inline char phChoisie[48] = "", gifChoisi[48] = "";
+inline uint8_t mediaType = 0; inline int mediaN = 0, mediaSel = 0; inline char mediaNom[60][48]; inline char mediaMsg[72] = ""; inline uint32_t mediaMsgFin = 0;
+void mediaLister(int type); const char* mediaAfficher(int type, const char* nom, bool retenir); bool mediaSupprimer(int type, const char* nom); void mediaDiaporama(int type); void mediaTick(uint32_t m); void mediaDefaut(int kind);
 inline volatile bool lumAEnvoyer = false;
 inline char nomEcran[24] = "", adrEcran[20] = "", erreurTxt[80] = "";
 inline volatile uint8_t typeAdr = 0;
@@ -1736,13 +1834,15 @@ inline void fixerQualite(int q) {
 }
 inline const char* const NOMS_NIVEAUX[4] = {"Haute", "Moyenne", "Basse", "Secours"};
 inline void fixerMethode(int m) { methEnvoi = (uint8_t)(((m % 3) + 3) % 3); prefs.putUChar("ledme", methEnvoi); renvoyer = true; crcDepose = 0; reMain = true; }
-inline void fixerLum(int v) { if (v < 0) v = 0; if (v > 100) v = 100; lumVoulue = v; lumAEnvoyer = true; sauveLe = millis() + 2000; if (!sauveLe) sauveLe = 1; }
-inline void evenement(int e) { evType = e; evFin = millis() + 3000; if (mode == MO_COMPAGNON || mode == MO_INFOS) rafraichir = true; }
+inline void fixerLum(int v) { if (v < 0) v = 0; if (v > 100) v = 100; lumJour = v; lumVoulue = (nuitFaible && nuitActive) ? (int)lumNuit : v; lumAEnvoyer = true; sauveLe = millis() + 2000; if (!sauveLe) sauveLe = 1; }
+inline void evenement(int e) {
+  if ((e == EVL_NOURRI && !(reactMasque & 1)) || (e == EVL_VICTOIRE && !(reactMasque & 2)) || (e == EVL_COLERE && !(reactMasque & 4)) || (e == EVL_BRANCHE && !(reactMasque & 8))) return;      // 3.1.81 : réactions coupées dans « Comportement »
+  evType = e; evFin = millis() + 3000; if (mode == MO_COMPAGNON || mode == MO_INFOS) rafraichir = true; }
 // 3.1.76 : dernier jeu joué (page Score de l'écran LED) ; jeu gagné : réaction tout de suite
 inline int dernierJeu = -1, dernierScore = 0;
 inline void noterScore(int jeu, int score, bool gagne) { dernierJeu = jeu; dernierScore = score; rafraichir = true; if (gagne) evenement(EVL_VICTOIRE); }
 // 3.1.76 : un envoi de l'appli (Wi-Fi) prend la main 60 s ; si les Infos Core2 étaient affichées, elles reviennent ensuite
-inline void appliPrend(bool etaitInfos) { retourInfos = etaitInfos || retourInfos; prioAppliFin = millis() + 60000UL; if (!prioAppliFin) prioAppliFin = 1; }
+inline void appliPrend(bool etaitInfos) { retourInfos = etaitInfos || retourInfos; prioAppliFin = millis() + (uint32_t)prioAppliS * 1000UL; if (!prioAppliFin) prioAppliFin = 1; }
 inline int humeurActuelle() {
   int a = (int)P.attitude; if (a < 0 || a > 12) a = 0;
   if (a == HU_NORMALE && P.energie < 12) return HU_SOMMEIL;
@@ -1758,6 +1858,9 @@ inline void depuisApercu() {      // l'aperçu 32x32 (où l'on vient de dessiner
   }
   recuValide = true;
 }
+// 3.1.81 : GIF animé en cours (images en mémoire externe) et diaporama de la carte SD
+inline uint8_t* gifF = nullptr; inline uint16_t gifDel[120]; inline int gifN = 0, gifI = 0; inline uint32_t gifProchain = 0; inline bool gifActif = false;
+inline bool ssActif = false; inline uint8_t ssType = 0; inline int ssIdx = 0; inline uint32_t ssProchain = 0;      // diaporama de photos ou de GIF de la carte SD
 inline const char* afficherPng(const uint8_t* d, size_t n) {
   if (n < 33 || memcmp(d, "\x89PNG\r\n\x1a\n", 8) != 0) return "Ce n'est pas un PNG";
   uint32_t w = ((uint32_t)d[16] << 24) | ((uint32_t)d[17] << 16) | ((uint32_t)d[18] << 8) | d[19];
@@ -1766,12 +1869,57 @@ inline const char* afficherPng(const uint8_t* d, size_t n) {
   if (!preparer() || !apercu) return "Mémoire insuffisante";
   apercu->fillScreen(0);
   if (!apercu->drawPng(d, (uint32_t)n, 0, 0)) return "PNG illisible";
-  depuisApercu(); activer(); fixerMode(MO_IMAGE); return nullptr;
+  gifActif = false; ssActif = false; depuisApercu(); activer(); fixerMode(MO_IMAGE); return nullptr;
+}
+// ---- 3.1.81 : photos (png, jpg, bmp de n'importe quelle taille, réduites en 32 x 32) et GIF animés (lus image par image, avec leurs délais)
+inline bool dimsImage(const uint8_t* d, size_t n, int& w, int& h, int& typ) {
+  if (n > 24 && !memcmp(d, "\x89PNG", 4)) { w = (int)(((uint32_t)d[16] << 24) | ((uint32_t)d[17] << 16) | ((uint32_t)d[18] << 8) | d[19]); h = (int)(((uint32_t)d[20] << 24) | ((uint32_t)d[21] << 16) | ((uint32_t)d[22] << 8) | d[23]); typ = 0; return true; }
+  if (n > 26 && d[0] == 'B' && d[1] == 'M') { w = (int)(d[18] | (d[19] << 8) | (d[20] << 16) | ((uint32_t)d[21] << 24)); h = (int)(d[22] | (d[23] << 8) | (d[24] << 16) | ((uint32_t)d[25] << 24)); if (h < 0) h = -h; typ = 2; return true; }
+  if (n > 4 && d[0] == 0xFF && d[1] == 0xD8) {
+    size_t i = 2;
+    while (i + 9 < n) {
+      if (d[i] != 0xFF) { i++; continue; }
+      const uint8_t m = d[i + 1];
+      if (m == 0xFF) { i++; continue; }
+      if (m == 0xD8 || m == 0x01 || (m >= 0xD0 && m <= 0xD7)) { i += 2; continue; }
+      const int L = (d[i + 2] << 8) | d[i + 3];
+      if (m >= 0xC0 && m <= 0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC) { h = (d[i + 5] << 8) | d[i + 6]; w = (d[i + 7] << 8) | d[i + 8]; typ = 1; return true; }
+      i += 2 + (size_t)L;
+    }
+  }
+  return false;
+}
+inline const char* afficherPhoto(const uint8_t* d, size_t n) {
+  int w = 0, h = 0, typ = 0;
+  if (!dimsImage(d, n, w, h, typ)) return "format non reconnu (png, jpg ou bmp)";
+  if (w <= 0 || h <= 0 || w > 9000 || h > 9000) return "dimensions invalides";
+  if (!preparer() || !apercu) return "mémoire insuffisante";
+  float sc = 32.0f / (float)w; const float sh = 32.0f / (float)h; if (sh < sc) sc = sh;
+  const int ox = (int)((32.0f - (float)w * sc) / 2.0f), oy = (int)((32.0f - (float)h * sc) / 2.0f);
+  apercu->fillScreen(0);
+  const bool ok = typ == 0 ? apercu->drawPng(d, (uint32_t)n, ox, oy, 0, 0, 0, 0, sc, sc) : (typ == 1 ? apercu->drawJpg(d, (uint32_t)n, ox, oy, 0, 0, 0, 0, sc, sc) : apercu->drawBmp(d, (uint32_t)n, ox, oy, 0, 0, 0, 0, sc, sc));
+  if (!ok) return "image illisible ou trop grande pour la mémoire";
+  gifActif = false; depuisApercu(); activer(); fixerMode(MO_IMAGE); return nullptr;
+}
+inline const char* afficherGif(const uint8_t* d, size_t n) {
+  int W = 0, H = 0; if (!gifInfo(d, n, W, H)) return "ce n'est pas un GIF";
+  if ((long)W * H > 160000L) return "GIF trop grand (400 x 400 au plus) : réduis-le";
+  if (!preparer()) return "mémoire insuffisante";
+  const int maxF = 120;
+  uint8_t* fr = (uint8_t*)heap_caps_malloc((size_t)maxF * 3072, MALLOC_CAP_SPIRAM); uint8_t* cv2 = (uint8_t*)heap_caps_malloc((size_t)W * H * 3, MALLOC_CAP_SPIRAM);
+  uint8_t* ix = (uint8_t*)heap_caps_malloc((size_t)W * H, MALLOC_CAP_SPIRAM); uint8_t* lz = (uint8_t*)heap_caps_malloc(16384, MALLOC_CAP_SPIRAM);
+  if (!fr || !cv2 || !ix || !lz) { if (fr) heap_caps_free(fr); if (cv2) heap_caps_free(cv2); if (ix) heap_caps_free(ix); if (lz) heap_caps_free(lz); return "mémoire insuffisante pour ce GIF"; }
+  const int nf = gifDecode(d, n, maxF, fr, gifDel, cv2, ix, lz);
+  heap_caps_free(cv2); heap_caps_free(ix); heap_caps_free(lz);
+  if (nf <= 0) { heap_caps_free(fr); return "GIF illisible"; }
+  if (gifF) heap_caps_free(gifF);
+  gifF = fr; gifN = nf; gifI = 0; gifProchain = millis() + gifDel[0]; gifActif = nf > 1;
+  memcpy(fbRecu, gifF, 3072); recuValide = true; activer(); fixerMode(MO_IMAGE); return nullptr;
 }
 inline const char* afficherRvb(const uint8_t* d, size_t n) {
   if (n != 3072) return "Il faut 3072 octets (32 x 32 x 3)";
   if (!preparer()) return "Mémoire insuffisante";
-  memcpy(fbRecu, d, 3072); recuValide = true; activer(); fixerMode(MO_IMAGE); return nullptr;
+  memcpy(fbRecu, d, 3072); recuValide = true; gifActif = false; ssActif = false; activer(); fixerMode(MO_IMAGE); return nullptr;
 }
 
 inline float niveauMicro() { float v = log10f(1.0f + W.niveauSon) / 3.9f; return v < 0 ? 0 : (v > 1 ? 1 : v); }      // 0 à 1 (environ 8000 = 1)
@@ -1845,7 +1993,7 @@ inline bool rendreInfos(uint32_t m, bool heureOk, const struct tm& tm) {      //
     if (m - tImage < perImg(480) && !rafraichir) return false; rafraichir = false; cleInfos = 0xFFFFFFFFu;
     const uint32_t ma = (uint32_t)((float)m * vit);
     int hum = humeurActuelle(), ev = evType;
-    if (evType == EVL_COLERE) { hum = HU_ENERVE; ev = EVL_AUCUN; } else if (evType == EVL_VICTOIRE) { hum = HU_CONTENT; ev = EVL_CARESSE; }
+    if (evType == EVL_COLERE) { hum = HU_ENERVE; ev = EVL_AUCUN; } else if (evType == EVL_BRANCHE) { hum = HU_CONTENT; ev = EVL_AUCUN; } else if (evType == EVL_VICTOIRE) { hum = HU_CONTENT; ev = EVL_CARESSE; }
     rendrePerso(FA.forme, (int)phase(), hum, ma, ev, col); surcoucheEvenement(evType, ma); return true;
   }
   uint8_t pg[6]; int np = 0;
@@ -1921,6 +2069,10 @@ inline void rendre() {      // fabrique l'image du mode courant dans fb, puis la
       }
       rendreTexteAv(texteDefil, couleurTexte, arcTexte, decal, stTexte, sensTexte, fondTexteN, clignTexte, ma); break; }
     case MO_IMAGE: {
+      if (gifActif && gifF && gifN > 1) {      // 3.1.81 : GIF animé : chaque image garde son propre délai
+        if ((int32_t)(m - gifProchain) >= 0) { gifI = (gifI + 1) % gifN; gifProchain = m + gifDel[gifI]; rafraichir = true; }
+        if (!rafraichir) return; rafraichir = false; memcpy(fb, gifF + (size_t)gifI * 3072, 3072); break;
+      }
       if (!rafraichir) return; rafraichir = false;
       if (recuValide && fbRecu) memcpy(fb, fbRecu, 3072); else rendreMot("IMAGE", LED_RVB(160, 160, 200)); break; }
     case MO_DESSIN: {
@@ -1946,16 +2098,57 @@ inline bool chargerDessin(int s) { uint8_t b[512]; char k[8]; snprintf(k, sizeof
 inline bool dessinGarde(int s) { if (s < 0 || s >= 8) return false; if (dessinVu[s] < 0) { char k[8]; snprintf(k, sizeof(k), "ledd%d", s); dessinVu[s] = memExiste(k) ? 1 : 0; } return dessinVu[s] == 1; }
 bool sdGarderBmp(const uint8_t* rvb);      // carte_sd.h : copie du dessin sur la carte SD (si elle est là)
 
+
+// ---------------------------------------------------------------- 3.1.81 : comportement de l'écran (réglages gardés, nuit, affichage par défaut)
+inline const char* const NOMS_DEF[6] = {"infos", "horloge", "photo", "gif", "personnage", "diaporama"};
+inline const char* const LIB_DEF[6] = {"Infos Core2", "Horloge", "Photo", "GIF", "Personnage", "Diaporama"};
+inline void appliquerDefaut() {      // l'affichage choisi dans « Comportement » (au démarrage, et quand l'appli du téléphone a fini)
+  switch (defautAff) {
+    case 1: activer(); fixerMode(MO_HORLOGE); break;
+    case 2: mediaDefaut(2); break;
+    case 3: mediaDefaut(3); break;
+    case 4: activer(); fixerMode(MO_COMPAGNON); break;
+    case 5: mediaDefaut(5); break;
+    default: fixerMode(MO_INFOS);
+  }
+}
+inline void sauverRegles() {
+  prefs.putUChar("rgdf", defautAff); prefs.putUChar("rgrm", reactMasque); prefs.putBool("rgnf", nuitFaible); prefs.putBool("rgne", nuitEteint);
+  prefs.putUChar("rgnd", nuitDebut); prefs.putUChar("rgnh", nuitFin); prefs.putUChar("rgln", lumNuit); prefs.putUShort("rgpa", prioAppliS);
+  prefs.putString("rgph", phChoisie); prefs.putString("rggf", gifChoisi); prefs.putUChar("ledlu", (uint8_t)lumJour); prefs.putUChar("ledid", infosDuree);
+}
+inline void chargerRegles() {
+  defautAff = prefs.getUChar("rgdf", 0); if (defautAff > 5) defautAff = 0;
+  reactMasque = prefs.getUChar("rgrm", 31) & 31; nuitFaible = prefs.getBool("rgnf", false); nuitEteint = prefs.getBool("rgne", false);
+  nuitDebut = prefs.getUChar("rgnd", 21); if (nuitDebut > 23) nuitDebut = 21; nuitFin = prefs.getUChar("rgnh", 7); if (nuitFin > 23) nuitFin = 7;
+  lumNuit = prefs.getUChar("rgln", 15); if (lumNuit > 100) lumNuit = 15; prioAppliS = prefs.getUShort("rgpa", 60); if (prioAppliS < 5 || prioAppliS > 600) prioAppliS = 60;
+  String a = prefs.getString("rgph", ""), b = prefs.getString("rggf", ""); strncpy(phChoisie, a.c_str(), sizeof(phChoisie) - 1); strncpy(gifChoisi, b.c_str(), sizeof(gifChoisi) - 1);
+  lumJour = lumVoulue;
+}
+inline void majNuit() {      // toutes les 5 s : nuit ou jour, luminosité du moment, extinction de la nuit
+  struct tm tm; if (!getLocalTime(&tm, 0)) return;
+  const int h = tm.tm_hour;
+  nuitActive = nuitDebut > nuitFin ? (h >= nuitDebut || h < nuitFin) : (h >= nuitDebut && h < nuitFin);
+  if (nuitEteint && nuitActive) { if (!nuitCoupe || ecranAllume) { nuitCoupe = true; puissanceVeut = 2; } }
+  else if (nuitCoupe) { nuitCoupe = false; puissanceVeut = 1; }
+  const int voulue = (nuitFaible && nuitActive) ? (int)lumNuit : lumJour;
+  if (voulue != lumVoulue) { lumVoulue = voulue; lumAEnvoyer = true; }
+}
+inline int dureeRotationS() { return INFOS_SEC[infosDuree & 3]; }
 // appelée à chaque tour de la boucle : ne fait rien tant que l'écran LED n'est ni demandé ni affiché sur le Core2
 inline void tick() {
   if (!initFait) return;
   const uint32_t m = millis();
   if (adresseNouvelle) { adresseNouvelle = false; prefs.putString("ledad", adrEcran); prefs.putString("ledno", nomEcran); prefs.putUChar("ledat", typeAdr); }
   if (oubliFait) { oubliFait = false; prefs.remove("ledad"); prefs.remove("ledno"); prefs.remove("ledat"); }
-  if (retourInfos && prioAppliFin && (int32_t)(m - prioAppliFin) > 0) { retourInfos = false; prioAppliFin = 0; fixerMode(MO_INFOS); }      // 60 s sans envoi de l'appli : retour aux Infos Core2
+  { static uint32_t tN = 0; if (m - tN >= 5000) { tN = m; majNuit(); } }
+  { static uint32_t tB = 0; static bool bPrec = false; if (m - tB >= 2000) { tB = m; const bool b = M5.Power.getVBUSVoltage() > 4000; if (b && !bPrec && etat == LE_CONNECTE) evenement(EVL_BRANCHE); bPrec = b; } }      // 3.1.81 : branché sur USB : réaction
+  if (!defautFait && etat == LE_CONNECTE && m > 6000) { defautFait = true; if (defautAff != 0) appliquerDefaut(); }      // affichage par défaut, une fois au démarrage
+  if (ssActif) mediaTick(m);
+  if (retourInfos && prioAppliFin && (int32_t)(m - prioAppliFin) > 0) { retourInfos = false; prioAppliFin = 0; appliquerDefaut(); }      // 60 s sans envoi de l'appli : retour aux Infos Core2
   if (libere && libereFin && (int32_t)(m - libereFin) > 0) reprendre();      // 10 minutes sans nouvelles du téléphone : le Core2 reprend l'écran
   if (sauveLe && (int32_t)(m - sauveLe) > 0) {
-    sauveLe = 0; prefs.putUChar("ledmo", retourInfos ? (uint8_t)MO_INFOS : mode); prefs.putUChar("ledim", infosMasque); prefs.putUChar("ledid", infosDuree); prefs.putUChar("ledso", sortie); prefs.putUChar("ledva", variante); prefs.putBool("ledde", deltaPix); prefs.putUChar("ledlu", (uint8_t)lumVoulue); if (mode == MO_DESSIN) sauverDessin(0);
+    sauveLe = 0; prefs.putUChar("ledmo", retourInfos ? (uint8_t)MO_INFOS : mode); prefs.putUChar("ledim", infosMasque); prefs.putUChar("ledid", infosDuree); prefs.putUChar("ledso", sortie); prefs.putUChar("ledva", variante); prefs.putBool("ledde", deltaPix); prefs.putUChar("ledlu", (uint8_t)lumJour); if (mode == MO_DESSIN) sauverDessin(0);
     prefs.putUChar("ledvi", vitesse); prefs.putUChar("ledst", stTexte); prefs.putUChar("ledse", sensTexte); prefs.putUChar("ledfo", fondTexteN); prefs.putUChar("ledco", coulTexteN);
     prefs.putBool("ledcl", clignTexte); prefs.putUChar("ledhs", styleHor); prefs.putUChar("ledhc", coulHor); prefs.putUChar("ledfp", formePerso); prefs.putUChar("ledqu", qualite);
   }
@@ -2076,7 +2269,8 @@ inline void webImage(bool rvb) {
   if (!n || !d) { envoiJson(false, "corps vide"); return; }
   if (!preparer()) { envoiJson(false, "mémoire insuffisante"); return; }
   const char* e = nullptr; const bool etaitInfos = (mode == MO_INFOS) || retourInfos;
-  if (!rvb && n > 8 && d[0] == 0x89) e = afficherPng(d, n);      // PNG brut
+  if (rvb && n == 3072) e = afficherRvb(d, n);      // 3.1.81 : 3072 octets RVB bruts (en plus du base64)
+  else if (!rvb && n > 8 && d[0] == 0x89) e = afficherPng(d, n);      // PNG brut
   else {
     int k = b64Decode((const char*)d, n, travail, LED_TAMPON);
     if (k < 0) e = "base64 invalide ou trop grand"; else e = rvb ? afficherRvb(travail, (size_t)k) : afficherPng(travail, (size_t)k);
@@ -2224,6 +2418,52 @@ inline void essaiWeb() {
   if (tenirS) { snprintf(b, sizeof(b), ",\"tenir\":{\"secondes\":%u,\"renvois\":%u,\"liaison_perdue\":%s,\"rssi_dbm\":%d,\"evenements\":[", (unsigned)tenirS, (unsigned)renvois, perdue ? "true" : "false", (int)rssiLiaison); o += b; o += evts; o += "]}"; }
   fin(dn >= cible, dn >= cible ? nullptr : (envoiErr == 1 ? "ecriture Bluetooth refusee" : "aucun accuse de l'ecran pour l'image"));
 }
+inline void jsonRegles(String& o) {
+  char b[480];
+  snprintf(b, sizeof(b), "{\"ok\":true,\"defaut\":\"%s\",\"rotation_s\":%d,\"reactions\":{\"repas\":%s,\"jeu\":%s,\"colere\":%s,\"branche\":%s,\"message\":%s},\"luminosite\":{\"jour\":%d,\"nuit\":%d,\"nuit_plus_faible\":%s,\"debut_nuit\":%d,\"fin_nuit\":%d,\"actuelle\":%d},\"extinction_nuit\":%s,\"nuit_en_cours\":%s,\"priorite_appli_s\":%d,\"photo_par_defaut\":\"",
+           NOMS_DEF[defautAff % 6], dureeRotationS(), (reactMasque & 1) ? "true" : "false", (reactMasque & 2) ? "true" : "false", (reactMasque & 4) ? "true" : "false", (reactMasque & 8) ? "true" : "false", (reactMasque & 16) ? "true" : "false",
+           lumJour, (int)lumNuit, nuitFaible ? "true" : "false", (int)nuitDebut, (int)nuitFin, (int)lumVoulue, nuitEteint ? "true" : "false", nuitActive ? "true" : "false", (int)prioAppliS);
+  o += b; echapJson(o, phChoisie); o += "\",\"gif_par_defaut\":\""; echapJson(o, gifChoisi); o += "\"}";
+}
+inline bool boolJ(JsonVariantConst v, bool def) { if (v.is<bool>()) return v.as<bool>(); if (v.is<int>()) return v.as<int>() != 0; if (v.is<const char*>()) { const String t = v.as<const char*>(); return t == "true" || t == "1" || t == "oui"; } return def; }
+inline void appliquerRegles(JsonObjectConst o) {
+  if (o["defaut"].is<const char*>()) { const String d = o["defaut"].as<const char*>(); for (int i = 0; i < 6; i++) if (d == NOMS_DEF[i]) defautAff = (uint8_t)i; }
+  if (!o["rotation_s"].isNull()) { const int r = o["rotation_s"].as<int>(); int best = 0; for (int i = 1; i < 4; i++) if (abs(INFOS_SEC[i] - r) < abs(INFOS_SEC[best] - r)) best = i; infosDuree = (uint8_t)best; cleInfos = 0xFFFFFFFFu; rafraichir = true; }
+  JsonObjectConst re = o["reactions"];
+  if (!re.isNull()) {
+    static const char* const K[5] = {"repas", "jeu", "colere", "branche", "message"};
+    for (int i = 0; i < 5; i++) if (!re[K[i]].isNull()) { if (boolJ(re[K[i]], true)) reactMasque |= (uint8_t)(1 << i); else reactMasque &= (uint8_t)~(1 << i); }
+  }
+  JsonObjectConst lu = o["luminosite"];
+  if (!lu.isNull()) {
+    if (!lu["jour"].isNull()) { int v = lu["jour"].as<int>(); if (v < 0) v = 0; if (v > 100) v = 100; lumJour = v; }
+    if (!lu["nuit"].isNull()) { int v = lu["nuit"].as<int>(); if (v < 0) v = 0; if (v > 100) v = 100; lumNuit = (uint8_t)v; }
+    if (!lu["nuit_plus_faible"].isNull()) nuitFaible = boolJ(lu["nuit_plus_faible"], nuitFaible);
+    if (!lu["debut_nuit"].isNull()) { int v = lu["debut_nuit"].as<int>(); if (v >= 0 && v <= 23) nuitDebut = (uint8_t)v; }
+    if (!lu["fin_nuit"].isNull()) { int v = lu["fin_nuit"].as<int>(); if (v >= 0 && v <= 23) nuitFin = (uint8_t)v; }
+  }
+  if (!o["extinction_nuit"].isNull()) nuitEteint = boolJ(o["extinction_nuit"], nuitEteint);
+  if (!o["priorite_appli_s"].isNull()) { int v = o["priorite_appli_s"].as<int>(); if (v < 5) v = 5; if (v > 600) v = 600; prioAppliS = (uint16_t)v; }
+  majNuit(); sauverRegles();
+}
+inline void reglesWeb() {
+  autoriserCors();
+  String body = serveur.hasArg("plain") ? serveur.arg("plain") : String("");
+  JsonDocument doc;
+  if (body.length()) { const DeserializationError er = deserializeJson(doc, body); if (er) { envoiJson(false, "JSON invalide"); return; } }
+  else if (serveur.args() > 0) {      // GET avec des paramètres : ?defaut=horloge&rotation_s=8&repas=0 ...
+    for (int i = 0; i < serveur.args(); i++) {
+      const String k = serveur.argName(i), v = serveur.arg(i);
+      if (k == "defaut") doc["defaut"] = v; else if (k == "rotation_s") doc["rotation_s"] = v.toInt(); else if (k == "extinction_nuit") doc["extinction_nuit"] = v; else if (k == "priorite_appli_s") doc["priorite_appli_s"] = v.toInt();
+      else if (k == "repas" || k == "jeu" || k == "colere" || k == "branche" || k == "message") doc["reactions"][k] = v;
+      else if (k == "lum_jour") doc["luminosite"]["jour"] = v.toInt(); else if (k == "lum_nuit") doc["luminosite"]["nuit"] = v.toInt(); else if (k == "nuit_plus_faible") doc["luminosite"]["nuit_plus_faible"] = v;
+      else if (k == "debut_nuit") doc["luminosite"]["debut_nuit"] = v.toInt(); else if (k == "fin_nuit") doc["luminosite"]["fin_nuit"] = v.toInt();
+    }
+  }
+  if (!doc.isNull()) { appliquerRegles(doc.as<JsonObjectConst>()); if (doc["defaut"].is<const char*>() && etat == LE_CONNECTE) { activer(); appliquerDefaut(); } }
+  String o; o.reserve(700); jsonRegles(o); serveur.send(200, "application/json; charset=utf-8", o);
+}
+
 inline void routes() {
   serveur.on("/api/led/etat", HTTP_GET, []() { autoriserCors(); String o; o.reserve(2600); jsonEtatPlus(o); serveur.send(200, "application/json; charset=utf-8", o); });
   // 3.1.73 : lance l'autotest de connexion et rend le rapport (attend la fin, 70 s au plus) ; ?async=1 : rend tout de suite ; ?lire=1 : lit seulement le dernier rapport
@@ -2258,6 +2498,9 @@ inline void routes() {
     serveur.send(200, "application/json; charset=utf-8", b);
   });
   serveur.on("/api/led/essai", HTTP_GET, []() { essaiWeb(); });
+  serveur.on("/api/led/regles", HTTP_GET, []() { reglesWeb(); });      // 3.1.81 : comportement (JSON) ; GET sans paramètre : lit ; avec paramètres : règle
+  serveur.on("/api/led/regles", HTTP_POST, []() { reglesWeb(); });
+  serveur.on("/api/led/regles", HTTP_OPTIONS, []() { autoriserCors(); serveur.sendHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS"); serveur.sendHeader("Access-Control-Allow-Headers", "*"); serveur.send(204); });
   // 3.1.79 : allumer / éteindre la dalle (05 00 07 01 01 / 05 00 07 01 00) ; allumer envoie aussi la luminosité 05 00 04 80 <lum> (?lum=0..100, 60 par défaut)
   static auto puissance = [](bool on) {
     autoriserCors();
@@ -2363,6 +2606,7 @@ inline void init() {
   strncpy(adrEcran, a.c_str(), sizeof(adrEcran) - 1); strncpy(nomEcran, n.c_str(), sizeof(nomEcran) - 1); typeAdr = prefs.getUChar("ledat", 0);
   Serial.end(); Serial.setRxBufferSize(8192); Serial.begin(115200);      // la liaison série reçoit jusqu'à 8 Ko par ligne : tampon agrandi
   { uint8_t b[512]; if (memLire("ledd0", b, 512) == 512) depaquer(b); }      // le dessin en cours (gardé tout seul)
+  chargerRegles();
   initFait = true;
   if (voulu) demarrerTache();
 }
@@ -2375,16 +2619,21 @@ inline const char* const MESSAGES[NB_MSG] = {"BONJOUR", "SALUT !", "BIENVENUE", 
                                              "SILENCE SVP", "NE PAS DÉRANGER", "EN LIGNE", "PAUSE CAFÉ", "JOYEUX ANNIVERSAIRE", "BONNE ANNÉE", "JOYEUX NOËL", "BONNE JOURNÉE", "À BIENTÔT"};
 inline const char* const NOMS_COUL[COUL_N] = {"Vert", "Rouge", "Bleu", "Jaune", "Blanc", "Orange", "Rose", "Cyan", "Violet", "Arc-en-ciel"};
 
-enum { S_ACCUEIL = 0, S_TEXTE, S_MESSAGES, S_COULEURS, S_ANIM, S_EFFETS, S_PERSOS, S_HORLOGE, S_REGLAGES, S_LIAISON, S_DESSIN, S_NOEL, S_RAPPORT, S_INFOS, S_NB };      // S_LIAISON = menu « Connexion » (3.1.73) ; S_RAPPORT = rapport de l'autotest
+enum { S_ACCUEIL = 0, S_TEXTE, S_MESSAGES, S_COULEURS, S_ANIM, S_EFFETS, S_PERSOS, S_HORLOGE, S_REGLAGES, S_LIAISON, S_DESSIN, S_NOEL, S_RAPPORT, S_INFOS, S_PHOTOS, S_GIFS, S_FICHIER, S_COMPORT, S_NB };      // S_LIAISON = menu « Connexion » (3.1.73) ; S_RAPPORT = rapport de l'autotest
 inline uint8_t ecr = 255; inline uint8_t pageListe = 0;      // ecr : écran affiché (255 = pas encore choisi) ; pageListe : page d'une longue liste
-inline const uint8_t PARENT[S_NB] = {255, S_ACCUEIL, S_TEXTE, S_TEXTE, S_ACCUEIL, S_ACCUEIL, S_ACCUEIL, S_ACCUEIL, S_ACCUEIL, S_ACCUEIL, S_ACCUEIL, S_ACCUEIL, S_LIAISON, S_ACCUEIL};
-inline const char* const TITRES[S_NB] = {"Écran LED", "Écran LED > Texte", "Texte > Messages", "Texte > Couleur", "Animations", "Effets", "Personnages", "Horloge et météo", "Réglages", "Connexion", "Dessin", "Noël", "Test de connexion", "Infos Core2"};
+inline const uint8_t PARENT[S_NB] = {255, S_ACCUEIL, S_TEXTE, S_TEXTE, S_ACCUEIL, S_ACCUEIL, S_ACCUEIL, S_ACCUEIL, S_ACCUEIL, S_ACCUEIL, S_ACCUEIL, S_ACCUEIL, S_LIAISON, S_ACCUEIL, S_ACCUEIL, S_ACCUEIL, S_PHOTOS, S_ACCUEIL};
+inline const char* const TITRES[S_NB] = {"Écran LED", "Écran LED > Texte", "Texte > Messages", "Texte > Couleur", "Animations", "Effets", "Personnages", "Horloge et météo", "Réglages", "Connexion", "Dessin", "Noël", "Test de connexion", "Infos Core2", "Photos", "GIF", "Fichier", "Comportement"};
 enum { I_MODE = 0, I_SOUS, I_CYC, I_MSG, I_COUL, I_ACT };
-enum { C_STYLE = 1, C_SENS, C_FOND, C_CLIGN, C_COULH, C_QUAL, C_METH, C_ROT, C_PJ, C_PH, C_PM, C_PS, C_SORTIE };
-enum { A_DATE = 1, A_H0 = 10, A_H1, A_H2, A_H3, A_LUMM = 20, A_LUMP, A_VIT5, A_RECO, A_BASC = 30, A_PERSO = 100 };
+enum { C_STYLE = 1, C_SENS, C_FOND, C_CLIGN, C_COULH, C_QUAL, C_METH, C_ROT, C_PJ, C_PH, C_PM, C_PS, C_SORTIE, C_DEF, C_RPAS, C_RJEU, C_RCOL, C_RBRA, C_RMSG, C_NUITF, C_LUMN, C_NUITH, C_NUITE, C_PRIO };
+enum { A_DATE = 1, A_H0 = 10, A_H1, A_H2, A_H3, A_LUMM = 20, A_LUMP, A_VIT5, A_RECO, A_BASC = 30, A_MAFF = 40, A_MSUP, A_MDIA, A_PERSO = 100 };
 struct Item { const char* lib; uint8_t t; int16_t v; };
 inline const Item IT_ACCUEIL[] = {{"Écran LED", I_ACT, A_BASC}, {"Infos Core2", I_SOUS, S_INFOS}, {"Texte", I_SOUS, S_TEXTE}, {"Animations", I_SOUS, S_ANIM}, {"Effets", I_SOUS, S_EFFETS}, {"Personnages", I_SOUS, S_PERSOS},
-                                  {"Horloge, météo", I_SOUS, S_HORLOGE}, {"Noël", I_SOUS, S_NOEL}, {"Diaporama", I_MODE, MO_DIAPO}, {"Dessin", I_SOUS, S_DESSIN}, {"Réglages", I_SOUS, S_REGLAGES}};
+                                  {"Horloge, météo", I_SOUS, S_HORLOGE}, {"Noël", I_SOUS, S_NOEL}, {"Diaporama", I_MODE, MO_DIAPO}, {"Dessin", I_SOUS, S_DESSIN}, {"Réglages", I_SOUS, S_REGLAGES},
+                                  {"Photos", I_SOUS, S_PHOTOS}, {"GIF", I_SOUS, S_GIFS}, {"Comportement", I_SOUS, S_COMPORT}};
+inline const Item IT_FICHIER[] = {{"Afficher", I_ACT, A_MAFF}, {"Supprimer", I_ACT, A_MSUP}, {"Diaporama", I_ACT, A_MDIA}};
+inline const Item IT_COMPORT[] = {{"Affichage par défaut", I_CYC, C_DEF}, {"Durée d'une page", I_CYC, C_ROT}, {"Réaction repas", I_CYC, C_RPAS}, {"Réaction jeu gagné", I_CYC, C_RJEU}, {"Réaction colère", I_CYC, C_RCOL},
+                                  {"Réaction branché", I_CYC, C_RBRA}, {"Réaction message", I_CYC, C_RMSG}, {"Luminosité de nuit", I_CYC, C_NUITF}, {"Luminosité nuit %", I_CYC, C_LUMN}, {"Heures de nuit", I_CYC, C_NUITH},
+                                  {"Éteindre la nuit", I_CYC, C_NUITE}, {"Priorité du téléphone", I_CYC, C_PRIO}};
 inline const Item IT_INFOS[] = {{"Afficher les infos", I_MODE, MO_INFOS}, {"Durée d'une page", I_CYC, C_ROT}, {"Jauges", I_CYC, C_PJ}, {"Heure", I_CYC, C_PH}, {"Météo", I_CYC, C_PM}, {"Score du jeu", I_CYC, C_PS}};
 inline const Item IT_NOEL[] = {{"Sapin animé", I_MODE, MO_N_SAPIN}, {"Neige", I_MODE, MO_N_NEIGE}, {"Père Noël", I_MODE, MO_N_PERE}, {"Flocons", I_MODE, MO_N_FLOCONS},
                                {"Joyeux Noël", I_MODE, MO_N_TEXTE}, {"Compte à rebours", I_MODE, MO_N_COMPTE}, {"Tout Noël", I_MODE, MO_N_TOUT}};
@@ -2406,7 +2655,10 @@ inline const Item IT_REGLAGES[] = {{"Connexion", I_SOUS, S_LIAISON}, {"Luminosit
                                    {"Méthode d'envoi", I_CYC, C_METH}, {"Sortie écran", I_CYC, C_SORTIE}, {"Vitesse normale", I_ACT, A_VIT5}, {"Éteindre l'écran", I_MODE, MO_ETEINT}, {"Reconnecter", I_ACT, A_RECO}};
 inline const Item* itemsDe(int e, int& n) {
   switch (e) {
-    case S_ACCUEIL: n = 11; return IT_ACCUEIL;
+    case S_ACCUEIL: n = 14; return IT_ACCUEIL;
+    case S_PHOTOS: case S_GIFS: n = mediaN; return nullptr;
+    case S_FICHIER: n = 3; return IT_FICHIER;
+    case S_COMPORT: n = 12; return IT_COMPORT;
     case S_INFOS: n = 6; return IT_INFOS;
     case S_NOEL: n = 7; return IT_NOEL;
     case S_TEXTE: n = 8; return IT_TEXTE;
@@ -2441,6 +2693,17 @@ inline const char* valeurCycle(int c, char* b, size_t nb) {
     case C_PM: return (infosMasque & 4) ? "Oui" : "Non";
     case C_PS: return (infosMasque & 8) ? "Oui" : "Non";
     case C_SORTIE: snprintf(b, nb, "Sortie %d", (int)sortie); return b;
+    case C_DEF: return LIB_DEF[defautAff % 6];
+    case C_RPAS: return (reactMasque & 1) ? "Oui" : "Non";
+    case C_RJEU: return (reactMasque & 2) ? "Oui" : "Non";
+    case C_RCOL: return (reactMasque & 4) ? "Oui" : "Non";
+    case C_RBRA: return (reactMasque & 8) ? "Oui" : "Non";
+    case C_RMSG: return (reactMasque & 16) ? "Oui" : "Non";
+    case C_NUITF: return nuitFaible ? "Plus faible" : "Fixe";
+    case C_LUMN: snprintf(b, nb, "%d %%", (int)lumNuit); return b;
+    case C_NUITH: snprintf(b, nb, "%d h - %d h", (int)nuitDebut, (int)nuitFin); return b;
+    case C_NUITE: return nuitEteint ? "Oui" : "Non";
+    case C_PRIO: snprintf(b, nb, "%d s", (int)prioAppliS); return b;
   }
   return "";
 }
@@ -2508,6 +2771,7 @@ inline void pageTuiles() {
     if (k == 7 && n > 8) { snprintf(b, sizeof(b), "%d / %d", pageListe + 1, pages); tuile(x, y, 102, 50, "Suite >", b, C(60, 70, 120), false); continue; }
     if (k >= parPage) continue;
     const int i = pageListe * parPage + k; if (i >= n) continue;
+    if (ecr == S_PHOTOS || ecr == S_GIFS) { tuile(x, y, 102, 50, mediaNom[i], nullptr, C(52, 56, 96), !strcmp(mediaNom[i], mediaType ? gifChoisi : phChoisie)); continue; }
     if (ecr == S_MESSAGES) { tuile(x, y, 102, 50, MESSAGES[i], nullptr, C(52, 56, 96), mode == MO_TEXTE && !strcmp(texteDefil, MESSAGES[i])); continue; }
     if (ecr == S_COULEURS) {
       const uint32_t c = COUL_TEXTE[i]; const bool arc = (i == COUL_N - 1);
@@ -2532,6 +2796,9 @@ inline void pageTuiles() {
   }
 }
 inline void infoLigne() {      // une ligne sous les tuiles : liaison, mode, dernier envoi réussi
+  if (mediaMsgFin && (int32_t)(millis() - mediaMsgFin) < 0) { cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(C(255, 230, 120)); cv.drawString(mediaMsg, 6, 188); return; }
+  if (ecr == S_FICHIER) { char f[96]; snprintf(f, sizeof(f), "%s : %s", mediaType ? "GIF" : "Photo", mediaNom[mediaSel]); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(C(180, 220, 255)); cv.drawString(f, 6, 188); return; }
+  if ((ecr == S_PHOTOS || ecr == S_GIFS) && mediaN == 0) { cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextColor(C(255, 190, 140)); cv.drawString("Aucun fichier : envoie-en avec l'appli (Wi-Fi)", 6, 188); return; }
   char b[96], q[24];
   if (niveauReussi >= 0) snprintf(q, sizeof(q), "%s", NOMS_NIVEAUX[niveauReussi & 3]); else snprintf(q, sizeof(q), "aucun");
   const char* ec = etat == LE_CONNECTE ? "Connecté" : (balayage || etat == LE_CHERCHE || etat == LE_CONNEXION ? "Recherche..." : "Pas connecté");
@@ -2669,7 +2936,7 @@ inline void dessinerPage() {
   pousser();
 }
 inline void ouvrirNoel() { ecr = S_NOEL; pageListe = 0; page = 36; }      // appelé depuis la page Noël du Core2
-inline void retour() { if (ecr == S_ACCUEIL || ecr >= S_NB) { page = 6; return; } ecr = PARENT[ecr]; pageListe = 0; }
+inline void retour() { if (ecr == S_ACCUEIL || ecr >= S_NB) { page = 6; return; } if (ecr == S_FICHIER) { ecr = mediaType ? S_GIFS : S_PHOTOS; pageListe = 0; return; } ecr = PARENT[ecr]; pageListe = 0; }
 inline void toucherDessin(const m5::touch_detail_t& t) {
   const int x = t.x, y = t.y;
   if (x >= 4 && x < 164 && y >= 28 && y < 188 && (t.isPressed() || t.wasPressed())) {
@@ -2692,7 +2959,7 @@ inline void toucherDessin(const m5::touch_detail_t& t) {
 inline void montrerTexte() { if (etat == LE_CONNECTE || adrEcran[0]) activer(); if (mode != MO_TEXTE) fixerMode(MO_TEXTE); else { rafraichir = true; decal = 0; } }
 inline void actionItem(const Item& e) {
   switch (e.t) {
-    case I_SOUS: ecr = (uint8_t)e.v; pageListe = 0; break;
+    case I_SOUS: ecr = (uint8_t)e.v; pageListe = 0; if (ecr == S_PHOTOS || ecr == S_GIFS) { mediaType = (uint8_t)(ecr == S_GIFS); mediaLister(mediaType); } break;
     case I_MODE: if (etat == LE_CONNECTE || adrEcran[0]) activer(); if (e.v == MO_DIAPO) { diapoT0 = 0; diapoIdx = 0; } fixerMode(e.v); break;
     case I_CYC:
       switch (e.v) {
@@ -2708,6 +2975,17 @@ inline void actionItem(const Item& e) {
         case C_PH: infosMasque ^= 2; rafraichir = true; planSauve(); break;
         case C_PM: infosMasque ^= 4; rafraichir = true; planSauve(); break;
         case C_PS: infosMasque ^= 8; rafraichir = true; planSauve(); break;
+        case C_DEF: defautAff = (uint8_t)((defautAff + 1) % 6); sauverRegles(); break;
+        case C_RPAS: reactMasque ^= 1; sauverRegles(); break;
+        case C_RJEU: reactMasque ^= 2; sauverRegles(); break;
+        case C_RCOL: reactMasque ^= 4; sauverRegles(); break;
+        case C_RBRA: reactMasque ^= 8; sauverRegles(); break;
+        case C_RMSG: reactMasque ^= 16; sauverRegles(); break;
+        case C_NUITF: nuitFaible = !nuitFaible; majNuit(); sauverRegles(); break;
+        case C_LUMN: { static const uint8_t L[5] = {5, 10, 15, 25, 40}; int k = 0; for (int i = 0; i < 5; i++) if (L[i] == lumNuit) k = i; lumNuit = L[(k + 1) % 5]; majNuit(); sauverRegles(); break; }
+        case C_NUITH: { static const uint8_t H[5][2] = {{21, 7}, {20, 7}, {22, 6}, {22, 8}, {19, 7}}; int k = 0; for (int i = 0; i < 5; i++) if (H[i][0] == nuitDebut && H[i][1] == nuitFin) k = i; k = (k + 1) % 5; nuitDebut = H[k][0]; nuitFin = H[k][1]; majNuit(); sauverRegles(); break; }
+        case C_NUITE: nuitEteint = !nuitEteint; majNuit(); sauverRegles(); break;
+        case C_PRIO: { static const uint16_t P[5] = {15, 30, 60, 120, 300}; int k = 2; for (int i = 0; i < 5; i++) if (P[i] == prioAppliS) k = i; prioAppliS = P[(k + 1) % 5]; sauverRegles(); break; }
         case C_SORTIE: sortie = (uint8_t)((sortie + 1) & 15); renvoyer = true; crcDepose = 0; reMain = true; planSauve(); break;      // 3.1.76 : essai à la main des 16 façons de faire afficher l'image
       }
       break;
@@ -2726,6 +3004,9 @@ inline void actionItem(const Item& e) {
       else if (e.v == A_VIT5) fixerVitesse(5);
       else if (e.v == A_RECO) { reconnecter(); bip(900, 40); }
       else if (e.v == A_BASC) { basculer(); bip(voulu ? 880 : 440, 60); }
+      else if (e.v == A_MAFF) { const char* er = mediaAfficher(mediaType, mediaNom[mediaSel], true); snprintf(mediaMsg, sizeof(mediaMsg), "%s", er ? er : "Affiché sur l'écran LED"); mediaMsgFin = millis() + 4000; }
+      else if (e.v == A_MSUP) { const bool ok = mediaSupprimer(mediaType, mediaNom[mediaSel]); mediaLister(mediaType); snprintf(mediaMsg, sizeof(mediaMsg), "%s", ok ? "Supprimé" : "Suppression impossible"); mediaMsgFin = millis() + 4000; ecr = mediaType ? S_GIFS : S_PHOTOS; pageListe = 0; }
+      else if (e.v == A_MDIA) { mediaDiaporama(mediaType); snprintf(mediaMsg, sizeof(mediaMsg), "Diaporama lancé"); mediaMsgFin = millis() + 3000; }
       else if (e.v >= A_PERSO) { formePerso = (uint8_t)(e.v - A_PERSO); planSauve(); if (etat == LE_CONNECTE || adrEcran[0]) activer(); fixerMode(MO_PERSO); }
       break;
   }
@@ -2778,6 +3059,7 @@ inline void toucher(const m5::touch_detail_t& t) {
   if (k == 7 && n > 8) { pageListe = (uint8_t)((pageListe + 1) % pages); bip(700, 30); return; }
   if (k >= parPage) return;
   const int i = pageListe * parPage + k; if (i >= n) return;
+  if (ecr == S_PHOTOS || ecr == S_GIFS) { mediaSel = i; ecr = S_FICHIER; pageListe = 0; bip(800, 30); return; }
   if (ecr == S_MESSAGES) { msgChoisi = (uint8_t)i; fixerTexte(MESSAGES[i], couleurTexte, arcTexte); bip(800, 30); return; }
   if (ecr == S_COULEURS) { coulTexteN = (uint8_t)i; couleurTexte = COUL_TEXTE[i]; arcTexte = (i == COUL_N - 1); planSauve(); montrerTexte(); bip(800, 30); return; }
   actionItem(it[i]); bip(700, 40);
