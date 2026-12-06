@@ -2426,15 +2426,15 @@ inline void jsonRegles(String& o) {
   o += b; echapJson(o, phChoisie); o += "\",\"gif_par_defaut\":\""; echapJson(o, gifChoisi); o += "\"}";
 }
 inline bool boolJ(JsonVariantConst v, bool def) { if (v.is<bool>()) return v.as<bool>(); if (v.is<int>()) return v.as<int>() != 0; if (v.is<const char*>()) { const String t = v.as<const char*>(); return t == "true" || t == "1" || t == "oui"; } return def; }
-inline void appliquerRegles(JsonObjectConst o) {
+inline void appliquerRegles(JsonVariantConst o) {
   if (o["defaut"].is<const char*>()) { const String d = o["defaut"].as<const char*>(); for (int i = 0; i < 6; i++) if (d == NOMS_DEF[i]) defautAff = (uint8_t)i; }
   if (!o["rotation_s"].isNull()) { const int r = o["rotation_s"].as<int>(); int best = 0; for (int i = 1; i < 4; i++) if (abs(INFOS_SEC[i] - r) < abs(INFOS_SEC[best] - r)) best = i; infosDuree = (uint8_t)best; cleInfos = 0xFFFFFFFFu; rafraichir = true; }
-  JsonObjectConst re = o["reactions"];
+  JsonVariantConst re = o["reactions"];
   if (!re.isNull()) {
     static const char* const K[5] = {"repas", "jeu", "colere", "branche", "message"};
     for (int i = 0; i < 5; i++) if (!re[K[i]].isNull()) { if (boolJ(re[K[i]], true)) reactMasque |= (uint8_t)(1 << i); else reactMasque &= (uint8_t)~(1 << i); }
   }
-  JsonObjectConst lu = o["luminosite"];
+  JsonVariantConst lu = o["luminosite"];
   if (!lu.isNull()) {
     if (!lu["jour"].isNull()) { int v = lu["jour"].as<int>(); if (v < 0) v = 0; if (v > 100) v = 100; lumJour = v; }
     if (!lu["nuit"].isNull()) { int v = lu["nuit"].as<int>(); if (v < 0) v = 0; if (v > 100) v = 100; lumNuit = (uint8_t)v; }
@@ -2460,7 +2460,7 @@ inline void reglesWeb() {
       else if (k == "debut_nuit") doc["luminosite"]["debut_nuit"] = v.toInt(); else if (k == "fin_nuit") doc["luminosite"]["fin_nuit"] = v.toInt();
     }
   }
-  if (!doc.isNull()) { appliquerRegles(doc.as<JsonObjectConst>()); if (doc["defaut"].is<const char*>() && etat == LE_CONNECTE) { activer(); appliquerDefaut(); } }
+  if (!doc.isNull()) { appliquerRegles(doc.as<JsonVariantConst>()); if (doc["defaut"].is<const char*>() && etat == LE_CONNECTE) { activer(); appliquerDefaut(); } }
   String o; o.reserve(700); jsonRegles(o); serveur.send(200, "application/json; charset=utf-8", o);
 }
 
