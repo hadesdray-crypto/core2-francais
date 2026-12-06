@@ -481,3 +481,147 @@ bool sdGarderBmp(const uint8_t* rvb) {      // un dessin gardé l'est aussi sur 
   const bool ok = f.write(bmp, LED_BMP_TAILLE) == LED_BMP_TAILLE; f.close(); free(bmp); return ok;
 }
 }  // namespace led
+
+// ---------------------------------------------------------------- 3.1.81 : photos et GIF sur la carte SD (/Core2/LED/Photos et /Core2/LED/Gifs)
+namespace led {
+static const char* const DIR_LED = "/Core2/LED";
+static const char* dossierMedia(int t) { return t ? "/Core2/LED/Gifs" : "/Core2/LED/Photos"; }
+static bool extOk(int t, const String& n) {
+  const String x = sdc::extension(n);
+  return t ? (x == "gif") : (x == "png" || x == "jpg" || x == "jpeg" || x == "bmp");
+}
+static bool prepMedia(int t) {
+  if (!sdc::monter()) return false;
+  if (!SD.exists("/Core2") && !SD.mkdir("/Core2")) return false;
+  if (!SD.exists(DIR_LED) && !SD.mkdir(DIR_LED)) return false;
+  return SD.exists(dossierMedia(t)) || SD.mkdir(dossierMedia(t));
+}
+static void mediaFin(bool etait) { if (!etait && page != 44 && page != 50 && sdc::monte == 1 && sdc::carteLibre()) sdc::fermer(); }
+void mediaLister(int t) {
+  mediaN = 0; mediaSel = 0; const bool etait = (sdc::monte == 1);
+  if (!sdc::carteLibre() && !etait) return;
+  if (!prepMedia(t)) { mediaFin(etait); return; }
+  File d = SD.open(dossierMedia(t)); if (!d) { mediaFin(etait); return; }
+  while (mediaN < 60) {
+    File f = d.openNextFile(); if (!f) break;
+    String n = f.name(); const int sl = n.lastIndexOf('/'); if (sl >= 0) n = n.substring(sl + 1);
+    if (!f.isDirectory() && n.length() && n[0] != '.' && n.length() < 47 && extOk(t, n)) { strncpy(mediaNom[mediaN], n.c_str(), 47); mediaNom[mediaN][47] = 0; mediaN++; }
+    f.close();
+  }
+  d.close(); mediaFin(etait);
+  for (int i = 1; i < mediaN; i++) { char tmp[48]; strcpy(tmp, mediaNom[i]); int j = i - 1; while (j >= 0 && strcasecmp(mediaNom[j], tmp) > 0) { strcpy(mediaNom[j + 1], mediaNom[j]); j--; } strcpy(mediaNom[j + 1], tmp); }
+}
+static uint8_t* lireMedia(int t, const char* nom, size_t& n, const char*& err) {
+  n = 0; err = nullptr;
+  if (!sdc::carteLibre() && sdc::monte != 1) { err = "carte occupée"; return nullptr; }
+  if (!prepMedia(t)) { err = "pas de carte SD"; return nullptr; }
+  const String ch = String(dossierMedia(t)) + "/" + nom;
+  File f = SD.open(ch); if (!f || f.isDirectory()) { if (f) f.close(); err = "fichier introuvable"; return nullptr; }
+  const size_t sz = f.size();
+  if (sz < 10 || sz > (t ? 3000000UL : 2500000UL)) { f.close(); err = "fichier trop gros ou vide"; return nullptr; }
+  uint8_t* b = (uint8_t*)heap_caps_malloc(sz, MALLOC_CAP_SPIRAM);
+  if (!b) { f.close(); err = "mémoire insuffisante"; return nullptr; }
+  size_t lu = 0; while (lu < sz) { const int k = f.read(b + lu, min((size_t)4096, sz - lu)); if (k <= 0) break; lu += k; esp_task_wdt_reset(); }
+  f.close(); if (lu != sz) { heap_caps_free(b); err = "lecture impossible"; return nullptr; }
+  n = sz; return b;
+}
+const char* mediaAfficher(int t, const char* nom, bool retenir) {
+  const bool etait = (sdc::monte == 1); size_t n; const char* err;
+  uint8_t* b = lireMedia(t, nom, n, err); mediaFin(etait);
+  if (!b) return err;
+  const bool etaitSs = ssActif;
+  const char* r = t ? afficherGif(b, n) : afficherPhoto(b, n);
+  heap_caps_free(b);
+  if (r) return r;
+  if (!etaitSs || retenir) ssActif = false;
+  if (retenir) { strncpy(t ? gifChoisi : phChoisie, nom, 47); (t ? gifChoisi : phChoisie)[47] = 0; sauverRegles(); }
+  return nullptr;
+}
+bool mediaSupprimer(int t, const char* nom) {
+  const bool etait = (sdc::monte == 1); bool ok = false;
+  if (sdc::carteLibre() || etait) { if (prepMedia(t)) ok = SD.remove(String(dossierMedia(t)) + "/" + nom); }
+  mediaFin(etait);
+  if (ok) { char* c = t ? gifChoisi : phChoisie; if (!strcmp(c, nom)) { c[0] = 0; sauverRegles(); } }
+  return ok;
+}
+static char ssListe[60][48]; static int ssN = 0;
+void mediaDiaporama(int t) {
+  mediaLister(t); if (mediaN == 0) return;
+  ssN = mediaN; for (int i = 0; i < ssN; i++) strcpy(ssListe[i], mediaNom[i]);
+  ssType = (uint8_t)t; ssIdx = 0; ssActif = true; ssProchain = 0;
+  if (!mediaAfficher(t, ssListe[0], false)) { ssActif = true; ssIdx = 0; ssProchain = millis() + (uint32_t)dureeRotationS() * 1000UL; } else ssActif = false;
+}
+void mediaTick(uint32_t m) {
+  if (mode != MO_IMAGE) { ssActif = false; return; }
+  if ((int32_t)(m - ssProchain) < 0 || ssN == 0) return;
+  ssIdx = (ssIdx + 1) % ssN;
+  const bool garde = ssActif;
+  if (mediaAfficher(ssType, ssListe[ssIdx], false)) { ssActif = false; return; }
+  ssActif = garde; ssProchain = millis() + (uint32_t)dureeRotationS() * 1000UL;
+}
+void mediaDefaut(int kind) {      // 2 photo, 3 gif, 5 diaporama (utilisé au démarrage et après la priorité de l'appli)
+  const char* choix = (kind == 3) ? gifChoisi : phChoisie;
+  if (kind == 5) { mediaDiaporama(0); if (!ssActif) mediaDiaporama(1); if (ssActif) return; }
+  else if (choix[0] && !mediaAfficher(kind == 3 ? 1 : 0, choix, false)) return;
+  fixerMode(MO_INFOS);
+}
+
+static File mFile; static String mNom, mErr; static bool mOk = false, mEtait = false; static int mType = 0; static uint32_t mOctets = 0;
+static void mRepondre(int code, bool ok, const char* err) {
+  autoriserCors(); String r = String("{\"ok\":") + (ok ? "true" : "false");
+  if (ok) { r += ",\"nom\":\""; echapJson(r, mNom.c_str()); r += "\",\"taille\":" + String(mOctets); } else { r += ",\"erreur\":\""; echapJson(r, err); r += "\""; }
+  r += "}"; serveur.send(code, "application/json; charset=utf-8", r);
+}
+static int typeDemande() { return (serveur.hasArg("type") && (serveur.arg("type") == "gif")) ? 1 : 0; }
+static void mFlux() {
+  HTTPUpload& u = serveur.upload();
+  if (u.status == UPLOAD_FILE_START) {
+    mOk = false; mErr = ""; mOctets = 0; mNom = ""; mEtait = (sdc::monte == 1); mType = typeDemande();
+    if (!sdc::carteLibre()) { mErr = "musique en cours : arrête-la d'abord"; return; }
+    if (!prepMedia(mType)) { mErr = "pas de carte SD, ou carte illisible"; return; }
+    mNom = sdc::nomSur(serveur.hasArg("nom") ? serveur.arg("nom") : u.filename);
+    if (!mNom.length()) { mErr = "nom de fichier vide"; return; }
+    if (!extOk(mType, mNom)) { mErr = mType ? "il faut un fichier .gif" : "il faut un fichier .png, .jpg ou .bmp"; return; }
+    const String ch = String(dossierMedia(mType)) + "/" + mNom; if (SD.exists(ch)) SD.remove(ch);
+    mFile = SD.open(ch, FILE_WRITE); if (!mFile) { mErr = "impossible de créer le fichier sur la carte"; return; }
+    mOk = true;
+  } else if (u.status == UPLOAD_FILE_WRITE) {
+    esp_task_wdt_reset();
+    if (mOk && u.currentSize) { if (mFile.write(u.buf, u.currentSize) != u.currentSize) { mOk = false; mErr = "écriture impossible : carte pleine ?"; mFile.close(); SD.remove(String(dossierMedia(mType)) + "/" + mNom); } else mOctets += (uint32_t)u.currentSize; }
+  } else if (u.status == UPLOAD_FILE_END) { if (mOk) mFile.close(); }
+  else if (u.status == UPLOAD_FILE_ABORTED) { if (mOk) { mFile.close(); SD.remove(String(dossierMedia(mType)) + "/" + mNom); } mOk = false; mErr = "envoi interrompu"; }
+}
+static void mCors() { autoriserCors(); serveur.sendHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS"); serveur.sendHeader("Access-Control-Allow-Headers", "*"); serveur.sendHeader("Access-Control-Allow-Private-Network", "true"); serveur.send(204); }
+void routesMedia() {
+  serveur.on("/api/led/fichier", HTTP_POST, []() {
+    if (mOk) { mRepondre(200, true, nullptr); mOk = false; }
+    else mRepondre(mErr.indexOf("pleine") >= 0 ? 507 : (mErr.startsWith("pas de carte") ? 503 : 400), false, mErr.length() ? mErr.c_str() : "aucun fichier reçu (envoie-le en multipart/form-data)");
+    mediaFin(mEtait);
+  }, mFlux);
+  serveur.on("/api/led/fichiers", HTTP_GET, []() {
+    const int t = typeDemande(); mediaLister(t);
+    String r; r.reserve(200 + mediaN * 70); r = String("{\"ok\":true,\"type\":\"") + (t ? "gif" : "photo") + "\",\"dossier\":\"" + dossierMedia(t) + "\",\"fichiers\":[";
+    const bool etait = (sdc::monte == 1); (void)etait;
+    for (int i = 0; i < mediaN; i++) {
+      uint32_t sz = 0; { const bool e2 = (sdc::monte == 1); if (sdc::monter()) { File f = SD.open(String(dossierMedia(t)) + "/" + mediaNom[i]); if (f) { sz = f.size(); f.close(); } } mediaFin(e2); }
+      if (i) r += ","; r += "{\"nom\":\""; echapJson(r, mediaNom[i]); r += "\",\"taille\":" + String(sz) + "}";
+    }
+    r += "]}"; autoriserCors(); serveur.send(200, "application/json; charset=utf-8", r);
+  });
+  serveur.on("/api/led/afficher", HTTP_GET, []() {
+    const int t = typeDemande(); const String n = sdc::nomSur(serveur.arg("nom")); const bool etaitInfos = (mode == MO_INFOS) || retourInfos;
+    const char* er = n.length() ? mediaAfficher(t, n.c_str(), false) : "nom manquant";
+    autoriserCors(); String r;
+    if (er) { r = String("{\"ok\":false,\"erreur\":\""); echapJson(r, er); r += "\"}"; serveur.send(er[0] == 'f' && er[1] == 'i' ? 404 : 400, "application/json; charset=utf-8", r); return; }
+    appliPrend(etaitInfos);
+    r = String("{\"ok\":true,\"nom\":\""); echapJson(r, n.c_str()); r += "\",\"type\":\"" + String(t ? "gif" : "photo") + "\",\"images\":" + String(t ? gifN : 1) + "}";
+    serveur.send(200, "application/json; charset=utf-8", r);
+  });
+  serveur.on("/api/led/supprimer", HTTP_GET, []() {
+    const int t = typeDemande(); const String n = sdc::nomSur(serveur.arg("nom")); autoriserCors();
+    const bool ok = n.length() && mediaSupprimer(t, n.c_str());
+    serveur.send(ok ? 200 : 404, "application/json; charset=utf-8", ok ? "{\"ok\":true}" : "{\"ok\":false,\"erreur\":\"fichier introuvable ou carte indisponible\"}");
+  });
+  for (const char* c : {"/api/led/fichier", "/api/led/fichiers", "/api/led/afficher", "/api/led/supprimer"}) serveur.on(c, HTTP_OPTIONS, mCors);
+}
+}  // namespace led

@@ -33,7 +33,7 @@
 #include "habitat.h"      // 3.1.48 : la pièce de chaque personnage (palettes, habitat automatique) ; en haut du fichier : le préprocesseur d'Arduino place les prototypes avant les types du programme
 #define NB_PERSOS 4      // personnages disponibles : Bulle, Enclume, Savant, Nano (4 emplacements en mémoire)
 
-#define VERSION_PROGRAMME "3.1.80"
+#define VERSION_PROGRAMME "3.1.81"
 #define SOURCE_MAJ "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/version.json"
 #define DEBUT_BIN "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/"
 #define SOURCE_MAJ_TEST "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/version.json"      // canal « test » (par défaut) : publié automatiquement après chaque compilation réussie de la branche corbeau
@@ -4621,6 +4621,7 @@ void demarrerServeur() {
   });
   led::routes();      // 3.1.47 : /api/led/...
   sdc::routes();      // 3.1.76 : /api/fichiers (Téléchargements sur la carte SD)
+  led::routesMedia();      // 3.1.81 : photos et GIF de la carte SD
   serveur.begin();
   MDNS.addService("http", "tcp", 80);
 }
