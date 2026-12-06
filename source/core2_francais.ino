@@ -33,7 +33,7 @@
 #include "habitat.h"      // 3.1.48 : la pièce de chaque personnage (palettes, habitat automatique) ; en haut du fichier : le préprocesseur d'Arduino place les prototypes avant les types du programme
 #define NB_PERSOS 4      // personnages disponibles : Bulle, Enclume, Savant, Nano (4 emplacements en mémoire)
 
-#define VERSION_PROGRAMME "3.1.81"
+#define VERSION_PROGRAMME "3.1.82"
 #define SOURCE_MAJ "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/main/version.json"
 #define DEBUT_BIN "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/"
 #define SOURCE_MAJ_TEST "https://raw.githubusercontent.com/hadesdray-crypto/core2-francais/corbeau/version.json"      // canal « test » (par défaut) : publié automatiquement après chaque compilation réussie de la branche corbeau
@@ -119,6 +119,7 @@ float cibleX[4] = {0, 0.63f, -0.75f, 0}, cibleY[4] = {0, 0.70f, 0.76f, 0.15f};  
 int cible = 0; uint32_t finRepas = 0; extern uint32_t debutCharge;
 
 Phase phase() { Phase p = OEUF; for (int i = 0; i < 6; i++) { if (P.ageMin < FIN_PHASE_MIN[i]) { p = (Phase)i; break; } } return p; }
+void telecoOuvrir(); void telecoTick();      // 3.1.82 : mode Télécommande (telecommande.h)
 namespace led { inline void evenement(int e); inline void noterScore(int jeu, int score, bool gagne); }      // 3.1.76 : définis dans ecran_led.h (inclus plus bas)
 void attitude(Attitude a, uint32_t ms) { if (a == ENERVE && P.attitude != ENERVE) led::evenement(5); P.attitude = a; P.finAttitude = millis() + ms; }      // 3.1.76 : la colère se voit tout de suite sur l'écran LED (5 = EVL_COLERE)
 
@@ -2463,6 +2464,7 @@ void dessinerAccueil() {
   dessinerInfos(); dessinerBarre();
   if (millis() < infoCroissFin) dessinerCroissance(R.perso, 40, 28);
   cv.fillRoundRect(6, 122, 54, 22, 8, C(120, 60, 100)); cv.drawRoundRect(6, 122, 54, 22, 8, C(255, 230, 120)); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString("Viens !", 33, 133); cv.setTextDatum(top_left);
+  cv.fillRoundRect(6, 178, 80, 22, 8, C(20, 70, 110)); cv.drawRoundRect(6, 178, 80, 22, 8, C(120, 220, 255)); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString("Télécommande", 46, 189); cv.setTextDatum(top_left);      // 3.1.82
   cv.fillRoundRect(6, 150, 54, 22, 8, C(40, 90, 60)); cv.drawRoundRect(6, 150, 54, 22, 8, C(255, 230, 120)); cv.setFont(&fonts::lgfxJapanGothic_12); cv.setTextDatum(middle_center); cv.setTextColor(C(255, 255, 255)); cv.drawString("Jouer", 33, 161); cv.setTextDatum(top_left);
   invDessinerBouton(); if (noelActif()) noelBoutonPiece();
   composerGlisse(); pointsPieces(); boutonParler(); indicateurDonnees();
@@ -3841,6 +3843,7 @@ static void ajouterMesuresEcran(JsonDocument& d) {
 
 #include "carte_sd.h"      // 3.1.54 : page Carte SD (page 44) : fichiers, musique, images, textes, mémoire
 #include "coffre_sd.h"      // 3.1.74 : chronique et copie datée du monde sur la carte SD, route /api/coffre
+#include "telecommande.h"      // 3.1.82 : Télécommande (page 51) : le personnage vit sur l'écran LED
 void dessinerPage() {
   switch (page) {
     case 0: dessinerAccueil(); break;
@@ -3850,6 +3853,7 @@ void dessinerPage() {
     case 35: dessinerMajAuto(); break;
     case 49: dessinerJournalMaj(); break;
     case 36: led::dessinerPage(); break;
+    case 51: telecoDessiner(); break;
     case 44: sdc::dessiner(); break;
     case 50: sdc::dessinerFichiers(); break;
     case 45: invDessinerPage(); break;
@@ -3897,6 +3901,7 @@ void gererTactilePages(const m5::touch_detail_t& t) {
   if (page == 32) { corbeauToucher(t); return; }
   if (page == 33) { dexToucher(t); return; }
   if (page == 36) { led::toucher(t); return; }
+  if (page == 51) { telecoToucher(t); return; }
   if (page == 38) { if (clic) toucherRepas(x, y); return; }
   if (page == 39 || page == 40) { jeuToucher(t); return; }
   if (page == 41) { toucherFondHistoire(x, y, clic); return; }
@@ -4096,6 +4101,7 @@ void gererTactile() {
   if (t.wasPressed() && !dehors) {
     if (y >= 204) { int b = constrain((x - 4) / 106, 0, 2); if (b == 1 && x >= 161) { pageRetourPerso = 24; page = 24; bip(700, 40); } else actionBarre(b); return; }
     if (hypot(x - 296, y - 178) < 20) { parlerAppui(); return; }      // le bouton micro « Parler »
+    if (x >= 6 && x < 86 && y >= 178 && y < 202) { telecoOuvrir(); return; }      // 3.1.82 : le bouton « Télécommande »
     if (x >= 6 && x < 60 && y >= 122 && y < 146) { viensLancer(); return; }      // le bouton « Viens ! »
     if (x >= 6 && x < 60 && y >= 150 && y < 174) { jeuOuvrir(R.perso, 0); return; }      // le bouton « Jouer » : le jeu de ce personnage
     if (x >= 6 && x < 60 && y >= 94 && y < 118) { invOuvrir(); return; }      // 3.1.67 : le bouton « Sac » : l'inventaire de ce personnage
@@ -4891,7 +4897,7 @@ void loop() {
     } else if (!wifiCoupe) { wifiCoupe = true; WiFi.disconnect(true); WiFi.mode(WIFI_OFF); W.wifiOk = false; }
   }
   serveur.handleClient();
-  led::tick(); led::serie();      // écran LED : jamais bloquant (le Bluetooth vit dans sa propre tâche)
+  led::tick(); led::serie(); telecoTick();      // écran LED : jamais bloquant (le Bluetooth vit dans sa propre tâche)
   sdc::tick();      // carte SD : la musique suivante quand une piste est finie
   cofsd::tick();      // 3.1.74 : chronique et copie du monde sur la carte SD (un fichier par tour, jamais pendant une musique)
   validerSiStable(); majAutotest();
