@@ -33,6 +33,9 @@ def images():
     yield "quatre carres", bytes(b)
     yield "degrade", bytes(v for y in range(32) for x in range(32) for v in (x * 8, y * 8, (x + y) * 4))
     yield "bruit", bytes(random.randrange(256) for _ in range(3072))
+# ipixel_qt : protocole complet (trames et commandes)
+sq = importlib.util.spec_from_file_location("ipixel_protocol", f"{ref}/ipixel_qt/src/ipixel/protocol.py")
+QT = importlib.util.module_from_spec(sq); sys.modules["ipixel_protocol"] = QT; sq.loader.exec_module(QT)
 ok = True
 def verdict(nom, bon):
     global ok; ok &= bon; print(("OK     " if bon else "ECHEC  ") + nom)
@@ -47,4 +50,12 @@ for nom, rvb in images():
     b = trame(rvb, "brute")
     attendu = (3081).to_bytes(2, "little") + b"\x00\x00\x00" + (1024).to_bytes(4, "little") + rvb
     verdict(f"{nom} : trame brute = go-ipxl TYPE_CAMERA (longueur+9, 00 00, option 0, 1024, RVB)", b == attendu)
+    verdict(f"{nom} : trame brute 12288 (variantes 11 et 12) = ipixel_qt RAW_RGB", trame(rvb, "brute", 12288) == QT.upload_blocks(QT.Upload.RAW_RGB, rvb, 101, 12288)[0])
+    png = trame(rvb, 1)[15:]
+    verdict(f"{nom} : trame PNG emplacement 1 (variante 9) = ipixel_qt upload PNG slot 1", trame(rvb, 1, 1) == QT.upload_blocks(QT.Upload.PNG, png, 1, 12288)[0])
+verdict("commandes : effacer tout = 04 00 03 80 (ipixel_qt clear_all)", QT.clear_all() == bytes.fromhex("04000380"))
+verdict("commandes : liste 101 = 07 00 08 80 01 00 65 (ipixel_qt play_slots, HA playlist_command)", QT.play_slots([101]) == bytes.fromhex("07000880010065") == HA.playlist_command([101]))
+verdict("commandes : liste 1 = 07 00 08 80 01 00 01", QT.play_slots([1]) == bytes.fromhex("07000880010001"))
+verdict("commandes : mode direct 1/2/3/0 = 05 00 04 01 xx", [QT.diy_mode(m) for m in (1, 2, 3, 0)] == [bytes.fromhex(h) for h in ("0500040101", "0500040102", "0500040103", "0500040100")])
+verdict("commandes : supprimer emplacements 1 a 32 = 26 00 02 01 20 00 01 .. 20", QT.delete_slots(list(range(1, 33))) == bytes([38, 0, 2, 1, 32, 0]) + bytes(range(1, 33)))
 print("TOUT EST IDENTIQUE" if ok else "DIFFERENCES TROUVEES"); sys.exit(0 if ok else 1)
