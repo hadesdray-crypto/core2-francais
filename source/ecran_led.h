@@ -970,12 +970,14 @@ inline volatile bool voulu = true;             // reconnexion automatique demand
 inline volatile bool libere = false;           // 3.1.76 : le Core2 a lâché l'écran pour que le téléphone s'y connecte en direct
 inline uint32_t libereFin = 0;                 // reprise automatique à cet instant (10 minutes sans nouvelles)
 inline uint32_t prioAppliFin = 0; inline bool retourInfos = false;      // 3.1.76 : l'appli du téléphone a la priorité 60 s après son dernier envoi, puis on revient aux Infos Core2
-inline volatile uint8_t variante = 9;          // 3.1.77 : manière d'envoyer une image : 0 comme la 3.1.76 ; 1 projet Home Assistant (ha-bk-light-panel) ; 2 idem sans compression ; 3 pypixelcolor (emplacement 0) ; 4 idem sans compression ; 5 sortie du mode DIY puis 1 ; 6 trame brute (go-ipxl) ; 7 pixel par pixel (mode DIY)
+inline volatile uint8_t variante = 11;          // 3.1.77 : manière d'envoyer une image : 0 comme la 3.1.76 ; 1 projet Home Assistant (ha-bk-light-panel) ; 2 idem sans compression ; 3 pypixelcolor (emplacement 0) ; 4 idem sans compression ; 5 sortie du mode DIY puis 1 ; 6 trame brute (go-ipxl) ; 7 pixel par pixel (mode DIY)
 inline volatile int8_t rssiLiaison = 0; inline volatile uint32_t tRssi = 0; inline volatile bool rssiVeut = false;      // 3.1.77 : force du signal de la liaison (dBm, 0 = inconnu), relue toutes les 30 s
 inline uint32_t signalFin = 0, signalT0 = 0; inline bool signalAtt = false;      // 3.1.77 : symbole connecté + barres affichés 3 s
 inline void montrerSignal() { signalAtt = true; signalFin = 0; signalT0 = millis(); rssiVeut = true; }
 inline volatile bool effacerVeut = false, effacerTout = true, effacePrefs = false, effaceFait = false; inline volatile uint32_t nbEffaces = 0;      // 3.1.78 : effacement de la mémoire de l'écran (programmes et textes gardés)
 inline volatile bool envoiSansAccuse = false; inline volatile bool slotRaw = false; inline volatile uint8_t slotTyp = 0, typEnCours = 0; inline volatile bool liveActif = false;      // typEnCours : 0 trame PNG, 1 pixels, 2 image brute
+inline volatile uint32_t tFr[32] = {0}; inline volatile uint8_t iFr = 0; inline volatile uint32_t nbFr = 0, msImgEma = 0, octImg = 0; inline volatile bool deltaPix = false; inline volatile uint16_t intervalleX = 0;      // 3.1.80 : mesure de la cadence réelle d'envoi (images brutes)
+inline uint8_t* precFr = nullptr; inline volatile bool precOk = false;
 inline volatile uint8_t puissanceVeut = 0; inline volatile bool puissanceFaite = false, ecranAllume = true;      // 3.1.79 : 1 allumer, 2 éteindre (routes /api/led/allumer et /eteindre) inline volatile bool envoiSansAccuse = false;
 inline volatile uint8_t sortie = 0;            // 3.1.76 : comment faire AFFICHER l'image reçue : 1 mode DIY à la connexion (05 00 04 01 01), 2 liste de lecture 101 après chaque image, 4 liste de lecture 101 à la connexion
 inline volatile bool pAuto = false;            // 3.1.76 : la tâche repart de zéro (pas d'attente) pour se reconnecter
@@ -1087,7 +1089,7 @@ inline void eteindreEcran() { static const uint8_t off[5] = {0x05, 0x00, 0x07, 0
 inline bool poigneeDeMain() {
   uint8_t a[8] = {0x08, 0x00, 0x01, 0x80, 0x0E, 0x06, 0x32, 0x00};
   { const time_t tt = time(nullptr); struct tm lt; if (tt > 1700000000 && localtime_r(&tt, &lt)) { a[4] = (uint8_t)lt.tm_hour; a[5] = (uint8_t)lt.tm_min; a[6] = (uint8_t)lt.tm_sec; } }      // 3.1.79 : l'heure réelle (pypixelcolor build_get_device_info_command : 08 00 01 80 H M S 00)
-  liveActif = false;
+  liveActif = false; precOk = false;
   static const uint8_t b[4] = {0x04, 0x00, 0x05, 0x80};
   hsDetail[0] = 0;
   xEventGroupClearBits(evt, EV_HS1 | EV_HS2);
@@ -1170,6 +1172,46 @@ inline bool envoyerPixels(const uint8_t* rvb) {
   if (ok) tConfirme = millis() ? millis() : 1; else envoiErr = 1;
   return ok;
 }
+// 3.1.80 : envoi rapide en mode direct (variante 11) : écriture SANS réponse, morceaux de MTU-3 (509 octets avec un MTU de 512), aucune pause ; si la pile Bluetooth est pleine on réessaie 2 ms plus tard (contrôle de flux) ; aucune attente d'accusé
+inline bool ecrireSR(const uint8_t* d, size_t k) {
+  for (int i = 0; i < 100; i++) { if (ecrireBle(d, k, false)) return true; if (!cli || !cli->isConnected()) return false; vTaskDelay(pdMS_TO_TICKS(2)); }
+  return false;
+}
+// paquets de pixels (mode direct, ipixel_qt/go-ipxl SendPixels) : seulement les pixels qui ont changé depuis l'image précédente, groupés par couleur
+inline bool envoyerDeltaPix(const uint8_t* rvb, size_t& octets) {
+  uint8_t* dn = (uint8_t*)heap_caps_calloc(1024, 1, MALLOC_CAP_SPIRAM); if (!dn) return false;
+  bool ok = true; uint8_t pq[8 + 240];
+  for (int i = 0; ok && i < 1024; i++) {
+    if (dn[i] || !memcmp(rvb + i * 3, precFr + i * 3, 3)) continue;
+    const uint8_t* c = rvb + i * 3; int k = 0; pq[2] = 0x05; pq[3] = 0x01; pq[4] = 0; pq[5] = c[0]; pq[6] = c[1]; pq[7] = c[2];
+    for (int j = i; j < 1024 && k < 120; j++) {
+      if (dn[j] || !memcmp(rvb + j * 3, precFr + j * 3, 3) || memcmp(rvb + j * 3, c, 3)) continue;
+      dn[j] = 1; pq[8 + k * 2] = (uint8_t)(j % 32); pq[9 + k * 2] = (uint8_t)(j / 32); k++;
+    }
+    pq[0] = (uint8_t)(8 + k * 2); pq[1] = 0; ok = ecrireSR(pq, 8 + (size_t)k * 2); octets += 8 + (size_t)k * 2; envoiMorceaux = (uint16_t)(envoiMorceaux + 1);
+  }
+  heap_caps_free(dn); return ok;
+}
+inline bool envoyerRapide(const uint8_t* t, size_t n) {
+  const uint32_t t0 = millis(); nbEnvoyees = nbEnvoyees + 1; envoiErr = 0; envoiMorceaux = 0; envoiSansAccuse = true;
+  if (!liveActif) { static const uint8_t ent[5] = {0x05, 0x00, 0x04, 0x01, 0x01}; ecrireBle(ent, 5, false); vTaskDelay(pdMS_TO_TICKS(250)); liveActif = true; precOk = false; }
+  if (!precFr) precFr = (uint8_t*)heap_caps_malloc(3072, MALLOC_CAP_SPIRAM);
+  const uint8_t* rvb = t + 9; size_t octets = 0; bool ok = true, fait = false;
+  if (deltaPix && precOk && precFr && n == 3081) {
+    int chg = 0; for (int i = 0; i < 1024 && chg <= 80; i++) if (memcmp(rvb + i * 3, precFr + i * 3, 3)) chg++;
+    if (chg == 0) { envoiMs = 0; return true; }
+    if (chg <= 80) { ok = envoyerDeltaPix(rvb, octets); fait = true; }      // peu de pixels : seulement eux ; sinon l'image complète
+  }
+  if (!fait) {
+    uint16_t tl = taille; if (tl > 509) tl = 509; if (tl < 20) tl = 20;
+    for (size_t o = 0; o < n; o += tl) { const size_t k = n - o < tl ? n - o : tl; if (!ecrireSR(t + o, k)) { ok = false; break; } envoiMorceaux = (uint16_t)(envoiMorceaux + 1); octets += k; }
+  }
+  if (ok && precFr && n == 3081) { memcpy(precFr, rvb, 3072); precOk = true; } else precOk = false;
+  envoiMs = millis() - t0; envoiTotal = envoiMorceaux;
+  if (ok) { const uint32_t m = millis(); tFr[iFr & 31] = m ? m : 1; iFr = (uint8_t)(iFr + 1); nbFr = nbFr + 1; msImgEma = msImgEma ? (msImgEma * 3 + envoiMs) / 4 : envoiMs; octImg = (uint32_t)octets; tConfirme = m ? m : 1; }
+  else envoiErr = 1;
+  return ok;
+}
 inline void envoyerLum() {
   int v = lumVoulue; if (v < 0) v = 0; if (v > 100) v = 100;
   uint8_t c[5] = {0x05, 0x00, 0x04, 0x80, (uint8_t)v};
@@ -1195,8 +1237,8 @@ inline volatile bool pauseMaj = false, bleArrete = false;      // 3.1.65 : mise 
 inline bool bleInit = false;
 // demandes en attente (posées par la file de commandes, lues seulement par la tâche)
 inline bool pScan = false, pDeco = false, pOubli = false; inline int pCo = -2;      // pCo : -2 aucune, -1 le meilleur écran, sinon le numéro dans la liste
-inline void traiterCmds(bool bloquer) {
-  Cmd c; TickType_t w = bloquer ? pdMS_TO_TICKS(100) : 0;
+inline void traiterCmds(bool bloquer, uint32_t ms = 100) {
+  Cmd c; TickType_t w = bloquer ? pdMS_TO_TICKS(ms) : 0;
   while (xQueueReceive(file, &c, w) == pdTRUE) {
     w = 0;
     if (c.t == C_CHERCHER) pScan = true;
@@ -1325,6 +1367,7 @@ inline bool ouvrirLiaison(const NimBLEAddress& adr) {
   cli = NimBLEDevice::createClient();
   if (!cli) { dernierCode = 6; strcpy(erreurTxt, "Mémoire insuffisante"); snprintf(erreurDetail, sizeof(erreurDetail), "Client Bluetooth impossible à créer : mémoire du Core2 insuffisante (code NimBLE 6)"); return false; }
   cli->setConnectTimeout(8000);
+  cli->setConnectionParams(6, 12, 0, 200);      // 3.1.80 : intervalle de connexion le plus court demandé : 7,5 à 15 ms (unités de 1,25 ms)
   const uint32_t t0 = millis();
   const bool ok = cli->connect(adr);
   msLiaison = millis() - t0;
@@ -1336,6 +1379,7 @@ inline bool ouvrirLiaison(const NimBLEAddress& adr) {
     return false;
   }
   mtuLiaison = cli->getMTU();
+  cli->updateConnParams(6, 12, 0, 200);
   return true;
 }
 inline bool trouverCaracs() {
@@ -1557,20 +1601,21 @@ inline void tacheBle(void*) {
       continue;
     }
     if (reMain) { reMain = false; poigneeDeMain(); }
-    if (rssiVeut || millis() - tRssi >= 30000u || !tRssi) { rssiVeut = false; tRssi = millis() ? millis() : 1; if (cli && cli->isConnected()) { const int r = cli->getRssi(); if (r < 0 && r > -127) rssiLiaison = (int8_t)r; } }      // 3.1.77 : force du signal relue toutes les 30 s (et à la demande)
+    if (rssiVeut || millis() - tRssi >= 30000u || !tRssi) { rssiVeut = false; tRssi = millis() ? millis() : 1; if (cli && cli->isConnected()) { const int r = cli->getRssi(); if (r < 0 && r > -127) rssiLiaison = (int8_t)r; intervalleX = (uint16_t)cli->getConnInfo().getConnInterval(); } }      // 3.1.77 : force du signal relue toutes les 30 s (et à la demande)
     if (puissanceVeut) { const uint8_t pv = puissanceVeut; puissanceVeut = 0; if (pv == 1) allumerEcran(lumVoulue); else eteindreEcran(); puissanceFaite = true; }
     if (lumAEnvoyer) envoyerLum();
-    if (slotNouveau && millis() - dernierImg >= 450) {
+    if (slotNouveau && (variante == 11 || millis() - dernierImg >= 450)) {
       size_t n = 0;
       uint8_t typ = 0; bool slotBrut = false;
       if (xSemaphoreTake(mtx, pdMS_TO_TICKS(50)) == pdTRUE) { n = slotN; typ = slotTyp; slotBrut = slotRaw; if (n && n <= LED_TAMPON) memcpy(envoi, slot, n); slotNouveau = false; xSemaphoreGive(mtx); }
       if (n && n <= LED_TAMPON) {
         envoiSansAccuse = false; typEnCours = (typ == 1) ? 1 : (slotBrut ? 2 : 0);
-        bool ok = typ == 1 ? envoyerPixels(envoi) : envoyerTrame(envoi, n);
-        if (!ok) { ok = poigneeDeMain() && (typ == 1 ? envoyerPixels(envoi) : envoyerTrame(envoi, n)); }      // une fois de plus, après une nouvelle poignée de main
+        const bool rap = (variante == 11 && slotBrut);
+        bool ok = typ == 1 ? envoyerPixels(envoi) : (rap ? envoyerRapide(envoi, n) : envoyerTrame(envoi, n));
+        if (!ok) { ok = poigneeDeMain() && (typ == 1 ? envoyerPixels(envoi) : (rap ? envoyerRapide(envoi, n) : envoyerTrame(envoi, n))); }      // une fois de plus, après une nouvelle poignée de main
         dernierImg = millis();
         if (ok) {
-          nbImages = nbImages + 1; echecsImg = 0; niveauReussi = niveauEnvoi; vTaskDelay(pdMS_TO_TICKS(120));
+          nbImages = nbImages + 1; echecsImg = 0; niveauReussi = niveauEnvoi; if (!rap) vTaskDelay(pdMS_TO_TICKS(120));
           if (qualite == 0 && niveauEnvoi > 0 && ++okSuite >= 12) { okSuite = 0; niveauEnvoi = niveauEnvoi - 1; renvoyer = true; }      // auto : on retente une qualité plus haute de temps en temps
         } else {
           nbErreurs = nbErreurs + 1; renvoyer = true; echecsImg++; okSuite = 0;
@@ -1581,7 +1626,7 @@ inline void tacheBle(void*) {
       }
       continue;
     }
-    traiterCmds(true);
+    traiterCmds(true, variante == 11 ? 3 : 100);
   }
 }
 
@@ -1643,7 +1688,7 @@ inline void deconnecter() { if (voulu) { voulu = false; prefs.putBool("ledon", f
 inline void basculer() { if (voulu) deconnecter(); else { voulerOui(); demarrerTache(); commande(C_AUTO); } }
 // à la demande de l'appli du téléphone : le Core2 lâche l'écran pour qu'elle s'y connecte en direct ; reprise seule après 10 minutes sans nouvelles
 inline void liberer() { libere = true; libereFin = millis() + 600000UL; if (!libereFin) libereFin = 1; if (tache) commande(C_DECO); else etat = LE_ARRET; }
-inline void reprendre() { libere = false; libereFin = 0; if (voulu) { demarrerTache(); commande(C_AUTO); } }
+inline void reprendre() { libere = false; libereFin = 0; voulerOui(); demarrerTache(); commande(C_AUTO); }      // 3.1.80 : reprendre remet aussi le souhait « connecté »
 inline const char* prisPar() { return libere ? "telephone" : (etat == LE_CONNECTE ? "core2" : "aucun"); }
 inline void oublier() { if (voulu) { voulu = false; prefs.putBool("ledon", false); } if (tache) commande(C_OUBLIER); else { adrEcran[0] = 0; nomEcran[0] = 0; oubliFait = true; } }
 
@@ -1668,9 +1713,10 @@ inline void publier() {
   const int niv = niveauEnvoi; const uint8_t* src = fb;
   if (niv >= 1 && tmpQ) { quantifier(fb, tmpQ, niv); src = tmpQ; }      // qualité réduite : palette réduite, PNG plus petit
   uint8_t va = variante;
-  if (va == 9 && !modeFixe()) va = 11;      // 3.1.79 : images qui bougent : mode direct (pas d'écriture en mémoire flash à chaque image)
   const bool sto = (va == 2 || va == 4); const bool brut = (va == 6 || va == 11 || va == 12), pix = (va == 7 || va == 10);
-  size_t n = pngDepuis(src, png, methEnvoi != 1 && niv < 3 && !sto, trav); uint32_t c = (pix || brut) ? crc32(src, 3072) : crc32(png, n);
+  size_t n = 0; uint32_t c;
+  if (pix || brut) c = crc32(src, 3072);      // 3.1.80 : image brute : pas de compression PNG (économie de temps)
+  else { n = pngDepuis(src, png, methEnvoi != 1 && niv < 3 && !sto, trav); c = crc32(png, n); }
   if (c == crcDepose && !renvoyer) return;
   renvoyer = false; crcDepose = c;
   if (xSemaphoreTake(mtx, 0) != pdTRUE) { crcDepose = 0; renvoyer = true; return; }      // la tâche copie : on réessaiera au prochain tour
@@ -1789,13 +1835,14 @@ inline void ledCompteNoel(uint32_t ms) {
 inline uint8_t infosMasque = 15, infosDuree = 1;      // pages : 1 jauges (2 pages), 2 heure, 4 météo, 8 score du dernier jeu ; durée d'une page : 3, 5, 8 ou 12 s
 inline const uint8_t INFOS_SEC[4] = {3, 5, 8, 12};
 inline uint32_t cleInfos = 0xFFFFFFFFu;
+inline uint32_t perImg(uint32_t base) { return (variante == 11 || variante == 12) ? 70u : base; }      // 3.1.80 : en mode direct, une image toutes les 70 ms (14 par seconde) au lieu de 480 ms
 inline int px28(float v) { if (v < 0) v = 0; if (v > 100) v = 100; return (int)lroundf(v * 28.0f / 100.0f); }
 inline float envieJouer() { float v = 0.5f * P.joie + 0.5f * P.energie - 0.3f * P.faim; return v < 0 ? 0 : (v > 100 ? 100 : v); }      // pas de jauge « envie de jouer » dans le Core2 : elle est calculée (joie, énergie, faim)
 inline bool rendreInfos(uint32_t m, bool heureOk, const struct tm& tm) {      // rend vrai si l'image a changé
   if (evType != EVL_AUCUN && (int32_t)(m - evFin) > 0) { evType = EVL_AUCUN; rafraichir = true; }
   const uint32_t col = LED_RVB(FA.r, FA.g, FA.b);
   if (evType != EVL_AUCUN) {      // réaction immédiate : repas, caresse, secousse, colère, jeu gagné
-    if (m - tImage < 480 && !rafraichir) return false; rafraichir = false; cleInfos = 0xFFFFFFFFu;
+    if (m - tImage < perImg(480) && !rafraichir) return false; rafraichir = false; cleInfos = 0xFFFFFFFFu;
     const uint32_t ma = (uint32_t)((float)m * vit);
     int hum = humeurActuelle(), ev = evType;
     if (evType == EVL_COLERE) { hum = HU_ENERVE; ev = EVL_AUCUN; } else if (evType == EVL_VICTOIRE) { hum = HU_CONTENT; ev = EVL_CARESSE; }
@@ -1855,11 +1902,11 @@ inline void rendre() {      // fabrique l'image du mode courant dans fb, puis la
       if (cle == cleMeteo && !rafraichir) return; cleMeteo = cle; rafraichir = false;
       rendreMeteo(W.meteoValide, W.temperature, W.codeMeteo); break; }
     case MO_COMPAGNON: {      // le personnage affiché sur le Core2 (Bulle, Enclume, Savant, Nano), avec son humeur et ses réactions
-      if (m - tImage < 500 && !rafraichir) return; rafraichir = false;
+      if (m - tImage < perImg(500) && !rafraichir) return; rafraichir = false;
       if (evType != EVL_AUCUN && (int32_t)(m - evFin) > 0) evType = EVL_AUCUN;
       rendrePerso(FA.forme, (int)phase(), humeurActuelle(), ma, evType, LED_RVB(FA.r, FA.g, FA.b)); break; }
     case MO_PERSO: {      // 3.1.66 : un personnage choisi (0 Bulle, 1 Enclume, 2 Savant, 3 Nano, 4 Corbeau)
-      if (m - tImage < 500 && !rafraichir) return; rafraichir = false;
+      if (m - tImage < perImg(500) && !rafraichir) return; rafraichir = false;
       if (evType != EVL_AUCUN && (int32_t)(m - evFin) > 0) evType = EVL_AUCUN;
       rendrePerso(formePerso, 1, humeurActuelle(), ma, evType, LED_RVB(FA.r, FA.g, FA.b)); break; }
     case MO_TEXTE: {
@@ -1867,26 +1914,28 @@ inline void rendre() {      // fabrique l'image du mode courant dans fb, puis la
       const bool anime = defile || sensTexte == 3 || clignTexte || arcTexte;
       if (!anime) { if (!rafraichir) return; rafraichir = false; }
       else {
-        if (m - tImage < 480 && !rafraichir) return; rafraichir = false;
-        if (defile) { decal += (sensTexte == 2) ? (pasTexte() * 2 + 2) / 3 : pasTexte(); if (decal > plageTexte(texteDefil, stTexte, sensTexte)) decal = 0; }
+        if (m - tImage < perImg(480) && !rafraichir) return; rafraichir = false;
+        if (defile) {      // 3.1.80 : le pas dépend du temps écoulé : même vitesse qu'avant, mais en petits pas réguliers quand les images sont rapides
+          static float acc = 0; const uint32_t dt = (m - tImage) > 480 ? 480 : (m - tImage); const float pas = (sensTexte == 2) ? (pasTexte() * 2 + 2) / 3 : pasTexte();
+          acc += pas * (float)dt / 480.0f; const int d = (int)acc; acc -= (float)d; decal += d; if (decal > plageTexte(texteDefil, stTexte, sensTexte)) decal = 0; }
       }
       rendreTexteAv(texteDefil, couleurTexte, arcTexte, decal, stTexte, sensTexte, fondTexteN, clignTexte, ma); break; }
     case MO_IMAGE: {
       if (!rafraichir) return; rafraichir = false;
       if (recuValide && fbRecu) memcpy(fb, fbRecu, 3072); else rendreMot("IMAGE", LED_RVB(160, 160, 200)); break; }
     case MO_DESSIN: {
-      if (!dessinSale && !rafraichir) return; if (m - tImage < 300 && !rafraichir) return; dessinSale = false; rafraichir = false;
+      if (!dessinSale && !rafraichir) return; if (m - tImage < perImg(300) && !rafraichir) return; dessinSale = false; rafraichir = false;
       rendreDessin(); break; }
-    case MO_SON: { if (m - tImage < 450 && !rafraichir) return; rafraichir = false; rendreSon(niveauMicro()); break; }
-    case MO_BILLE: { if (m - tImage < 450 && !rafraichir) return; rafraichir = false; rendreBille(-ax, -ay, m); break; }
+    case MO_SON: { if (m - tImage < perImg(450) && !rafraichir) return; rafraichir = false; rendreSon(niveauMicro()); break; }
+    case MO_BILLE: { if (m - tImage < perImg(450) && !rafraichir) return; rafraichir = false; rendreBille(-ax, -ay, m); break; }
     case MO_ETEINT: { if (!rafraichir) return; rafraichir = false; effacer(0); break; }
-    case MO_INFOS: { if (m - tImage < 400 && !rafraichir) return; if (!rendreInfos(m, heureOk, tm)) return; break; }      // 3.1.76 : le 2e écran du Core2
+    case MO_INFOS: { if (m - tImage < perImg(400) && !rafraichir) return; if (!rendreInfos(m, heureOk, tm)) return; break; }      // 3.1.76 : le 2e écran du Core2
     case MO_N_SAPIN: case MO_N_NEIGE: case MO_N_PERE: case MO_N_FLOCONS: case MO_N_TEXTE: case MO_N_COMPTE: {      // 3.1.69 : dossier Noël
-      if (m - tImage < 480 && !rafraichir) return; rafraichir = false;
+      if (m - tImage < perImg(480) && !rafraichir) return; rafraichir = false;
       if (md == MO_N_SAPIN) ledSapin(ma); else if (md == MO_N_NEIGE) ledNeigeNoel(ma); else if (md == MO_N_PERE) ledPereNoel(ma);
       else if (md == MO_N_FLOCONS) ledFlocons(ma); else if (md == MO_N_TEXTE) ledTexteNoel(ma, m); else ledCompteNoel(ma);
       break; }
-    default: { if (m - tImage < 480 && !rafraichir) return; rafraichir = false; rendreAnim(md - MO_FEU, ma); break; }      // animations
+    default: { if (m - tImage < perImg(480) && !rafraichir) return; rafraichir = false; rendreAnim(md - MO_FEU, ma); break; }      // animations
   }
   tImage = m; publier();
 }
@@ -1906,14 +1955,14 @@ inline void tick() {
   if (retourInfos && prioAppliFin && (int32_t)(m - prioAppliFin) > 0) { retourInfos = false; prioAppliFin = 0; fixerMode(MO_INFOS); }      // 60 s sans envoi de l'appli : retour aux Infos Core2
   if (libere && libereFin && (int32_t)(m - libereFin) > 0) reprendre();      // 10 minutes sans nouvelles du téléphone : le Core2 reprend l'écran
   if (sauveLe && (int32_t)(m - sauveLe) > 0) {
-    sauveLe = 0; prefs.putUChar("ledmo", retourInfos ? (uint8_t)MO_INFOS : mode); prefs.putUChar("ledim", infosMasque); prefs.putUChar("ledid", infosDuree); prefs.putUChar("ledso", sortie); prefs.putUChar("ledva", variante); prefs.putUChar("ledlu", (uint8_t)lumVoulue); if (mode == MO_DESSIN) sauverDessin(0);
+    sauveLe = 0; prefs.putUChar("ledmo", retourInfos ? (uint8_t)MO_INFOS : mode); prefs.putUChar("ledim", infosMasque); prefs.putUChar("ledid", infosDuree); prefs.putUChar("ledso", sortie); prefs.putUChar("ledva", variante); prefs.putBool("ledde", deltaPix); prefs.putUChar("ledlu", (uint8_t)lumVoulue); if (mode == MO_DESSIN) sauverDessin(0);
     prefs.putUChar("ledvi", vitesse); prefs.putUChar("ledst", stTexte); prefs.putUChar("ledse", sensTexte); prefs.putUChar("ledfo", fondTexteN); prefs.putUChar("ledco", coulTexteN);
     prefs.putBool("ledcl", clignTexte); prefs.putUChar("ledhs", styleHor); prefs.putUChar("ledhc", coulHor); prefs.putUChar("ledfp", formePerso); prefs.putUChar("ledqu", qualite);
   }
   if (effacePrefs) { effacePrefs = false; prefs.putBool("led78", true); }
   { static uint8_t etatPrec = 0; if (etat == LE_CONNECTE && etatPrec != LE_CONNECTE) montrerSignal(); etatPrec = (uint8_t)etat; }
   if (etat != LE_CONNECTE && page != 36) return;
-  static uint32_t t0 = 0; if (m - t0 < 100) return; t0 = m;
+  static uint32_t t0 = 0; if (m - t0 < ((variante == 11 || variante == 12) ? 20u : 100u)) return; t0 = m;
   if (!apercu) preparer();
   if (renvoyer && etat == LE_CONNECTE) { renvoyer = false; crcDepose = 0; rafraichir = true; }
   rendre();
@@ -2052,12 +2101,19 @@ inline void jsonRapport(String& o) {
   }
   o += "]}";
 }
+inline const char* statFps(char* b, size_t n) {      // 3.1.80 : cadence réelle d'envoi (mode direct)
+  const uint32_t m = millis(); int c = 0; uint32_t plus = m;
+  for (int i = 0; i < 32; i++) { const uint32_t t = tFr[i]; if (t && m - t <= 5000) { c++; if (t < plus) plus = t; } }
+  const uint32_t span = m - plus; const float fps = (c >= 2 && span) ? (float)c * 1000.0f / (float)span : 0.0f;
+  snprintf(b, n, "\"fps_reel\":%.1f,\"ms_par_image\":%u,\"octets_par_image\":%u,\"fps_max_liaison\":%.1f,\"images_brutes\":%u,\"delta\":%s,\"intervalle_ms\":%.2f,", fps, (unsigned)msImgEma, (unsigned)octImg, msImgEma ? 1000.0f / (float)msImgEma : 0.0f, (unsigned)nbFr, deltaPix ? "true" : "false", (float)intervalleX * 1.25f);
+  return b;
+}
 inline void jsonEtatPlus(String& o) {      // /api/led/etat : l'état d'avant, plus la phase en direct, l'erreur précise et le dernier autotest
   char j[900]; jsonEtat(j, sizeof(j)); o += j; if (o.endsWith("}")) o.remove(o.length() - 1);
   char b[64]; snprintf(b, sizeof(b), ",\"phase\":\"%s\",\"code_ble\":%d,\"detail\":\"", NOMS_PHASES[phaseLive % 9], dernierCode); o += b; echapJson(o, detailPhase);
   o += "\",\"erreur\":\""; echapJson(o, erreurDetail);
-  { char c[200]; snprintf(c, sizeof(c), "\",\"pris_par\":\"%s\",\"souhait_connecte\":%s,\"libere_reste_s\":%ld,\"priorite_appli_reste_s\":%ld,\"sortie\":%d,\"autotest\":", prisPar(), voulu ? "true" : "false",
-             (libere && libereFin) ? (long)((int32_t)(libereFin - millis()) / 1000) : 0L, (retourInfos && prioAppliFin) ? (long)((int32_t)(prioAppliFin - millis()) / 1000) : 0L, (int)sortie); o += c; }
+  { char fp[200]; char c[400]; snprintf(c, sizeof(c), "\",\"pris_par\":\"%s\",\"souhait_connecte\":%s,\"libere_reste_s\":%ld,\"priorite_appli_reste_s\":%ld,\"sortie\":%d,%s\"autotest\":", prisPar(), voulu ? "true" : "false",
+             (libere && libereFin) ? (long)((int32_t)(libereFin - millis()) / 1000) : 0L, (retourInfos && prioAppliFin) ? (long)((int32_t)(prioAppliFin - millis()) / 1000) : 0L, (int)sortie, statFps(fp, sizeof(fp))); o += c; }
   jsonRapport(o); o += "}";
 }
 inline void jsonScan(String& o) {
@@ -2086,8 +2142,9 @@ inline const char* sensNotif(const uint8_t* d, int n) {
 inline void essaiWeb() {
   autoriserCors();
   if (serveur.hasArg("sortie")) { sortie = (uint8_t)(serveur.arg("sortie").toInt() & 15); planSauve(); }
+  if (serveur.hasArg("delta")) { deltaPix = serveur.arg("delta") != "0"; precOk = false; planSauve(); }
   if (serveur.hasArg("methode")) fixerMethode(serveur.arg("methode").toInt());
-  if (serveur.hasArg("variante")) { int va = serveur.arg("variante").toInt(); if (va < 0 || va > 12) va = 9; if (va != variante) { variante = (uint8_t)va; renvoyer = true; crcDepose = 0; reMain = true; planSauve(); } }
+  if (serveur.hasArg("variante")) { int va = serveur.arg("variante").toInt(); if (va < 0 || va > 12) va = 11; if (va != variante) { variante = (uint8_t)va; renvoyer = true; crcDepose = 0; reMain = true; planSauve(); } }
   String type = serveur.hasArg("type") ? serveur.arg("type") : String("image");
   String o; o.reserve(2600); char b[360];
   auto fin = [&](bool ok, const char* err) { String r = String("{\"ok\":") + (ok ? "true" : "false") + ",\"erreur\":\""; echapJson(r, err ? err : ""); r += "\""; if (o.length()) r += o; r += "}"; serveur.send(200, "application/json; charset=utf-8", r); };
@@ -2140,9 +2197,9 @@ inline void essaiWeb() {
       "6 : trame brute du telephone d'origine (go-ipxl, type 0) : longueur+9, 00 00, 00, 00 04 00 00, 3072 octets RVB, sans CRC ni PNG",
       "7 : pixel par pixel (mode DIY : 05 00 04 01 01 puis, par couleur, 'longueur 00 05 01 00 R V B x y x y ...') : l'ecran ne repond pas a ces paquets",
       "8 : comme 1, puis apres chaque image la liste de lecture 101 seule : 07 00 08 80 01 00 65 (pypixelcolor show_slot, ha-bk-light-panel playlist_command) ; avant : sortie du mode DIY 05 00 04 01 00",
-      "9 (defaut) : l'image est ENREGISTREE dans l'emplacement 1 (trame ... 00 01 au lieu de 00 65) puis liste de lecture 1 seule : 07 00 08 80 01 00 01 : l'ecran ne revient plus a son programme (pypixelcolor save_slot + show_slot). ATTENTION : ecriture en memoire flash a chaque image, a garder pour les images fixes : par defaut les images qui bougent (animations, infos, texte defilant) passent toutes seules en mode direct 11",
+      "9 : l'image est ENREGISTREE dans l'emplacement 1 (trame ... 00 01 au lieu de 00 65) puis liste de lecture 1 seule : 07 00 08 80 01 00 01 : l'ecran ne revient plus a son programme (pypixelcolor save_slot + show_slot). ATTENTION : ecriture en memoire flash a chaque image, a garder pour les images fixes : par defaut les images qui bougent (animations, infos, texte defilant) passent toutes seules en mode direct 11",
       "10 : pixels en mode DIY (comme 7) puis QUIT_KEEP_CURRENT 05 00 04 01 02 : l'ecran quitte le mode direct en gardant l'image (ipixel_qt LiveMode 2)",
-      "11 : mode direct comme l'appli d'origine et ipixel_qt : a la connexion 05 00 04 01 01 (ENTER_CLEAR), puis chaque image en RVB brut : 09 0C 00 00 00 00 30 00 00 + 3072 octets (longueur+9, 00 00, option 0, 12288 sur 4 octets, pixels) ; aucun enregistrement, aucune liste ; l'accuse n'est pas exige",
+      "11 (defaut, confirme sur l'ecran) : mode direct comme l'appli d'origine et ipixel_qt : a la connexion 05 00 04 01 01 (ENTER_CLEAR), puis chaque image en RVB brut : 09 0C 00 00 00 00 30 00 00 + 3072 octets (longueur+9, 00 00, option 0, 12288 sur 4 octets, pixels) ; aucun enregistrement, aucune liste ; l'accuse n'est pas exige",
       "12 : comme 11 mais, pour chaque image : ENTER_KEEP 05 00 04 01 03, image brute, QUIT_KEEP_CURRENT 05 00 04 01 02"};
     o += "\"variante_detail\":\""; o += VD[variante > 12 ? 11 : variante]; o += "\",\"variantes\":[";
     for (int i = 0; i < 13; i++) { if (i) o += ","; o += "\""; o += VD[i]; o += "\""; }
@@ -2163,6 +2220,7 @@ inline void essaiWeb() {
   o += "],\"a_voir_sur_l_ecran\":\"";
   o += type == "image" ? "quatre carres : rouge en haut a gauche, vert en haut a droite, bleu en bas a gauche, blanc en bas a droite, cadre jaune" : (type == "texte" ? "le mot ESSAI en vert" : "une animation de couleurs qui bouge (plasma)");
   o += "\",\"note\":\"images_confirmees = l'ecran a repondu 05 00 02 00 03 (trame recue en entier). L'ecran ne confirme jamais l'affichage : regarde-le, puis essaie les variantes 1 a 7 : /api/led/essai?type=image&variante=N (la variante reste choisie ensuite, apres redemarrage aussi). Si l'ecran a deja ete mis en mode DIY par un essai de la 3.1.76, eteins-le et rallume-le d'abord. Les textes et les animations du Core2 sont des suites d'images envoyees de la meme facon.\"";
+  { char fp[220]; statFps(fp, sizeof(fp)); o += ","; o += fp; o.remove(o.length() - 1); }
   if (tenirS) { snprintf(b, sizeof(b), ",\"tenir\":{\"secondes\":%u,\"renvois\":%u,\"liaison_perdue\":%s,\"rssi_dbm\":%d,\"evenements\":[", (unsigned)tenirS, (unsigned)renvois, perdue ? "true" : "false", (int)rssiLiaison); o += b; o += evts; o += "]}"; }
   fin(dn >= cible, dn >= cible ? nullptr : (envoiErr == 1 ? "ecriture Bluetooth refusee" : "aucun accuse de l'ecran pour l'image"));
 }
@@ -2284,8 +2342,10 @@ inline void init() {
   infosMasque = prefs.getUChar("ledim", 15); if (infosMasque > 15) infosMasque = 15; infosDuree = prefs.getUChar("ledid", 1); if (infosDuree > 3) infosDuree = 1;
   if (!prefs.getBool("led77", false)) { prefs.putBool("led77", true); prefs.putUChar("ledso", 0); }      // 3.1.77 : les commandes d'essai de la 3.1.76 (mode DIY gardé par l'écran) ne restent pas par défaut
   sortie = prefs.getUChar("ledso", 0); if (sortie > 15) sortie = 0;
-  if (!prefs.getBool("led79", false)) { prefs.putBool("led79", true); prefs.putUChar("ledva", 9); prefs.putUChar("ledlu", 60); }      // 3.1.79 : plus jamais d'effacement automatique ; variante 9 (image enregistrée, emplacement 1) et luminosité 60 % par défaut
-  variante = prefs.getUChar("ledva", 9); if (variante > 12) variante = 9;
+  if (!prefs.getBool("led80", false)) { prefs.putBool("led80", true); prefs.putUChar("ledva", 11); }      // 3.1.80 : variante 11 (mode direct, confirmée sur l'écran) partout et par défaut
+  if (!prefs.getBool("led79", false)) { prefs.putBool("led79", true); prefs.putUChar("ledlu", 60); }      // 3.1.79 : plus jamais d'effacement automatique ; variante 9 (image enregistrée, emplacement 1) et luminosité 60 % par défaut
+  variante = prefs.getUChar("ledva", 11); if (variante > 12) variante = 11;
+  deltaPix = prefs.getBool("ledde", false);
   lumVoulue = prefs.getUChar("ledlu", 60); if (lumVoulue > 100) lumVoulue = 100;
   methEnvoi = prefs.getUChar("ledme", 0); if (methEnvoi > 2) methEnvoi = 0;
   vitesse = prefs.getUChar("ledvi", 5); if (vitesse < 1 || vitesse > 10) vitesse = 5;
